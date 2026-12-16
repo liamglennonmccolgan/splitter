@@ -20,6 +20,15 @@ struct AppConfig {
 
     /// Stop after this many frames. Unset means run until the user quits.
     std::optional<std::uint64_t> maxFrames;
+
+    /// Length of one simulation step in seconds. Game logic that must be
+    /// deterministic (physics, RTS lockstep, platformer movement) runs in
+    /// onFixedUpdate at exactly this rate, independent of the frame rate.
+    double fixedTimestep = 1.0 / 60.0;
+
+    /// Upper bound on simulation steps per frame, so a long stall (debugger,
+    /// window drag) cannot trigger a "spiral of death". Excess time is dropped.
+    int maxFixedStepsPerFrame = 8;
 };
 
 /// Parses common engine flags (--headless, --frames N) into `config`.
@@ -44,12 +53,28 @@ public:
 
     [[nodiscard]] const AppConfig& config() const { return m_config; }
     [[nodiscard]] std::uint64_t frameCount() const { return m_frameCount; }
+    [[nodiscard]] std::uint64_t fixedStepCount() const { return m_fixedStepCount; }
+
+    /// How far the current frame sits between the last two fixed steps, in
+    /// [0, 1). Renderers use it to interpolate simulation state smoothly.
+    [[nodiscard]] double fixedAlpha() const { return m_fixedAlpha; }
+
+    /// Advances the loop by `deltaSeconds`: runs zero or more fixed steps,
+    /// then one variable update. run() calls this with wall-clock time (or,
+    /// when headless, with exactly one fixed step so runs are reproducible).
+    /// Public so tests and tools can drive the loop with any time sequence.
+    void tick(double deltaSeconds);
 
 protected:
     /// Called once after the platform layer is ready. Return false to abort.
     virtual bool onStart() { return true; }
 
-    /// Called once per frame with the elapsed time in seconds.
+    /// Called zero or more times per frame, each time with fixedTimestep.
+    /// Put simulation here.
+    virtual void onFixedUpdate(double /*stepSeconds*/) {}
+
+    /// Called once per frame, after any fixed steps, with the elapsed time in
+    /// seconds. Put presentation here: cameras, animation blending, UI.
     virtual void onUpdate(double /*deltaSeconds*/) {}
 
     /// Called once before the platform layer shuts down.
@@ -65,6 +90,9 @@ private:
     bool m_platformReady = false;
     bool m_quitRequested = false;
     std::uint64_t m_frameCount = 0;
+    std::uint64_t m_fixedStepCount = 0;
+    double m_fixedAccumulator = 0.0;
+    double m_fixedAlpha = 0.0;
 };
 
 } // namespace splitter
