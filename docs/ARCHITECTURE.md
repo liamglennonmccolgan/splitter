@@ -30,12 +30,100 @@ in the same commit as any code that changes a decision recorded here.
 | Tests             | doctest + CTest                            | Header-only, fast to compile, runs headless in CI. |
 | Editor UI         | Dear ImGui (planned)                       | Immediate-mode tooling that stays out of the runtime. |
 
+## Coordinate systems and units
+
+One convention everywhere, so 2D, 3D, and isometric games share math, physics,
+and tools.
+
+- **World space is 3D, right-handed, Y-up, and -Z is forward.** This matches
+  glTF, so imported models need no conversion. +X is right.
+- **1 unit = 1 meter.** Physics tuning, audio falloff, and navmesh settings all
+  assume real-world scale. 2D games pick a pixels-per-unit value for their art
+  (for example 32 px = 1 unit) instead of measuring the world in pixels.
+- **2D games live on the XY plane** (Z = 0, Y up), with Z used only for draw
+  order and parallax.
+- **Isometric, top-down, and RTS views are camera setups, not coordinate
+  systems.** The world is the same 3D Y-up space with the ground on the XZ
+  plane; the camera supplies the angle and an orthographic or perspective
+  projection. Gameplay code never works in "iso coordinates", so switching an
+  RTS from 2.5D sprites to 3D models does not touch game logic.
+- **Screen and UI space is in pixels, origin top-left, +Y down**, matching SDL
+  and every UI toolkit. Conversions between screen and world go through the camera.
+- **Angles are radians in code and degrees in data files** (JSON, editor),
+  converted at load time, because people edit data and code does math.
+- **Rotations are stored as quaternions**; Euler angles appear only in data
+  files and the editor.
+
+## Time and the main loop
+
+`Application` runs a fixed-timestep loop (see `core/Application.hpp`).
+
+- `onFixedUpdate(step)` runs at a constant rate (60 Hz by default) for
+  simulation: physics, movement, AI, anything that must be deterministic. RTS
+  lockstep networking and replays depend on this.
+- `onUpdate(delta)` runs once per frame for presentation. `fixedAlpha()` gives
+  the interpolation factor between the last two simulation states.
+- At most `maxFixedStepsPerFrame` steps run per frame; a longer stall drops time
+  rather than freezing the game while it catches up.
+- **Headless runs use simulated time**: each frame advances exactly one fixed
+  step and ignores the wall clock, so a test or tool gets identical results on
+  every machine. `tick(delta)` is public so tests can feed any time sequence.
+
+## Entity-component-system approach
+
+The world is an ECS: entities are plain IDs, components are plain data
+structs, and systems are functions that iterate over entities with a given set
+of components.
+
+- **Components are plain structs with no behavior and no pointers to other
+  components.** Entities refer to each other by entity ID. This keeps
+  components trivially serializable to JSON and safe to copy, pool, and send
+  over the network.
+- **Each component type registers a name and field list** with a small
+  reflection registry. That registry drives JSON scene files, the editor's
+  inspector, Lua bindings, and debug dumps, so adding a field updates all four.
+- **Systems are free functions or small objects, grouped into named phases**
+  (input, fixed simulation, late update, render extraction). Order within a
+  phase is explicit, never implied by registration order.
+- **Storage is sparse-set**, which makes adding and removing components cheap
+  (RTS units gain and lose states constantly) while keeping iteration fast. The
+  leading candidate is EnTT behind a thin `splitter::ecs` wrapper, so game code
+  never includes EnTT directly and the backend can be replaced. The final choice
+  is made and recorded here in step 2.
+- **Rendering reads the world but does not own it.** Each frame, a render
+  extraction step copies what the renderer needs, so simulation and rendering
+  can later run on separate threads.
+
+## Assets and file formats
+
+Assets live under a game's `assets/` folder and are referred to by their path
+relative to that folder, with forward slashes (`sprites/hero.png`). The path is
+the asset's identity in data files; at runtime it maps to a lightweight handle.
+
+| Asset              | Source format (checked in)             | Notes |
+|--------------------|----------------------------------------|-------|
+| Scenes, prefabs    | JSON                                   | Entity lists with component data, using registered component and field names. |
+| Config, input maps | JSON                                   | Engine and game settings, key bindings. |
+| 3D models, animation | glTF 2.0 (`.gltf` + `.bin`, or `.glb`) | Open standard every DCC tool exports. Same axes and units as the engine. |
+| Textures, sprites  | PNG                                    | Sprite sheets carry a JSON sidecar describing frames and pivots. |
+| 2D levels          | LDtk or Tiled JSON (import)            | Imported into scene JSON rather than used as the runtime format. |
+| Audio              | WAV for short effects, Ogg Vorbis for music | Both widely supported and free of patent issues. |
+| Fonts              | TTF / OTF                              | Rasterized at load time. |
+| Scripts            | Lua                                    | Hot-reloaded in development builds. |
+| Shaders            | HLSL source                            | Cross-compiled to SPIR-V, DXIL, and MSL for the SDL GPU API. |
+
+Source files are always the truth. Faster formats (compressed textures such as
+KTX2, packed meshes, asset bundles) are build outputs generated from them,
+never edited by hand and never checked in. Every text format must round-trip:
+loading and saving a file without changes produces the same bytes, so diffs
+stay readable.
+
 ## Module layout
 
 Each module is a folder under `engine/include/splitter/<module>/` and
 `engine/src/<module>/`. A module may depend only on modules listed before it.
 
-1. `core`: logging, assertions, application loop, timing, config. *(exists)*
+1. `core`: logging, assertions, application loop with fixed timestep, timing, config. *(exists)*
 2. `platform`: windows, input devices, filesystem, threads (wraps SDL3).
 3. `ecs`: entities, components, systems, queries.
 4. `assets`: asset handles, loading, hot reload.
@@ -51,6 +139,11 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 - Headers use `#pragma once`. Public headers never include SDL; keep platform types behind forward declarations.
 - No exceptions across module boundaries; report errors with return values and log them.
 - Every new feature ships with a test, and must run under `--headless` where it can.
+- Ownership is explicit: `std::unique_ptr` for single owners, plain references or
+  pointers for non-owning access, and handles (not pointers) for engine objects
+  such as entities and assets that can be destroyed or reloaded.
+- Keep files small and single-purpose. A file over about 500 lines is a sign it
+  should be split, which keeps it easy for a person or an LLM to read in one go.
 
 ## Roadmap
 

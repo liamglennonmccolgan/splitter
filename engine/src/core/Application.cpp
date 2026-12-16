@@ -76,7 +76,32 @@ void Application::pumpEvents() {
     }
 }
 
+void Application::tick(double deltaSeconds) {
+    const double step = m_config.fixedTimestep;
+    m_fixedAccumulator += deltaSeconds;
+
+    int steps = 0;
+    while (m_fixedAccumulator >= step && steps < m_config.maxFixedStepsPerFrame) {
+        onFixedUpdate(step);
+        m_fixedAccumulator -= step;
+        ++m_fixedStepCount;
+        ++steps;
+    }
+    if (m_fixedAccumulator >= step) {
+        // Hit the per-frame cap: drop the backlog instead of falling further behind.
+        m_fixedAccumulator = 0.0;
+    }
+    m_fixedAlpha = m_fixedAccumulator / step;
+
+    onUpdate(deltaSeconds);
+    ++m_frameCount;
+}
+
 int Application::run() {
+    if (!(m_config.fixedTimestep > 0.0) || m_config.maxFixedStepsPerFrame < 1) {
+        log::error("Invalid AppConfig: fixedTimestep must be > 0 and maxFixedStepsPerFrame >= 1");
+        return 1;
+    }
     if (!initPlatform() || !onStart()) {
         shutdownPlatform();
         return 1;
@@ -89,14 +114,21 @@ int Application::run() {
         pumpEvents();
 
         const std::uint64_t now = SDL_GetPerformanceCounter();
-        const double deltaSeconds = static_cast<double>(now - previous) / frequency;
+        const double wallDelta = static_cast<double>(now - previous) / frequency;
         previous = now;
 
-        onUpdate(deltaSeconds);
-        ++m_frameCount;
+        // Headless runs use simulated time, one fixed step per frame, so tests
+        // and tools get identical results on every machine.
+        tick(m_config.headless ? m_config.fixedTimestep : wallDelta);
 
         if (m_config.maxFrames && m_frameCount >= *m_config.maxFrames) {
             requestQuit();
+        }
+
+        if (!m_config.headless) {
+            // Nothing presents with vsync yet, so yield instead of spinning a
+            // core at 100%. Remove once the renderer paces frames.
+            SDL_Delay(1);
         }
     }
 

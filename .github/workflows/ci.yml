@@ -24,7 +24,7 @@ jobs:
           sudo apt-get install -y ninja-build \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev \
-            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev xvfb
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -48,3 +48,15 @@ jobs:
 
       - name: Test
         run: ctest --preset ci
+
+      # Proves a real window opens on every OS, not just the headless path.
+      # Linux runners have no display, so it runs under a virtual X server.
+      - name: Windowed smoke test
+        shell: bash
+        run: |
+          app=build/ci/apps/sandbox/splitter_sandbox
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$app" --frames 120
+          else
+            "$app" --frames 120
+          fi

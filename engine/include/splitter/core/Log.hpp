@@ -2,6 +2,7 @@
 
 #include <format>
 #include <string_view>
+#include <utility>
 
 namespace splitter::log {
 
