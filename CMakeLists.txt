@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(Splitter
+    VERSION 0.1.0
+    DESCRIPTION "A versatile, cross-platform C++ game engine"
+    LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(SPLITTER_BUILD_TESTS "Build the Splitter unit tests" ON)
+option(SPLITTER_BUILD_APPS  "Build sample applications"   ON)
+option(SPLITTER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(CompilerWarnings)
+include(Dependencies)
+
+add_subdirectory(engine)
+
+if(SPLITTER_BUILD_APPS)
+    add_subdirectory(apps/sandbox)
+endif()
+
+if(SPLITTER_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
