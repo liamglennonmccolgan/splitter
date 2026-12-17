@@ -73,7 +73,27 @@ struct Environment {
     float fogDensity = 0.0f;
 };
 
-/// Registers MeshRenderer, Camera3D, DirectionalLight, PointLight, and Environment.
+/// A screen-facing text label that follows the entity's Transform3D (name
+/// plates, health readouts, waypoint markers). It keeps the same pixel size
+/// at any distance and hides behind the camera or past `maxDistance`.
+struct Label3D {
+    std::string text;
+    std::string font;
+    /// Font size in pixels.
+    float size = 20.0f;
+    Color color;
+    std::string align = "center";
+    float wrapWidth = 0.0f;
+    /// Point above (or around) the entity the label sits on, in meters.
+    Vec3 offset{0.0f, 2.0f, 0.0f};
+    /// Point of the text's box placed there: {0.5, 1} = centred, just above it.
+    Vec2 pivot{0.5f, 1.0f};
+    /// Hidden beyond this distance from the camera, in meters. 0 = always shown.
+    float maxDistance = 0.0f;
+    int layer = 900;
+};
+
+/// Registers MeshRenderer, Camera3D, DirectionalLight, PointLight, Environment, and Label3D.
 void registerRender3DComponents(ComponentRegistry& registry);
 
 /// World-to-camera matrix for a camera at `transform` (scale is ignored).

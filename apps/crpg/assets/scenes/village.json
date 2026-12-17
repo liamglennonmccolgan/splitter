@@ -343,6 +343,11 @@
     {
       "name": "hero",
       "Transform3D": {"position": {"x": 0.0, "y": 0.0, "z": 12.0}},
+      "Label3D": {
+        "text": "Hero",
+        "size": 22.0,
+        "offset": {"x": 0.0, "y": 2.3, "z": 0.0}
+      },
       "MeshRenderer": {
         "mesh": "capsule",
         "color": {"r": 0.25, "g": 0.45, "b": 0.85, "a": 1.0},
@@ -358,6 +363,13 @@
         "position": {"x": -6.0, "y": 0.0, "z": -4.0},
         "scale": {"x": 0.7, "y": 0.75, "z": 0.7}
       },
+      "Label3D": {
+        "text": "Villager",
+        "size": 18.0,
+        "color": {"r": 1.0, "g": 0.92, "b": 0.7, "a": 1.0},
+        "offset": {"x": 0.0, "y": 2.1, "z": 0.0},
+        "maxDistance": 40.0
+      },
       "MeshRenderer": {
         "mesh": "capsule",
         "color": {"r": 0.85, "g": 0.55, "b": 0.3, "a": 1.0},
@@ -371,6 +383,13 @@
       "Transform3D": {
         "position": {"x": 7.0, "y": 0.0, "z": -4.0},
         "scale": {"x": 0.7, "y": 0.75, "z": 0.7}
+      },
+      "Label3D": {
+        "text": "Villager",
+        "size": 18.0,
+        "color": {"r": 1.0, "g": 0.92, "b": 0.7, "a": 1.0},
+        "offset": {"x": 0.0, "y": 2.1, "z": 0.0},
+        "maxDistance": 40.0
       },
       "MeshRenderer": {
         "mesh": "capsule",
@@ -386,6 +405,13 @@
         "position": {"x": -6.0, "y": 0.0, "z": 6.0},
         "scale": {"x": 0.7, "y": 0.75, "z": 0.7}
       },
+      "Label3D": {
+        "text": "Villager",
+        "size": 18.0,
+        "color": {"r": 1.0, "g": 0.92, "b": 0.7, "a": 1.0},
+        "offset": {"x": 0.0, "y": 2.1, "z": 0.0},
+        "maxDistance": 40.0
+      },
       "MeshRenderer": {
         "mesh": "capsule",
         "color": {"r": 0.85, "g": 0.55, "b": 0.3, "a": 1.0},
@@ -400,6 +426,13 @@
         "position": {"x": 9.0, "y": 0.0, "z": 5.0},
         "scale": {"x": 0.7, "y": 0.75, "z": 0.7}
       },
+      "Label3D": {
+        "text": "Villager",
+        "size": 18.0,
+        "color": {"r": 1.0, "g": 0.92, "b": 0.7, "a": 1.0},
+        "offset": {"x": 0.0, "y": 2.1, "z": 0.0},
+        "maxDistance": 40.0
+      },
       "MeshRenderer": {
         "mesh": "capsule",
         "color": {"r": 0.85, "g": 0.55, "b": 0.3, "a": 1.0},
@@ -413,6 +446,13 @@
       "Transform3D": {
         "position": {"x": 1.0, "y": 0.0, "z": -8.0},
         "scale": {"x": 0.7, "y": 0.75, "z": 0.7}
+      },
+      "Label3D": {
+        "text": "Villager",
+        "size": 18.0,
+        "color": {"r": 1.0, "g": 0.92, "b": 0.7, "a": 1.0},
+        "offset": {"x": 0.0, "y": 2.1, "z": 0.0},
+        "maxDistance": 40.0
       },
       "MeshRenderer": {
         "mesh": "capsule",

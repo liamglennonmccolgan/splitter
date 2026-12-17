@@ -88,6 +88,85 @@ Quat ScriptCall::quat(int index) {
     return q;
 }
 
+namespace {
+
+/// Pushes options[key] and returns its absolute stack index, or 0 (nothing
+/// pushed) when `index` is not a table or the field is nil.
+int pushOption(lua_State* state, int index, const char* key) {
+    if (lua_type(state, index) != LUA_TTABLE) {
+        return 0;
+    }
+    if (lua_getfield(state, lua_absindex(state, index), key) == LUA_TNIL) {
+        lua_pop(state, 1);
+        return 0;
+    }
+    return lua_gettop(state);
+}
+
+} // namespace
+
+std::optional<double> ScriptCall::optNumber(int index, const char* key) {
+    const int field = pushOption(m_state, index, key);
+    if (field == 0) {
+        return std::nullopt;
+    }
+    int ok = 0;
+    const lua_Number value = lua_tonumberx(m_state, field, &ok);
+    lua_pop(m_state, 1);
+    if (!ok) {
+        fail(std::string("option '") + key + "' must be a number");
+        return std::nullopt;
+    }
+    return value;
+}
+
+std::optional<std::string> ScriptCall::optString(int index, const char* key) {
+    const int field = pushOption(m_state, index, key);
+    if (field == 0) {
+        return std::nullopt;
+    }
+    std::optional<std::string> result;
+    if (lua_type(m_state, field) == LUA_TSTRING) {
+        std::size_t length = 0;
+        const char* text = lua_tolstring(m_state, field, &length);
+        result = std::string(text, length);
+    } else {
+        fail(std::string("option '") + key + "' must be a string");
+    }
+    lua_pop(m_state, 1);
+    return result;
+}
+
+std::optional<Vec2> ScriptCall::optVec2(int index, const char* key) {
+    const int field = pushOption(m_state, index, key);
+    if (field == 0) {
+        return std::nullopt;
+    }
+    Vec2 v;
+    const bool ok = readVec2(m_state, field, v);
+    lua_pop(m_state, 1);
+    if (!ok) {
+        fail(std::string("option '") + key + "' must be a vector {x, y}");
+        return std::nullopt;
+    }
+    return v;
+}
+
+std::optional<Color> ScriptCall::optColor(int index, const char* key) {
+    const int field = pushOption(m_state, index, key);
+    if (field == 0) {
+        return std::nullopt;
+    }
+    Color c;
+    const bool ok = readColor(m_state, field, c);
+    lua_pop(m_state, 1);
+    if (!ok) {
+        fail(std::string("option '") + key + "' must be a color {r, g, b, a}");
+        return std::nullopt;
+    }
+    return c;
+}
+
 void ScriptCall::push(Vec2 value) {
     pushVec2(m_state, value);
     ++m_results;

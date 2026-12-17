@@ -8,6 +8,7 @@ add_executable(splitter_tests
     ecs/test_world.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp
+    render/test_text.cpp
     render/test_mesh.cpp
     render/test_renderer3d.cpp
     camera/test_camera_rigs.cpp

@@ -6,6 +6,17 @@
 namespace splitter {
 
 void registerRender3DComponents(ComponentRegistry& registry) {
+    registry.add<Label3D>("Label3D")
+        .field("text", &Label3D::text)
+        .field("font", &Label3D::font)
+        .field("size", &Label3D::size)
+        .field("color", &Label3D::color)
+        .field("align", &Label3D::align)
+        .field("wrapWidth", &Label3D::wrapWidth)
+        .field("offset", &Label3D::offset)
+        .field("pivot", &Label3D::pivot)
+        .field("maxDistance", &Label3D::maxDistance)
+        .field("layer", &Label3D::layer);
     registry.add<MeshRenderer>("MeshRenderer")
         .field("mesh", &MeshRenderer::mesh)
         .field("texture", &MeshRenderer::texture)
