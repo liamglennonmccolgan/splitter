@@ -19,7 +19,11 @@ target_include_directories(splitter_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/engine/src
     ${PROJECT_SOURCE_DIR}/apps/platformer)
-target_compile_definitions(splitter_tests PRIVATE SPLITTER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+# DOCTEST_CONFIG_USE_STD_HEADERS makes doctest include <ostream>, which MSVC needs
+# to print std::string_view values in failed checks.
+target_compile_definitions(splitter_tests PRIVATE
+    SPLITTER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    DOCTEST_CONFIG_USE_STD_HEADERS)
 splitter_set_warnings(splitter_tests)
 
 add_test(NAME splitter_tests COMMAND splitter_tests)
