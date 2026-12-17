@@ -106,7 +106,6 @@ void Game::registerAll(ComponentRegistry& registry) {
 bool Game::onStart() {
     registerAll(m_world.registry());
     bindEngineScripts();
-    bindScripts(*m_scripts);
 
     if (!m_renderer.init(window(), true, m_settings.use3D)) {
         return false;
@@ -135,6 +134,8 @@ bool Game::onStart() {
     if (!config().headless) {
         m_audioDevice.open(m_mixer);
     }
+    // Last, so games can override engine functions and use physics() and nav().
+    bindScripts(*m_scripts);
 
     if (!m_settings.inputMap.empty()) {
         loadInputMap();

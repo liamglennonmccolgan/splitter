@@ -132,7 +132,8 @@ public:
 protected:
     /// Register your own components here; they then work in scenes and scripts.
     virtual void registerComponents(ComponentRegistry& /*registry*/) {}
-    /// Bind extra Lua functions here.
+    /// Bind extra Lua functions here. Runs after the renderers, physics, and
+    /// navigation exist, so it may use physics() and nav().
     virtual void bindScripts(ScriptEngine& /*scripts*/) {}
     /// Your C++ systems, once per fixed step, before scripts.
     virtual void onSimulate(float /*dt*/) {}

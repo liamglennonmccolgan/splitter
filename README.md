@@ -9,8 +9,8 @@ be easy to work on for both humans and LLM coding assistants.
 > software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, each with a character controller),
 > navmesh pathfinding with crowds (Recast & Detour) and tilemap pathfinding,
 > audio, Lua scripting, and JSON scenes work, and a small platformer, a
-> first-person room, and an isometric village run on them. Large unit counts
-> and the RTS sample are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> first-person room, an isometric village, and a 240-unit RTS field run on
+> them. The editor and more platforms are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
@@ -26,6 +26,21 @@ ctest --preset debug
 
 On Windows, run these from a "Developer PowerShell for VS 2022" so Ninja finds MSVC.
 On Linux, install SDL3's system dependencies first (see `.github/workflows/ci.yml`).
+
+## The RTS sample
+
+```sh
+./build/debug/apps/rts/splitter_rts
+```
+
+Two squads of 120 units. Drag a box with the left mouse button (or click a
+unit) to select, hold Shift to add to the selection, and right-click the
+ground to send the selection there in formation; Space stops them. WASD or the
+arrow keys and the screen edges pan, Q and E turn, the wheel zooms, R
+restarts, Escape quits. Units find their way around the ridge and the rocks
+and steer around each other. The field is `scenes/field.json`, and spawning,
+selection, and orders are one Lua script, `scripts/commander.lua`, on top of
+the C++ RTS kit (`kits/rts`).
 
 ## The isometric RPG sample
 

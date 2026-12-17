@@ -25,6 +25,7 @@ if(SPLITTER_BUILD_APPS)
     add_subdirectory(apps/platformer)
     add_subdirectory(apps/fps)
     add_subdirectory(apps/crpg)
+    add_subdirectory(apps/rts)
 endif()
 
 if(SPLITTER_BUILD_TESTS)
