@@ -21,6 +21,12 @@ node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save
 
 CI uses the `ci` preset, which turns warnings into errors. Build with it before pushing.
 
+Actions minutes are limited, so build and test locally first and push as few
+times as you can. Pull request pushes run Linux and web only. Windows and macOS
+run once when a pull request is marked ready for review (or with the `full-ci`
+label), so open pull requests as drafts while iterating and mark them ready
+when they pass locally. Nothing reruns on main after a merge.
+
 ## Where things go
 
 - New component: a plain struct in its module's `Components.hpp` (or the kit's
