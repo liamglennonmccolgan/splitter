@@ -52,7 +52,46 @@ struct Camera2D {
     Color clearColor{0.1f, 0.1f, 0.12f, 1.0f};
 };
 
-/// Registers Sprite, Tilemap, and Camera2D for scenes and scripts.
+/// Text drawn in the 2D world at the entity's Transform2D, moving and zooming
+/// with the camera (signs, speech bubbles, damage numbers).
+struct Text {
+    std::string text;
+    /// Asset path of a TTF or OTF font. Empty uses the built-in font (Inter).
+    std::string font;
+    /// Font size in world units.
+    float size = 0.5f;
+    Color color;
+    /// "left", "center", or "right": how wrapped lines line up.
+    std::string align = "center";
+    /// Wraps lines longer than this, in world units. 0 never wraps.
+    float wrapWidth = 0.0f;
+    /// Point of the text's box placed at the transform, in [0, 1] (0,0 = bottom-left).
+    Vec2 pivot{0.5f, 0.5f};
+    int layer = 10;
+};
+
+/// Text fixed to the screen (scores, labels, dialogue), unaffected by the
+/// camera. Placed at `anchor` (fractions of the screen, 0,0 = top-left)
+/// plus `offset` pixels, so it stays put at any resolution.
+struct ScreenText {
+    std::string text;
+    std::string font;
+    /// Font size in pixels.
+    float size = 24.0f;
+    Color color;
+    std::string align = "left";
+    /// Wraps lines longer than this many pixels. 0 never wraps.
+    float wrapWidth = 0.0f;
+    /// Where on the screen, as fractions of its size: {0,0} = top-left, {1,1} = bottom-right.
+    Vec2 anchor{0.0f, 0.0f};
+    /// Pixels added to the anchor point (+Y is down).
+    Vec2 offset{16.0f, 16.0f};
+    /// Point of the text's box placed there: {0,0} = its top-left, {1,1} = bottom-right.
+    Vec2 pivot{0.0f, 0.0f};
+    int layer = 1000;
+};
+
+/// Registers Sprite, Tilemap, Camera2D, Text, and ScreenText for scenes and scripts.
 void registerRenderComponents(ComponentRegistry& registry);
 
 /// Tile index at (column, row), or -1 for empty or out of range.

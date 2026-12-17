@@ -29,6 +29,8 @@ CI uses the `ci` preset, which turns warnings into errors. Build with it before 
 - New Lua function: `ScriptEngine::bind("module", "name", fn)` from the module
   or game that owns the feature (see `runtime/Game.cpp`).
 - Game rules for a sample belong in its `assets/` (JSON and Lua), not in C++.
+- Text goes through `TextRenderer` (`render/Text.hpp`), or the `Text`, `ScreenText`,
+  and `Label3D` components; never call SDL_ttf from elsewhere.
 - Editor features go in `engine/src/editor/`: logic in `EditorState` (headless,
   testable), UI in one panel file each. Only the editor may include Dear ImGui.
 - Shaders are GLSL in `engine/src/render/shaders/`; never edit `generated/`.

@@ -178,6 +178,20 @@ void Renderer2D::drawScreenRect(Rect pixels, Color color, int layer, bool outlin
     m_frame.push_back(cmd);
 }
 
+void Renderer2D::drawScreenImage(const Texture* texture, Rect source, Rect pixels, Color color,
+                                 int layer) {
+    if (texture == nullptr) {
+        return;
+    }
+    DrawCommand cmd;
+    cmd.texture = texture;
+    cmd.source = source;
+    cmd.dest = pixels;
+    cmd.color = color;
+    cmd.layer = layer;
+    m_frame.push_back(cmd);
+}
+
 void Renderer2D::endFrame() {
     std::stable_sort(m_frame.begin(), m_frame.end(),
                      [](const DrawCommand& l, const DrawCommand& r) { return l.layer < r.layer; });

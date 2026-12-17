@@ -225,6 +225,25 @@
       },
       "Collider2D": {"size": {"x": 0.8, "y": 0.8}},
       "RigidBody2D": {"mass": 4.0}
+    },
+    {
+      "name": "sign",
+      "Transform2D": {"position": {"x": 3.0, "y": 4.6}},
+      "Text": {
+        "text": "Grab the coins and\nrun for the flag!",
+        "size": 0.4,
+        "color": {"r": 0.12, "g": 0.2, "b": 0.35, "a": 1.0},
+        "layer": 5
+      }
+    },
+    {
+      "name": "hud",
+      "ScreenText": {
+        "text": "Coins: 0",
+        "size": 28.0,
+        "color": {"r": 0.12, "g": 0.2, "b": 0.35, "a": 1.0}
+      },
+      "Script": {"path": "scripts/hud.lua"}
     }
   ]
 }

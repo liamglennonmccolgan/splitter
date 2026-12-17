@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +59,14 @@ public:
     /// A table {r, g, b, a} with components 0 to 1; missing keys are 1.
     Color color(int index);
     [[nodiscard]] bool isNil(int index) const;
+
+    /// Fields of an options table at `index`, such as `{size = 32}`. nullopt
+    /// when the argument is not a table or the field is missing; a field of
+    /// the wrong type records an error.
+    std::optional<double> optNumber(int index, const char* key);
+    std::optional<std::string> optString(int index, const char* key);
+    std::optional<Vec2> optVec2(int index, const char* key);
+    std::optional<Color> optColor(int index, const char* key);
 
     void push(double value);
     void push(bool value);

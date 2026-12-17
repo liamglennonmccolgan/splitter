@@ -1,0 +1,76 @@
+#include "splitter/ecs/Transform.hpp"
+#include "splitter/ecs/World.hpp"
+#include "splitter/render/Components.hpp"
+#include "splitter/render/Components3D.hpp"
+#include "splitter/render/RenderSystem.hpp"
+#include "splitter/render/RenderSystem3D.hpp"
+#include "splitter/render/Renderer2D.hpp"
+#include "splitter/render/Text.hpp"
+
+namespace splitter {
+
+namespace {
+
+template <typename T> TextStyle styleOf(const T& c) {
+    TextStyle style;
+    style.font = c.font;
+    style.size = c.size;
+    style.color = c.color;
+    style.align = parseTextAlign(c.align);
+    style.wrapWidth = c.wrapWidth;
+    return style;
+}
+
+} // namespace
+
+void renderText(World& world, TextRenderer& text, float alpha, const TextView3D* view3D) {
+    Renderer2D& renderer = text.renderer();
+
+    world.each<Text, Transform2D>([&](Entity e, Text& t, Transform2D& now) {
+        if (t.text.empty()) {
+            return;
+        }
+        Vec2 position = now.position;
+        float rotation = now.rotation;
+        if (const auto* prev = world.get<PreviousTransform2D>(e)) {
+            position = lerp(prev->position, now.position, alpha);
+            rotation = lerp(prev->rotation, now.rotation, alpha);
+        }
+        const float scale = now.scale.y;
+        text.drawWorld(t.text, position, t.pivot, t.size * scale, t.wrapWidth * scale, styleOf(t),
+                       rotation, t.layer);
+    });
+
+    const Vec2 screen = renderer.outputSize();
+    world.each<ScreenText>([&](Entity, ScreenText& t) {
+        if (t.text.empty()) {
+            return;
+        }
+        const Vec2 at{t.anchor.x * screen.x + t.offset.x, t.anchor.y * screen.y + t.offset.y};
+        text.drawScreen(t.text, at, t.pivot, styleOf(t), t.layer);
+    });
+
+    if (view3D == nullptr) {
+        return;
+    }
+    world.each<Label3D, Transform3D>([&](Entity e, Label3D& label, Transform3D& now) {
+        if (label.text.empty()) {
+            return;
+        }
+        Vec3 position = now.position;
+        if (const auto* prev = world.get<PreviousTransform3D>(e)) {
+            position = lerp(prev->position, now.position, alpha);
+        }
+        const Vec3 point = position + label.offset;
+        if (label.maxDistance > 0.0f && distance(point, view3D->eye) > label.maxDistance) {
+            return;
+        }
+        const auto pixel = worldToScreen(view3D->viewProjection, point, view3D->viewport);
+        if (!pixel) {
+            return;
+        }
+        text.drawScreen(label.text, *pixel, label.pivot, styleOf(label), label.layer);
+    });
+}
+
+} // namespace splitter

@@ -35,6 +35,7 @@ in the same commit as any code that changes a decision recorded here.
 | Tests             | doctest + CTest                            | Header-only, fast to compile, runs headless in CI. |
 | Web               | Emscripten, single-threaded, WebGL through `SDL_Renderer` | The same code and data run in a browser. No threads by default, because they need the page served with special headers (COOP/COEP) that many hosts cannot set. 3D uses the software path on the web for now, because SDL 3.4's GPU API has no WebGPU backend yet. See "Web" below. |
 | Editor            | Dear ImGui (docking branch) + ImGuizmo, as a `GameTool` | Immediate-mode UI is quick to extend and well known to people and LLMs. The editor attaches to a running `Game` instead of being a separate program, so a game's own C++ components and systems work in it. It is its own library (`Splitter::Editor`), so shipped games never link ImGui. See "Editor" below. |
+| Text              | SDL_ttf 3 (FreeType + HarfBuzz), Inter as the built-in font | FreeType rasterizes and HarfBuzz shapes, so every script (Arabic, Devanagari, CJK with a font that has the glyphs) lays out correctly, not just Latin. SDL_ttf wraps both behind a small C API that already speaks SDL surfaces and textures, and builds them from vendored sources, so no system libraries are needed. Inter is embedded in the engine, so text works in a game with no font files. See "Text" below. |
 
 ## Coordinate systems and units
 
@@ -177,8 +178,8 @@ Scripts see a sandboxed API: `world` (find, spawn, destroy, get, set, has,
 remove, each), `input` (down, pressed, released, axis, mouse, mouseDelta,
 wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `log`, and
 `require` for other files in the assets folder. The runtime adds `audio`,
-`scene`, `game`, `input.captureMouse`, `ui` (rect, size: screen rectangles for
-a HUD, drawn until the next step), and in 3D games `camera` (ray, pickGround,
+`scene`, `game`, `input.captureMouse`, `ui` (rect, text, measureText, size:
+screen rectangles and text for a HUD, drawn until the next step), and in 3D games `camera` (ray, pickGround,
 toScreen). Every game gets `physics` (raycast, overlap, impulse, gravity,
 setGravity), taking {x, y} vectors in 2D games and {x, y, z} in 3D. A script whose entity starts touching another body, or enters a
 trigger, gets `self:onContact(other)`. Kits add their own (the platformer kit adds
@@ -248,6 +249,42 @@ so controls are rebindable, and run after scripts each fixed step.
 **Screenshots.** `--screenshot out.png` saves the last frame (with
 `--frames N`) of any game, 2D and 3D together, so a person or a coding
 assistant can check a visual change without watching the game.
+
+## Text
+
+`TextRenderer` (`splitter/render/Text.hpp`) shapes and rasterizes text with
+SDL_ttf and draws it through `Renderer2D`, so text works the same in 2D and 3D
+games, on the web, and headless. Fonts are TTF or OTF files in the assets
+folder (hot-reloaded); an empty font path means the built-in Inter, which is
+compiled into the engine (`cmake/EmbedFile.cmake`).
+
+Three components cover the common cases, all registered, so they work in
+scene files, Lua (`world.set(e, "ScreenText", {text = "..."})`), and the
+editor's inspector with no extra code:
+
+- `Text`: text in the 2D world, sized in world units, moved, rotated, and
+  sorted by layer like a sprite. It is rasterized at the size it appears on
+  screen, so it stays sharp at any zoom.
+- `ScreenText`: HUD text placed at an `anchor` (fractions of the screen) plus a
+  pixel `offset`, so it stays in the same corner at any resolution.
+- `Label3D`: text over a 3D entity (names, health, damage numbers), projected
+  to the screen each frame, hidden behind the camera or beyond `maxDistance`.
+  It is drawn over the 3D scene, not occluded by it.
+
+Lua scripts can also draw text for one step, like `ui.rect`:
+`ui.text(x, y, "text", {size, color, font, align, wrap, pivot, layer})`, and
+measure it with `ui.measureText("text", {size, font, wrap})`.
+
+Each distinct string, font, pixel size, wrap width, and alignment is
+rasterized once into a white texture and cached while it keeps being drawn
+(it is dropped after one frame unused). Colour is a tint applied when
+drawing, so fading or recolouring text costs nothing; changing the text
+itself (a score counting up) rasterizes the new string once. Headless runs
+measure text exactly but make no textures. Lines break at `\n` and, with a
+wrap width, at word boundaries.
+
+This is the base for the game UI module (RmlUi) in a later change, which
+draws its own text through the same fonts.
 
 ## Physics
 
@@ -452,6 +489,8 @@ All pinned in `cmake/Dependencies.cmake`.
 | ImGuizmo       | commit 5b473bc   | The editor's move, rotate, and scale gizmos. No release tag since 2021, so it is pinned to a commit (November 2026). |
 | Emscripten     | 7.0.5 (CI only)  | Compiler for the web build. Not a fetched dependency: install emsdk and `source emsdk_env.sh` before `cmake --preset web`. |
 | Jolt Physics   | v5.7.0           | 3D rigid bodies, character controller, ray casts. Built with RTTI on (engine classes derive from Jolt interfaces), SIMD extensions beyond SSE4.2 off (so one binary runs on any x64 CPU), and its debug renderer and profiler off. |
+| SDL_ttf        | release-3.2.2    | Text: font loading, shaping, rasterizing. Built from its vendored FreeType, HarfBuzz, and plutosvg (colour emoji fonts) submodules, always static, so no system font libraries are needed. |
+| Inter          | 4.0 (font file)  | The built-in font, in `engine/assets/fonts` and compiled into the engine. SIL Open Font License (`Inter-LICENSE.txt`), which allows bundling it in games. |
 
 ## Conventions
 
@@ -471,4 +510,5 @@ All pinned in `cmake/Dependencies.cmake`.
 1. **Foundation** *(done)*: this document, build skeleton, CI on three desktop OSes, window and loop.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
-4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; then Android, iOS.
+4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
+5. **Game features**: text and fonts *(done)*; then game UI (RmlUi), prefabs and save games, skeletal animation from glTF, animation state machines, PBR materials, lighting and post-processing, particles, networking.

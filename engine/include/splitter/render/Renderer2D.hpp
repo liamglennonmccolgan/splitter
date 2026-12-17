@@ -88,6 +88,10 @@ public:
     /// Draws a rectangle in screen pixels (origin top-left), unaffected by the
     /// camera: for UI, HUDs, and selection boxes. Use a high layer to draw on top.
     void drawScreenRect(Rect pixels, Color color, int layer = 1000, bool outline = false);
+    /// Draws part of a texture (`source`, in texture pixels) into a rectangle in
+    /// screen pixels, tinted by `color`, unaffected by the camera. Text uses it.
+    void drawScreenImage(const Texture* texture, Rect source, Rect pixels, Color color,
+                         int layer = 1000);
     /// Saves the next presented frame (3D and 2D together) to a PNG file.
     /// Does nothing when headless.
     void requestScreenshot(std::string path) { m_screenshotPath = std::move(path); }

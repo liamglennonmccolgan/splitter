@@ -143,10 +143,14 @@ gamepad works too. The sample is almost entirely data, all under
 | File | What to change |
 |------|----------------|
 | `scenes/level1.json` | The level layout (the `rows` strings are the tile map), coin positions, jump height, run speed, gravity |
-| `scripts/*.lua` | Game rules: coins, the goal flag, the camera, falling off the world |
+| `scripts/*.lua` | Game rules: coins, the coin counter (`hud.lua`), the goal flag, the camera, falling off the world |
 | `config/input.json` | Key and gamepad bindings |
 | `textures/*.png`, `sounds/*` | Art and audio (regenerate the placeholders with `tools/make_placeholder_assets.py`) |
 | `game.json` | Window title and size, start scene |
+
+The coin counter and the sign at the start are `ScreenText` and `Text` components
+in the scene file; any TTF or OTF font dropped into the assets folder can be used
+by setting their `font` field.
 
 Pass `--assets DIR` to run another game folder with the same executable.
 

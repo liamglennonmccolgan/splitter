@@ -24,6 +24,26 @@ void registerRenderComponents(ComponentRegistry& registry) {
     registry.add<Camera2D>("Camera2D")
         .field("viewHeight", &Camera2D::viewHeight)
         .field("clearColor", &Camera2D::clearColor);
+    registry.add<Text>("Text")
+        .field("text", &Text::text)
+        .field("font", &Text::font)
+        .field("size", &Text::size)
+        .field("color", &Text::color)
+        .field("align", &Text::align)
+        .field("wrapWidth", &Text::wrapWidth)
+        .field("pivot", &Text::pivot)
+        .field("layer", &Text::layer);
+    registry.add<ScreenText>("ScreenText")
+        .field("text", &ScreenText::text)
+        .field("font", &ScreenText::font)
+        .field("size", &ScreenText::size)
+        .field("color", &ScreenText::color)
+        .field("align", &ScreenText::align)
+        .field("wrapWidth", &ScreenText::wrapWidth)
+        .field("anchor", &ScreenText::anchor)
+        .field("offset", &ScreenText::offset)
+        .field("pivot", &ScreenText::pivot)
+        .field("layer", &ScreenText::layer);
 }
 
 int tileAt(const Tilemap& map, int column, int row) {

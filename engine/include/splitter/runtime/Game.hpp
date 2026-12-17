@@ -9,6 +9,7 @@
 #include "splitter/platform/Input.hpp"
 #include "splitter/render/Renderer2D.hpp"
 #include "splitter/render/Renderer3D.hpp"
+#include "splitter/render/Text.hpp"
 #include "splitter/render/Texture.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
@@ -90,6 +91,7 @@ class PhysicsWorld;
 class PhysicsWorld2D;
 class NavWorld;
 class GridNav;
+class TextRenderer;
 
 /// An add-on that watches and steers a running Game without the game's code
 /// knowing about it. The editor is one; a profiler, a replay recorder, or a
@@ -145,6 +147,8 @@ public:
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
+    /// Draws text (fonts, sizes, wrapping). Null before onStart and after shutdown.
+    [[nodiscard]] TextRenderer* text() { return m_text.get(); }
     [[nodiscard]] AssetCache<Sound>& sounds() { return *m_sounds; }
     [[nodiscard]] const GameSettings& settings() const { return m_settings; }
 
@@ -231,6 +235,7 @@ private:
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;
+    std::unique_ptr<TextRenderer> m_text;
     std::unique_ptr<AssetCache<Sound>> m_sounds;
     std::unique_ptr<ScriptEngine> m_scripts;
 
@@ -248,6 +253,14 @@ private:
         bool outline = false;
     };
     std::vector<UiRect> m_uiRects;
+    struct UiText {
+        std::string text;
+        Vec2 position;
+        Vec2 pivot;
+        TextStyle style;
+        int layer = 1000;
+    };
+    std::vector<UiText> m_uiTexts;
     bool m_inFixedStep = false;
     double m_reloadTimer = 0.0;
     double m_silentFrames = 0.0;

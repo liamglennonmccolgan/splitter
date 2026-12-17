@@ -18,6 +18,25 @@ FetchContent_Declare(SDL3
 
 FetchContent_MakeAvailable(SDL3)
 
+# --- SDL_ttf 3: fonts and text, with HarfBuzz shaping ----------------------------
+# Its vendored FreeType, HarfBuzz and plutosvg (colour emoji) come as git
+# submodules pinned by the tag. Built static, like SDL on desktop.
+set(SDLTTF_VENDORED ON  CACHE BOOL "" FORCE)
+set(SDLTTF_HARFBUZZ ON  CACHE BOOL "" FORCE)
+set(SDLTTF_PLUTOSVG ON  CACHE BOOL "" FORCE)
+set(SDLTTF_SAMPLES  OFF CACHE BOOL "" FORCE)
+set(SDLTTF_INSTALL  OFF CACHE BOOL "" FORCE)
+set(SPLITTER_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF)
+FetchContent_Declare(SDL3_ttf
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
+    GIT_TAG        release-3.2.2
+    GIT_SHALLOW    TRUE
+    GIT_SUBMODULES external/freetype external/harfbuzz external/plutosvg external/plutovg
+    SYSTEM)
+FetchContent_MakeAvailable(SDL3_ttf)
+set(BUILD_SHARED_LIBS ${SPLITTER_SAVED_BUILD_SHARED_LIBS})
+
 # --- doctest: unit testing ---------------------------------------------------
 if(SPLITTER_BUILD_TESTS)
     FetchContent_Declare(doctest

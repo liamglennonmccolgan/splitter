@@ -19,6 +19,8 @@ add_library(splitter_engine
     src/render/Components.cpp
     src/render/Renderer2D.cpp
     src/render/RenderSystem.cpp
+    src/render/Text.cpp
+    src/render/TextSystem.cpp
     src/render/Mesh.cpp
     src/render/GltfLoader.cpp
     src/render/Components3D.cpp
@@ -52,6 +54,11 @@ add_library(splitter_engine
 )
 add_library(Splitter::Engine ALIAS splitter_engine)
 
+# The built-in font ships inside the engine so text works with no assets.
+splitter_embed_file(${CMAKE_CURRENT_BINARY_DIR}/generated/DefaultFont.cpp defaultFont
+                    ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Regular.otf)
+target_sources(splitter_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/DefaultFont.cpp)
+
 target_include_directories(splitter_engine
     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -61,7 +68,7 @@ target_include_directories(splitter_engine
 target_link_libraries(splitter_engine
     PUBLIC  SDL3::SDL3
     PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf Jolt box2d
-            Recast Detour DetourCrowd)
+            Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)
 

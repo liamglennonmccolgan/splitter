@@ -71,6 +71,21 @@ AppConfig GameSettings::appConfig() const {
     return config;
 }
 
+namespace {
+
+/// Reads {size, color, font, align, wrap} from a Lua options table.
+void readTextOptions(ScriptCall& call, int index, TextStyle& style) {
+    style.size = static_cast<float>(call.optNumber(index, "size").value_or(style.size));
+    style.color = call.optColor(index, "color").value_or(style.color);
+    style.font = call.optString(index, "font").value_or(style.font);
+    if (const auto align = call.optString(index, "align")) {
+        style.align = parseTextAlign(*align);
+    }
+    style.wrapWidth = static_cast<float>(call.optNumber(index, "wrap").value_or(0.0));
+}
+
+} // namespace
+
 // --- Game -------------------------------------------------------------------------------
 
 Game::Game(AppConfig config, GameSettings settings)
@@ -114,6 +129,7 @@ bool Game::onStart() {
         setFramesPacedExternally(true);
     }
     m_renderer.setHeadlessSize(m_settings.width, m_settings.height);
+    m_text = std::make_unique<TextRenderer>(m_assets, m_renderer);
     if (m_settings.use3D) {
         m_renderer3D.init(m_renderer);
         m_renderAssets3D = std::make_unique<RenderAssets3D>(m_renderer3D, m_assets);
@@ -231,6 +247,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     m_world.clear();
     m_scripts->reset();
     m_uiRects.clear();
+    m_uiTexts.clear();
     if (m_physics) {
         m_physics->clear();
     }
@@ -311,6 +328,28 @@ void Game::bindEngineScripts() {
         if (!call.failed()) {
             m_uiRects.push_back(rect);
         }
+    });
+    m_scripts->bind("ui", "text", [this](ScriptCall& call) {
+        UiText text;
+        text.position = {static_cast<float>(call.number(1)), static_cast<float>(call.number(2))};
+        text.text = call.string(3);
+        readTextOptions(call, 4, text.style);
+        text.pivot = call.optVec2(4, "pivot").value_or(Vec2{});
+        text.layer = static_cast<int>(call.optNumber(4, "layer").value_or(1000.0));
+        if (!call.failed()) {
+            m_uiTexts.push_back(std::move(text));
+        }
+    });
+    m_scripts->bind("ui", "measureText", [this](ScriptCall& call) {
+        const std::string text = call.string(1);
+        TextStyle style;
+        readTextOptions(call, 2, style);
+        if (call.failed()) {
+            return;
+        }
+        const Vec2 size = m_text ? m_text->measure(text, style) : Vec2{};
+        call.push(static_cast<double>(size.x));
+        call.push(static_cast<double>(size.y));
     });
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
@@ -579,6 +618,7 @@ void Game::onFixedUpdate(double step) {
     }
     m_inFixedStep = true;
     m_uiRects.clear();
+    m_uiTexts.clear();
     snapshotTransforms(m_world);
     snapshotTransforms3D(m_world);
     onSimulate(dt);
@@ -655,12 +695,27 @@ void Game::onUpdate(double delta) {
     }
     renderWorld(
         m_world, m_renderer, *m_textures, alpha,
-        [this](Renderer2D& renderer) {
+        [this, alpha](Renderer2D& renderer) {
             for (const UiRect& rect : m_uiRects) {
                 renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);
             }
+            if (!m_text) {
+                return;
+            }
+            std::optional<TextView3D> view3D;
+            if (m_renderAssets3D) {
+                view3D = TextView3D{m_renderer3D.viewProjection(), m_renderer3D.view().eye,
+                                    m_renderer3D.outputSize()};
+            }
+            renderText(m_world, *m_text, alpha, view3D ? &*view3D : nullptr);
+            for (const UiText& text : m_uiTexts) {
+                m_text->drawScreen(text.text, text.position, text.pivot, text.style, text.layer);
+            }
         },
         m_viewOverride ? &*m_viewOverride : nullptr);
+    if (m_text) {
+        m_text->endFrame();
+    }
 }
 
 void Game::releaseDevices() {
@@ -668,6 +723,7 @@ void Game::releaseDevices() {
     m_mixer.stopAll();
     // Textures and models hold GPU objects; drop them while the renderers still exist.
     m_textures.reset();
+    m_text.reset();
     m_renderAssets3D.reset();
     m_physics.reset();
     m_physics2D.reset();
