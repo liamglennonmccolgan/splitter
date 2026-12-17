@@ -63,6 +63,38 @@ struct RigidBody2D {
     bool bullet = false;
 };
 
+/// A walking body for 2D players and NPCs: an upright capsule centered on the
+/// entity's Transform2D that slides along walls, climbs small steps, stands on
+/// slopes up to `maxSlope`, rides moving platforms, and pushes dynamic bodies.
+/// It uses Box2D's geometric mover (not a simulated body), so it never bounces
+/// or tips over. A Collider2D on the same entity is ignored.
+///
+/// Each step, set `velocity.x` to walk and `jump` to jump (or set `velocity`
+/// yourself, e.g. from a kit); the controller adds gravity, stops at surfaces,
+/// and reports what it touches. Characters pass through each other.
+struct CharacterController2D {
+    float radius = 0.35f;
+    /// Total height, including the rounded ends.
+    float height = 0.9f;
+    /// Steepest walkable slope. Degrees in data files.
+    float maxSlope = degreesToRadians(50.0f);
+    /// Tallest step it walks up without jumping; also how far it sticks to
+    /// the ground when walking down slopes and stairs.
+    float stepHeight = 0.2f;
+    /// Upward speed of a jump, in units per second.
+    float jumpSpeed = 8.0f;
+    /// 0 when another system (such as the platformer kit) applies gravity itself.
+    float gravityScale = 1.0f;
+    /// How hard it shoves dynamic bodies, 0 (not at all) to 1 (as if it had infinite mass).
+    float pushStrength = 1.0f;
+    /// Current velocity. Read it, or write it to move.
+    Vec2 velocity;
+    /// Set to jump this step. Ignored unless on the ground; cleared every step.
+    bool jump = false;
+    /// True while standing on something walkable (read only).
+    bool onGround = false;
+};
+
 void registerPhysics2DComponents(ComponentRegistry& registry);
 
 struct RayHit2D {
@@ -98,6 +130,7 @@ public:
     void addImpulse(Entity entity, Vec2 impulse, std::optional<Vec2> atPoint = std::nullopt);
     /// Contacts that began during the last step.
     [[nodiscard]] const std::vector<ContactEvent>& contacts() const;
+    /// Number of bodies (including characters).
     [[nodiscard]] std::size_t bodyCount() const;
 
     struct Impl;

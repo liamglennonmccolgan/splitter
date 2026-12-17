@@ -5,6 +5,7 @@
 
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/kits/platformer/Platformer.hpp>
+#include <splitter/physics/Physics2D.hpp>
 #include <splitter/platform/FileSystem.hpp>
 #include <splitter/render/Components.hpp>
 #include <splitter/scene/Scene.hpp>
@@ -87,6 +88,7 @@ TEST_CASE("the sample level is saved in canonical form") {
     World world;
     registerRenderComponents(world.registry());
     registerScriptComponents(world.registry());
+    registerPhysics2DComponents(world.registry());
     platformer::registerComponents(world.registry());
     std::string error;
     REQUIRE_MESSAGE(scene::load(world, *text, &error), error);

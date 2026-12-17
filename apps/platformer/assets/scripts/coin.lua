@@ -10,14 +10,22 @@ function Coin:update(dt)
   self.time = self.time + dt
   local y = self.home.y + math.sin(self.time * 4) * 0.08
   world.set(self.entity, "Transform2D", {position = {y = y}})
+end
 
-  local player = world.find("player")
-  if player and platformer.overlaps(self.entity, player) then
-    audio.play("sounds/coin.wav", 0.7)
-    world.destroy(self.entity)
-    local left = #world.each("TileCollider") - 2 -- minus the player and the goal
-    log("Coin! " .. left .. " left")
+-- Coins are triggers, so physics reports the player passing through them.
+function Coin:onContact(other)
+  if world.name(other) ~= "player" then
+    return
   end
+  audio.play("sounds/coin.wav", 0.7)
+  world.destroy(self.entity)
+  local left = 0
+  for _, e in ipairs(world.each("Collider2D")) do
+    if world.name(e) == "coin" then
+      left = left + 1
+    end
+  end
+  log("Coin! " .. left .. " left")
 end
 
 return Coin

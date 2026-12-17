@@ -9,6 +9,7 @@
 #include <box2d/box2d.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <set>
@@ -37,11 +38,43 @@ void registerPhysics2DComponents(ComponentRegistry& registry) {
         .field("gravityScale", &RigidBody2D::gravityScale)
         .field("lockRotation", &RigidBody2D::lockRotation)
         .field("bullet", &RigidBody2D::bullet);
+    registry.add<CharacterController2D>("CharacterController2D")
+        .field("radius", &CharacterController2D::radius)
+        .field("height", &CharacterController2D::height)
+        .angle("maxSlope", &CharacterController2D::maxSlope)
+        .field("stepHeight", &CharacterController2D::stepHeight)
+        .field("jumpSpeed", &CharacterController2D::jumpSpeed)
+        .field("gravityScale", &CharacterController2D::gravityScale)
+        .field("pushStrength", &CharacterController2D::pushStrength)
+        .field("velocity", &CharacterController2D::velocity)
+        .field("jump", &CharacterController2D::jump)
+        .field("onGround", &CharacterController2D::onGround);
 }
 
 namespace {
 
 constexpr int kSubSteps = 4;
+
+// Collision categories. Characters are not simulated bodies: their shapes only
+// exist so triggers and queries can find them, so they collide with nothing.
+constexpr std::uint64_t kSolidBits = 0x1;
+constexpr std::uint64_t kCharacterBits = 0x2;
+constexpr std::uint64_t kTriggerBits = 0x4;
+constexpr std::uint64_t kQueryBits = 0x8;  // ray casts and overlaps from game code
+constexpr std::uint64_t kMoverBits = 0x10; // character movement queries
+
+b2QueryFilter userQuery() {
+    return {kQueryBits, ~std::uint64_t{0}};
+}
+/// What a character's movement collides with: solid shapes only.
+b2QueryFilter moverQuery() {
+    return {kMoverBits, kSolidBits};
+}
+
+/// Every body's user data points at one of these, so queries find entities.
+struct Owner {
+    Entity entity;
+};
 
 b2Vec2 toB2(Vec2 v) {
     return {v.x, v.y};
@@ -93,8 +126,7 @@ struct BodyKey {
     }
 };
 
-struct BodyRecord {
-    Entity entity;
+struct BodyRecord : Owner {
     b2BodyId id = b2_nullBodyId;
     BodyKey key;
     /// The transform and velocity as last written by physics, to tell when
@@ -102,6 +134,17 @@ struct BodyRecord {
     Vec2 position;
     float rotation = 0.0f;
     Vec2 velocity;
+    bool seen = false;
+};
+
+struct CharacterRecord : Owner {
+    b2BodyId id = b2_nullBodyId;
+    float radius = 0.0f;
+    float height = 0.0f;
+    float stepHeight = 0.0f;
+    /// radius, height, and stepHeight as set on the component, to notice edits.
+    float source[3] = {};
+    Vec2 position;
     bool seen = false;
 };
 
@@ -178,6 +221,10 @@ struct PhysicsWorld2D::Impl {
             b2DestroyBody(record.id);
         }
         bodies.clear();
+        for (auto& [bits, record] : characters) {
+            b2DestroyBody(record.id);
+        }
+        characters.clear();
         contacts.clear();
     }
 
@@ -197,6 +244,8 @@ struct PhysicsWorld2D::Impl {
         def.isSensor = c.trigger;
         def.enableSensorEvents = true;
         def.enableContactEvents = true;
+        def.filter.categoryBits = c.trigger ? kTriggerBits : kSolidBits;
+        def.filter.maskBits = ~std::uint64_t{0};
         const Vec2 scale{std::abs(key.scale.x), std::abs(key.scale.y)};
         const b2Vec2 offset = toB2(Vec2{c.offset.x * key.scale.x, c.offset.y * key.scale.y});
         if (c.shape == "box") {
@@ -275,6 +324,9 @@ struct PhysicsWorld2D::Impl {
             record.seen = false;
         }
         world.each<Collider2D, Transform2D>([&](Entity e, Collider2D& collider, Transform2D& t) {
+            if (world.has<CharacterController2D>(e)) {
+                return; // the character's capsule stands in for it
+            }
             const RigidBody2D* rb = world.get<RigidBody2D>(e);
             BodyKey key;
             key.collider = collider;
@@ -344,6 +396,223 @@ struct PhysicsWorld2D::Impl {
         }
     }
 
+    /// The character's capsule, relative to its Transform2D position. Its
+    /// bottom floats `stepHeight` above the feet; a ground probe holds it there,
+    /// which is what lets it walk up steps and stick to slopes.
+    static b2Capsule capsuleOf(const CharacterRecord& r) {
+        const float half = r.height * 0.5f;
+        const float low = -half + r.stepHeight + r.radius;
+        const float high = std::max(half - r.radius, low + 0.01f);
+        return {{0.0f, low}, {0.0f, high}, r.radius};
+    }
+
+    void createCharacter(Entity e, const CharacterController2D& cc, const Transform2D& t,
+                         CharacterRecord& record) {
+        record.entity = e;
+        record.source[0] = cc.radius;
+        record.source[1] = cc.height;
+        record.source[2] = cc.stepHeight;
+        record.radius = std::max(cc.radius, 0.01f);
+        record.height = std::max(cc.height, 2.0f * record.radius + 0.02f);
+        record.stepHeight = std::clamp(cc.stepHeight, 0.0f, record.height - 2.0f * record.radius);
+        record.position = t.position;
+        b2BodyDef def = b2DefaultBodyDef();
+        def.type = b2_kinematicBody;
+        def.position = toB2(t.position);
+        def.userData = &record;
+        def.enableSleep = false;
+        record.id = b2CreateBody(handle, &def);
+        // The full capsule (feet included) so triggers and ray casts see the
+        // whole character; it collides with nothing.
+        b2ShapeDef shape = b2DefaultShapeDef();
+        shape.filter.categoryBits = kCharacterBits;
+        shape.filter.maskBits = kTriggerBits | kQueryBits;
+        shape.enableSensorEvents = true;
+        const float half = record.height * 0.5f - record.radius;
+        const b2Capsule body{{0.0f, -half}, {0.0f, half}, record.radius};
+        b2CreateCapsuleShape(record.id, &shape, &body);
+    }
+
+    struct MoverPlanes {
+        static constexpr int kCapacity = 8;
+        b2CollisionPlane planes[kCapacity];
+        b2Vec2 points[kCapacity];
+        b2ShapeId shapes[kCapacity];
+        int count = 0;
+    };
+
+    static bool collectPlane(b2ShapeId shape, const b2PlaneResult* result, void* context) {
+        auto& out = *static_cast<MoverPlanes*>(context);
+        if (out.count < MoverPlanes::kCapacity) {
+            out.planes[out.count] = {result->plane, FLT_MAX, 0.0f, true};
+            out.points[out.count] = result->point;
+            out.shapes[out.count] = shape;
+            ++out.count;
+        }
+        return true;
+    }
+
+    struct GroundProbe {
+        bool hit = false;
+        b2ShapeId shape = b2_nullShapeId;
+        b2Vec2 point{};
+        b2Vec2 normal{};
+        float fraction = 1.0f;
+    };
+
+    static float probeCallback(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction,
+                               void* context) {
+        auto& probe = *static_cast<GroundProbe*>(context);
+        probe = {true, shape, {point.x, point.y}, normal, fraction};
+        return fraction;
+    }
+
+    /// Shoves dynamic bodies the character walked into, as a contact would if
+    /// the character had infinite mass (scaled by pushStrength).
+    static void pushBodies(const MoverPlanes& planes, b2Vec2 origin, b2Vec2 velocity,
+                           float strength) {
+        if (strength <= 0.0f) {
+            return;
+        }
+        for (int i = 0; i < planes.count; ++i) {
+            const b2BodyId body = b2Shape_GetBody(planes.shapes[i]);
+            if (b2Body_GetType(body) != b2_dynamicBody) {
+                continue;
+            }
+            const b2Vec2 point = b2Add(origin, planes.points[i]);
+            const b2Vec2 normal = b2Neg(planes.planes[i].plane.normal); // planes face the mover
+            const float mass = b2Body_GetMass(body);
+            const float inertia = b2Body_GetRotationalInertia(body);
+            const float invMass = mass > 0.0f ? 1.0f / mass : 0.0f;
+            const float invInertia = inertia > 0.0f ? 1.0f / inertia : 0.0f;
+            const b2Vec2 r = b2Sub(point, b2Body_GetWorldCenter(body));
+            const float rn = b2Cross(r, normal);
+            const float k = invMass + invInertia * rn * rn;
+            if (k <= 0.0f) {
+                continue;
+            }
+            const b2Vec2 vb = b2Add(b2Body_GetLinearVelocity(body),
+                                    b2CrossSV(b2Body_GetAngularVelocity(body), r));
+            const float vn = b2Dot(b2Sub(vb, velocity), normal);
+            const float impulse = std::max(-vn / k, 0.0f) * std::min(strength, 1.0f);
+            if (impulse > 0.0f) {
+                b2Body_ApplyLinearImpulse(body, b2MulSV(impulse, normal), point, true);
+            }
+        }
+    }
+
+    void stepCharacters(World& world, float dt) {
+        for (auto& [bits, record] : characters) {
+            record.seen = false;
+        }
+        const b2Vec2 gravity = b2World_GetGravity(handle);
+        world.each<CharacterController2D, Transform2D>([&](Entity e, CharacterController2D& cc,
+                                                           Transform2D& t) {
+            auto found = characters.find(e.toBits());
+            if (found != characters.end() &&
+                (found->second.source[0] != cc.radius || found->second.source[1] != cc.height ||
+                 found->second.source[2] != cc.stepHeight)) {
+                b2DestroyBody(found->second.id);
+                characters.erase(found);
+                found = characters.end();
+            }
+            if (found == characters.end()) {
+                found = characters.try_emplace(e.toBits()).first;
+                createCharacter(e, cc, t, found->second);
+            }
+            CharacterRecord& record = found->second;
+            record.seen = true;
+            b2Vec2 position = toB2(t.position);
+            const b2Capsule capsule = capsuleOf(record);
+
+            // Ground probe: from the capsule's lower center down past the feet.
+            const float reach = capsule.radius + record.stepHeight;
+            const float probeLength = reach + (cc.onGround ? record.stepHeight : 0.0f);
+            // Three probes (center and near both sides) so a character can stand
+            // on a ledge's edge, like a box would; the highest walkable hit wins.
+            const float minGroundNormalY = std::cos(cc.maxSlope);
+            GroundProbe probe;
+            for (const float side : {0.0f, -0.9f, 0.9f}) {
+                GroundProbe p;
+                const b2Vec2 from =
+                    b2Add(position, b2Add(capsule.center1, {side * capsule.radius, 0.0f}));
+                b2World_CastRay(handle, from, {0.0f, -probeLength}, moverQuery(), probeCallback,
+                                &p);
+                if (p.hit && p.normal.y >= minGroundNormalY &&
+                    (!probe.hit || p.fraction < probe.fraction)) {
+                    probe = p;
+                }
+            }
+            const bool haveGround = probe.hit;
+            b2Vec2 velocity = toB2(cc.velocity);
+            cc.onGround = haveGround && (cc.onGround || velocity.y <= 0.01f);
+
+            b2Vec2 groundVelocity{0.0f, 0.0f};
+            float snap = 0.0f;
+            if (cc.onGround) {
+                if (cc.jump) {
+                    velocity.y = cc.jumpSpeed;
+                    cc.onGround = false;
+                } else if (velocity.y > 0.01f) {
+                    cc.onGround = false; // launched by game code (e.g. a kit's own jump)
+                } else {
+                    velocity.y = 0.0f;
+                    // Hold the feet on the ground (this climbs steps and follows slopes).
+                    snap = reach - probe.fraction * probeLength;
+                    groundVelocity =
+                        b2Body_GetWorldPointVelocity(b2Shape_GetBody(probe.shape), probe.point);
+                }
+            }
+            cc.jump = false;
+            if (!cc.onGround) {
+                velocity = b2MulAdd(velocity, dt * cc.gravityScale, gravity);
+            }
+
+            const b2Vec2 target =
+                b2Add(position, b2Add(b2MulSV(dt, b2Add(velocity, groundVelocity)), {0.0f, snap}));
+            MoverPlanes planes;
+            for (int iteration = 0; iteration < 5; ++iteration) {
+                planes.count = 0;
+                b2World_CollideMover(handle, position, &capsule, moverQuery(), collectPlane,
+                                     &planes);
+                if (cc.onGround) {
+                    // Walking into a slope too steep to stand on: treat it as a wall,
+                    // so pushing against it cannot slide the character up it.
+                    for (int i = 0; i < planes.count; ++i) {
+                        b2Vec2& n = planes.planes[i].plane.normal;
+                        if (n.y > 0.0f && n.y < minGroundNormalY && n.x != 0.0f) {
+                            n = {n.x > 0.0f ? 1.0f : -1.0f, 0.0f};
+                        }
+                    }
+                }
+                const b2PlaneSolverResult solved =
+                    b2SolvePlanes(b2Sub(target, position), planes.planes, planes.count);
+                const float fraction =
+                    b2World_CastMover(handle, position, &capsule, solved.delta, moverQuery());
+                const b2Vec2 delta = b2MulSV(fraction, solved.delta);
+                position = b2Add(position, delta);
+                if (b2LengthSquared(delta) < 1e-4f) {
+                    break;
+                }
+            }
+            pushBodies(planes, position, velocity, cc.pushStrength);
+            velocity = b2ClipVector(velocity, planes.planes, planes.count);
+
+            t.position = fromB2(position);
+            cc.velocity = fromB2(velocity);
+            record.position = t.position;
+            b2Body_SetTransform(record.id, position, b2Rot_identity);
+        });
+        for (auto it = characters.begin(); it != characters.end();) {
+            if (!it->second.seen) {
+                b2DestroyBody(it->second.id);
+                it = characters.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
     void writeBack(World& world) {
         world.each<RigidBody2D, Transform2D>([&](Entity e, RigidBody2D& rb, Transform2D& t) {
             auto found = bodies.find(e.toBits());
@@ -396,6 +665,7 @@ struct PhysicsWorld2D::Impl {
 
     b2WorldId handle{};
     std::unordered_map<std::uint64_t, BodyRecord> bodies;
+    std::unordered_map<std::uint64_t, CharacterRecord> characters;
     std::vector<ContactEvent> contacts;
 };
 
@@ -415,6 +685,7 @@ void PhysicsWorld2D::step(World& world, float dt) {
         return;
     }
     m_impl->syncBodies(world, dt);
+    m_impl->stepCharacters(world, dt);
     b2World_Step(m_impl->handle, dt, kSubSteps);
     m_impl->writeBack(world);
     m_impl->collectContacts(world);
@@ -475,8 +746,12 @@ std::optional<RayHit2D> PhysicsWorld2D::raycast(Vec2 origin, Vec2 direction, flo
         ignore != kNullEntity && it != m_impl->bodies.end()) {
         query.ignore = it->second.id;
     }
-    b2World_CastRay(m_impl->handle, toB2(origin), toB2(dir * maxDistance), b2DefaultQueryFilter(),
-                    rayCallback, &query);
+    if (auto ch = m_impl->characters.find(ignore.toBits());
+        ignore != kNullEntity && ch != m_impl->characters.end()) {
+        query.ignore = ch->second.id;
+    }
+    b2World_CastRay(m_impl->handle, toB2(origin), toB2(dir * maxDistance), userQuery(), rayCallback,
+                    &query);
     if (!query.hit) {
         return std::nullopt;
     }
@@ -495,8 +770,7 @@ std::vector<Entity> PhysicsWorld2D::overlapCircle(Vec2 center, float radius) con
     }
     const b2Vec2 point = toB2(center);
     const b2ShapeProxy proxy = b2MakeProxy(&point, 1, radius);
-    b2World_OverlapShape(m_impl->handle, b2Vec2_zero, &proxy, b2DefaultQueryFilter(),
-                         overlapCallback, &found);
+    b2World_OverlapShape(m_impl->handle, b2Vec2_zero, &proxy, userQuery(), overlapCallback, &found);
     return found;
 }
 
@@ -517,7 +791,7 @@ const std::vector<ContactEvent>& PhysicsWorld2D::contacts() const {
 }
 
 std::size_t PhysicsWorld2D::bodyCount() const {
-    return m_impl->bodies.size();
+    return m_impl->bodies.size() + m_impl->characters.size();
 }
 
 } // namespace splitter

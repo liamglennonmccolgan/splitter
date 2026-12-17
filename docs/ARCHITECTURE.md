@@ -281,9 +281,20 @@ rectangles and rebuilt when the map changes) and `RigidBody2D` (dynamic,
 kinematic, static; `lockRotation`, `bullet`). `Game` creates the 2D world in
 2D games and the 3D world in 3D games, and runs either one at the same point
 in the step with the same `onContact` events. Box2D runs 4 substeps per
-engine step. There is no 2D character controller yet; a dynamic body with
-`lockRotation` works for simple ones, and the platformer kit's `TileBody`
-(tile collision only, no Box2D) remains for classic platformer movement.
+engine step.
+
+`CharacterController2D` is the 2D twin of `CharacterController`: an upright
+capsule moved by Box2D's geometric mover (`b2World_CollideMover`,
+`b2SolvePlanes`, `b2World_CastMover`) rather than simulated, so it never
+bounces or tips. Ground probes below the capsule hold it `stepHeight` off the
+floor, which is what lets it climb steps, follow slopes up to `maxSlope`,
+stand on ledge edges, and ride moving platforms. It pushes dynamic bodies
+with a contact-style impulse (`pushStrength`). Characters have a shape that
+only triggers and queries see, so they pass through each other. The
+platformer kit's `PlatformerController` drives either a
+`CharacterController2D` (the sample does this, so the player shoves crates)
+or a `TileBody`, the kit's older tile-only collision, kept for games that want
+pixel-exact retro movement with no physics engine.
 
 ## Module layout
 

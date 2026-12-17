@@ -6,7 +6,7 @@ be easy to work on for both humans and LLM coding assistants.
 
 > Status: 2D core runtime, the 3D renderer, and physics. Input, ECS,
 > hot-reloading assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a
-> software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, with a 3D character controller),
+> software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, each with a character controller),
 > audio, Lua scripting, and JSON scenes work, and a small platformer and a
 > first-person room run on them. Navigation and the CRPG and RTS samples are
 > next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
@@ -45,7 +45,8 @@ the pad are short Lua scripts in `scripts/`.
 ./build/debug/apps/platformer/splitter_platformer
 ```
 
-Arrow keys or A/D to run, Space to jump, R to restart, Escape to quit. A
+Arrow keys or A/D to run, Space to jump (shove the brick crates around; they run
+on 2D physics), R to restart, Escape to quit. A
 gamepad works too. The sample is almost entirely data, all under
 `apps/platformer/assets/`, and every file hot-reloads while the game runs:
 

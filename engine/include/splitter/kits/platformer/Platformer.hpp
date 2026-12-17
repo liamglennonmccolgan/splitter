@@ -66,7 +66,8 @@ void registerComponents(ComponentRegistry& registry);
 /// TileCollider boxes overlap.
 void bindScripts(ScriptEngine& scripts, World& world);
 
-/// Applies input, gravity, and jumping to every PlatformerController's TileBody.
+/// Applies input, gravity, and jumping to every PlatformerController, moving
+/// its TileBody (tile collision) or its CharacterController2D (Box2D physics).
 void updateControllers(World& world, const Input& input, float dt);
 
 /// Moves every TileBody and resolves collisions with solid tilemap tiles.
