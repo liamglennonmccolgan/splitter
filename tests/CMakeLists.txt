@@ -26,7 +26,10 @@ target_compile_definitions(splitter_tests PRIVATE
     DOCTEST_CONFIG_USE_STD_HEADERS)
 splitter_set_warnings(splitter_tests)
 
-add_test(NAME splitter_tests COMMAND splitter_tests)
+# Register every doctest case as its own CTest test, so a crash names the case
+# that caused it and the others still run.
+include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
+doctest_discover_tests(splitter_tests)
 
 if(SPLITTER_BUILD_APPS)
     # Smoke tests: the sample apps must start and exit cleanly without a display.
