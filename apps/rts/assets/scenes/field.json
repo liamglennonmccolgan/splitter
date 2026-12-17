@@ -1,0 +1,183 @@
+{
+  "entities": [
+    {
+      "name": "camera",
+      "Transform3D": {},
+      "Camera3D": {
+        "fieldOfView": 45.0,
+        "clearColor": {"r": 0.6, "g": 0.72, "b": 0.85, "a": 1.0}
+      },
+      "RtsCamera": {
+        "focus": {"x": 0.0, "y": 0.0, "z": 12.0},
+        "distance": 38.0,
+        "maxDistance": 110.0,
+        "bounds": {"x": -50.0, "y": -50.0, "w": 100.0, "h": 100.0}
+      }
+    },
+    {
+      "name": "sun",
+      "Transform3D": {"rotation": {"x": -55.0, "y": -35.0, "z": 0.0}},
+      "DirectionalLight": {"shadowDistance": 80.0}
+    },
+    {
+      "name": "environment",
+      "Environment": {
+        "fogColor": {"r": 0.6, "g": 0.72, "b": 0.85, "a": 1.0},
+        "fogDensity": 0.0015
+      }
+    },
+    {"name": "navmesh", "NavMeshSettings": {"tileSize": 32}},
+    {
+      "name": "ground",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -0.5, "z": 0.0},
+        "scale": {"x": 100.0, "y": 1.0, "z": 100.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.5, "g": 0.58, "b": 0.36, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": -30.0, "y": 0.73576427, "z": -25.0},
+        "rotation": {"x": 0.0, "y": 83.0, "z": 0.0},
+        "scale": {"x": 2.9714983, "y": 1.4715285, "z": 2.1661386}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 0.68471706, "z": -30.0},
+        "rotation": {"x": 0.0, "y": 74.0, "z": 0.0},
+        "scale": {"x": 4.463823, "y": 1.3694341, "z": 3.2800143}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": 18.0, "y": 0.6337461, "z": -22.0},
+        "rotation": {"x": 0.0, "y": 55.0, "z": 0.0},
+        "scale": {"x": 3.5223072, "y": 1.2674922, "z": 3.3493736}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": 32.0, "y": 1.0959425, "z": -5.0},
+        "rotation": {"x": 0.0, "y": 7.0, "z": 0.0},
+        "scale": {"x": 2.721989, "y": 2.191885, "z": 3.2558017}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": -34.0, "y": 0.80091506, "z": 2.0},
+        "rotation": {"x": 0.0, "y": 80.0, "z": 0.0},
+        "scale": {"x": 2.3714058, "y": 1.6018301, "z": 2.4894974}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 1.1269873, "z": -8.0},
+        "rotation": {"x": 0.0, "y": 6.0, "z": 0.0},
+        "scale": {"x": 2.1855862, "y": 2.2539747, "z": 2.8101242}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": -20.0, "y": 1.3726217, "z": -32.0},
+        "rotation": {"x": 0.0, "y": 37.0, "z": 0.0},
+        "scale": {"x": 2.139748, "y": 2.7452433, "z": 2.0359347}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": 22.0, "y": 1.1138223, "z": 6.0},
+        "rotation": {"x": 0.0, "y": 71.0, "z": 0.0},
+        "scale": {"x": 3.6220577, "y": 2.2276447, "z": 4.3090744}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": 6.0, "y": 1.1234401, "z": -20.0},
+        "rotation": {"x": 0.0, "y": 81.0, "z": 0.0},
+        "scale": {"x": 2.542179, "y": 2.2468803, "z": 2.0660865}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": -24.0, "y": 1.2408997, "z": -14.0},
+        "rotation": {"x": 0.0, "y": 72.0, "z": 0.0},
+        "scale": {"x": 2.2922916, "y": 2.4817994, "z": 1.6865782}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": 36.0, "y": 1.21236, "z": 24.0},
+        "rotation": {"x": 0.0, "y": 54.0, "z": 0.0},
+        "scale": {"x": 2.617876, "y": 2.42472, "z": 3.0533266}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": -38.0, "y": 1.4310973, "z": 30.0},
+        "rotation": {"x": 0.0, "y": 46.0, "z": 0.0},
+        "scale": {"x": 3.3968055, "y": 2.8621945, "z": 2.988714}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.53, "b": 0.5, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "ridge",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 1.5, "z": -2.0},
+        "scale": {"x": 30.0, "y": 3.0, "z": 2.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.48, "g": 0.45, "b": 0.4, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "marker",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -5.0, "z": 0.0},
+        "scale": {"x": 1.2, "y": 0.05, "z": 1.2}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.4, "g": 1.0, "b": 0.4, "a": 1.0},
+        "castShadows": false,
+        "unlit": true
+      }
+    },
+    {"name": "commander", "Script": {"path": "scripts/commander.lua"}}
+  ]
+}

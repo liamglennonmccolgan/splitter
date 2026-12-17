@@ -48,6 +48,7 @@ add_library(splitter_engine
     # kits
     src/kits/platformer/Platformer.cpp
     src/kits/fps/Fps.cpp
+    src/kits/rts/Rts.cpp
 )
 add_library(Splitter::Engine ALIAS splitter_engine)
 

@@ -329,6 +329,13 @@ corner) followed by line-of-sight smoothing, and `NavAgent2D` follows the
 path, moving its `Transform2D` or steering a dynamic `RigidBody2D` by velocity.
 It suits top-down games; side-view platformer pathing (jumps) is not covered.
 
+The RTS kit (`kits/rts`) adds `Selectable` (team, pick radius, `selected`),
+screen-box and click selection, and `moveInFormation`, which lays out a block
+of slots facing the way the group travels and gives the front units the front
+row, left to right, so paths do not cross. Large unit counts rely on the
+renderer's instancing (identical meshes draw in one call) and on the crowd:
+the RTS sample's 240 agents step in a few milliseconds in a debug build.
+
 `Game` runs agents after scripts and before physics, and binds the `nav`
 script module: `setDestination`, `stop`, and `findPath` in both kinds of game,
 plus `nearest` and `randomPoint` in 3D.
@@ -347,7 +354,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.
 8. `scene`: serialization of worlds to and from JSON.
 9. `runtime`: `Game`, which wires every module above into a ready-to-run app driven by `game.json`.
-10. `kits/<genre>` (optional): genre features such as the platformer controller and tile collision (`kits/platformer`) and first-person movement (`kits/fps`).
+10. `kits/<genre>` (optional): genre features such as the platformer controller and tile collision (`kits/platformer`), first-person movement (`kits/fps`), and RTS selection and formation orders (`kits/rts`).
 
 `engine/src/json/` holds private JSON helpers used by several modules. It has
 no public header, because public headers never expose third-party types.
@@ -385,5 +392,5 @@ All pinned in `cmake/Dependencies.cmake`.
 
 1. **Foundation** *(done)*: this document, build skeleton, CI on three desktop OSes, window and loop.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
-3. **3D and genre systems** *(in progress)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; then large unit counts with an RTS sample.
+3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor, then web, Android, iOS.

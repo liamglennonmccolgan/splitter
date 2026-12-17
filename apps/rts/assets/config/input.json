@@ -1,0 +1,16 @@
+{
+  "actions": {
+    "select": ["Mouse:Left"],
+    "order": ["Mouse:Right"],
+    "addToSelection": ["Key:LeftShift", "Key:RightShift"],
+    "stop": ["Key:Space"],
+    "panLeft": ["Key:A", "Key:Left", "Axis:LeftX-"],
+    "panRight": ["Key:D", "Key:Right", "Axis:LeftX+"],
+    "panForward": ["Key:W", "Key:Up", "Axis:LeftY-"],
+    "panBack": ["Key:S", "Key:Down", "Axis:LeftY+"],
+    "rotateLeft": ["Key:Q", "Axis:RightX-"],
+    "rotateRight": ["Key:E", "Axis:RightX+"],
+    "restart": ["Key:R", "Pad:Back"],
+    "quit": ["Key:Escape", "Pad:Start"]
+  }
+}
