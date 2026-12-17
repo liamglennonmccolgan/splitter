@@ -49,14 +49,15 @@ jobs:
       - name: Test
         run: ctest --preset ci
 
-      # Proves a real window opens on every OS, not just the headless path.
-      # Linux runners have no display, so it runs under a virtual X server.
+      # Proves a real window and renderer open on every OS, not just the headless
+      # path. Linux runners have no display, so they use a virtual X server.
       - name: Windowed smoke test
         shell: bash
         run: |
-          app=build/ci/apps/sandbox/splitter_sandbox
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a "$app" --frames 120
-          else
-            "$app" --frames 120
-          fi
+          for app in build/ci/apps/sandbox/splitter_sandbox build/ci/apps/platformer/splitter_platformer; do
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              xvfb-run -a "$app" --frames 120
+            else
+              "$app" --frames 120
+            fi
+          done

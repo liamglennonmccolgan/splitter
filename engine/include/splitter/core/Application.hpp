@@ -5,6 +5,7 @@
 #include <string>
 
 struct SDL_Window;
+union SDL_Event;
 
 namespace splitter {
 
@@ -59,6 +60,10 @@ public:
     /// [0, 1). Renderers use it to interpolate simulation state smoothly.
     [[nodiscard]] double fixedAlpha() const { return m_fixedAlpha; }
 
+    /// The main window, or nullptr when headless. Opaque to game code; engine
+    /// modules (renderer, input) use it to attach to the platform layer.
+    [[nodiscard]] SDL_Window* window() const { return m_window; }
+
     /// Advances the loop by `deltaSeconds`: runs zero or more fixed steps,
     /// then one variable update. run() calls this with wall-clock time (or,
     /// when headless, with exactly one fixed step so runs are reproducible).
@@ -80,6 +85,14 @@ protected:
     /// Called once before the platform layer shuts down.
     virtual void onShutdown() {}
 
+    /// Called for every platform event before the loop handles quit requests.
+    /// The runtime uses it to feed input; most games never override it.
+    virtual void onPlatformEvent(const SDL_Event& /*event*/) {}
+
+    /// Tell the loop that something else (a vsync'd renderer) paces frames,
+    /// so it stops sleeping between frames.
+    void setFramesPacedExternally(bool paced) { m_framesPacedExternally = paced; }
+
 private:
     bool initPlatform();
     void shutdownPlatform();
@@ -89,6 +102,7 @@ private:
     SDL_Window* m_window = nullptr;
     bool m_platformReady = false;
     bool m_quitRequested = false;
+    bool m_framesPacedExternally = false;
     std::uint64_t m_frameCount = 0;
     std::uint64_t m_fixedStepCount = 0;
     double m_fixedAccumulator = 0.0;

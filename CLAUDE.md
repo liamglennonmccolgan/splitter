@@ -13,6 +13,18 @@ ctest --preset debug                                    # run all tests
 
 CI uses the `ci` preset, which turns warnings into errors. Build with it before pushing.
 
+## Where things go
+
+- New component: a plain struct in its module's `Components.hpp` (or the kit's
+  header), registered in that module's `register...Components` function. Once
+  registered it works in scene files and Lua with no other code.
+- New Lua function: `ScriptEngine::bind("module", "name", fn)` from the module
+  or game that owns the feature (see `runtime/Game.cpp`).
+- Game rules for a sample belong in its `assets/` (JSON and Lua), not in C++.
+- If you change a sample scene by hand, keep it canonical: the
+  `test_platformer_sample` test fails otherwise and writes the canonical file
+  into the build folder for you to copy.
+
 ## Rules
 
 - C++20. Follow `.clang-format`. Keep the warning set in `cmake/CompilerWarnings.cmake` clean.

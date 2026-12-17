@@ -1,0 +1,184 @@
+#include "splitter/render/Renderer2D.hpp"
+
+#include "splitter/core/Log.hpp"
+
+#include <SDL3/SDL.h>
+#include <stb_image.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace splitter {
+
+Renderer2D::~Renderer2D() {
+    shutdown();
+}
+
+bool Renderer2D::init(SDL_Window* window, bool vsync) {
+    if (window == nullptr) {
+        log::info("Renderer2D running headless (recording draw commands only)");
+        return true;
+    }
+    m_renderer = SDL_CreateRenderer(window, nullptr);
+    if (m_renderer == nullptr) {
+        log::warn("No accelerated renderer ({}); falling back to software", SDL_GetError());
+        m_renderer = SDL_CreateRenderer(window, SDL_SOFTWARE_RENDERER);
+    }
+    if (m_renderer == nullptr) {
+        log::error("SDL_CreateRenderer failed: {}", SDL_GetError());
+        return false;
+    }
+    if (vsync) {
+        SDL_SetRenderVSync(m_renderer, 1);
+    }
+    log::info("Renderer2D using '{}'", SDL_GetRendererName(m_renderer));
+    return true;
+}
+
+void Renderer2D::shutdown() {
+    if (m_renderer != nullptr) {
+        SDL_DestroyRenderer(m_renderer);
+        m_renderer = nullptr;
+    }
+}
+
+void Renderer2D::setHeadlessSize(int width, int height) {
+    m_output = {static_cast<float>(width), static_cast<float>(height)};
+}
+
+std::optional<Texture> Renderer2D::createTexture(const unsigned char* rgba, int width,
+                                                 int height) const {
+    if (m_renderer == nullptr) {
+        return Texture(width, height, nullptr);
+    }
+    SDL_Texture* gpu = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_ABGR8888,
+                                         SDL_TEXTUREACCESS_STATIC, width, height);
+    if (gpu == nullptr) {
+        log::error("SDL_CreateTexture failed: {}", SDL_GetError());
+        return std::nullopt;
+    }
+    SDL_UpdateTexture(gpu, nullptr, rgba, width * 4);
+    // Pixel art should stay crisp; smooth filtering can become a per-texture option later.
+    SDL_SetTextureScaleMode(gpu, SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureBlendMode(gpu, SDL_BLENDMODE_BLEND);
+    return Texture(width, height, gpu);
+}
+
+std::optional<Texture> Renderer2D::loadTexture(std::string_view pngBytes) const {
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    unsigned char* pixels =
+        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(pngBytes.data()),
+                              static_cast<int>(pngBytes.size()), &width, &height, &channels, 4);
+    if (pixels == nullptr) {
+        log::error("Cannot decode image: {}", stbi_failure_reason());
+        return std::nullopt;
+    }
+    auto texture = createTexture(pixels, width, height);
+    stbi_image_free(pixels);
+    return texture;
+}
+
+void Renderer2D::beginFrame(const CameraView& camera) {
+    m_camera = camera;
+    if (m_camera.viewHeight <= 0.0f) {
+        m_camera.viewHeight = 1.0f;
+    }
+    if (m_renderer != nullptr) {
+        int w = 0;
+        int h = 0;
+        if (SDL_GetCurrentRenderOutputSize(m_renderer, &w, &h) && w > 0 && h > 0) {
+            m_output = {static_cast<float>(w), static_cast<float>(h)};
+        }
+    }
+    m_frame.clear();
+}
+
+float Renderer2D::pixelsPerUnit() const {
+    return m_output.y / m_camera.viewHeight;
+}
+
+Vec2 Renderer2D::worldToScreen(Vec2 world) const {
+    const float ppu = pixelsPerUnit();
+    return {(world.x - m_camera.center.x) * ppu + m_output.x * 0.5f,
+            (m_camera.center.y - world.y) * ppu + m_output.y * 0.5f};
+}
+
+Vec2 Renderer2D::screenToWorld(Vec2 screen) const {
+    const float ppu = pixelsPerUnit();
+    return {(screen.x - m_output.x * 0.5f) / ppu + m_camera.center.x,
+            m_camera.center.y - (screen.y - m_output.y * 0.5f) / ppu};
+}
+
+Rect Renderer2D::visibleWorld() const {
+    const float h = m_camera.viewHeight;
+    const float w = h * (m_output.x / m_output.y);
+    return {m_camera.center.x - w * 0.5f, m_camera.center.y - h * 0.5f, w, h};
+}
+
+void Renderer2D::drawQuad(const Texture* texture, Rect source, Vec2 position, Vec2 size, Vec2 pivot,
+                          float rotation, Color color, bool flipX, int layer) {
+    if (texture != nullptr && (source.w <= 0.0f || source.h <= 0.0f)) {
+        source = {0.0f, 0.0f, static_cast<float>(texture->width()),
+                  static_cast<float>(texture->height())};
+    }
+    // World-space top-left corner, then to screen. Snapping both edges to whole
+    // pixels keeps neighboring tiles seamless.
+    const Vec2 topLeft{position.x - size.x * pivot.x, position.y + size.y * (1.0f - pivot.y)};
+    const Vec2 a = worldToScreen(topLeft);
+    const Vec2 b = worldToScreen({topLeft.x + size.x, topLeft.y - size.y});
+    const float x0 = std::round(std::min(a.x, b.x));
+    const float x1 = std::round(std::max(a.x, b.x));
+    const float y0 = std::round(std::min(a.y, b.y));
+    const float y1 = std::round(std::max(a.y, b.y));
+
+    DrawCommand cmd;
+    cmd.texture = texture;
+    cmd.source = source;
+    cmd.dest = {x0, y0, x1 - x0, y1 - y0};
+    cmd.rotation = rotation;
+    cmd.color = color;
+    cmd.flipX = flipX;
+    cmd.layer = layer;
+    m_frame.push_back(cmd);
+}
+
+void Renderer2D::endFrame() {
+    std::stable_sort(m_frame.begin(), m_frame.end(),
+                     [](const DrawCommand& l, const DrawCommand& r) { return l.layer < r.layer; });
+    submit();
+    m_lastFrame.swap(m_frame);
+    m_frame.clear();
+}
+
+void Renderer2D::submit() {
+    if (m_renderer == nullptr) {
+        return;
+    }
+    const Color& clear = m_camera.clearColor;
+    SDL_SetRenderDrawColorFloat(m_renderer, clear.r, clear.g, clear.b, clear.a);
+    SDL_RenderClear(m_renderer);
+
+    for (const DrawCommand& cmd : m_frame) {
+        const SDL_FRect dst{cmd.dest.x, cmd.dest.y, cmd.dest.w, cmd.dest.h};
+        if (cmd.texture == nullptr || cmd.texture->gpu() == nullptr) {
+            SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColorFloat(m_renderer, cmd.color.r, cmd.color.g, cmd.color.b,
+                                        cmd.color.a);
+            SDL_RenderFillRect(m_renderer, &dst);
+            continue;
+        }
+        SDL_Texture* gpu = cmd.texture->gpu();
+        SDL_SetTextureColorModFloat(gpu, cmd.color.r, cmd.color.g, cmd.color.b);
+        SDL_SetTextureAlphaModFloat(gpu, cmd.color.a);
+        const SDL_FRect src{cmd.source.x, cmd.source.y, cmd.source.w, cmd.source.h};
+        // World rotation is counter-clockwise with Y up; SDL wants clockwise degrees.
+        const double degrees = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
+        SDL_RenderTextureRotated(m_renderer, gpu, &src, &dst, degrees, nullptr,
+                                 cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+    }
+    SDL_RenderPresent(m_renderer);
+}
+
+} // namespace splitter

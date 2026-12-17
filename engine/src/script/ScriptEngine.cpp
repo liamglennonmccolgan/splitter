@@ -1,0 +1,350 @@
+#include "splitter/script/ScriptEngine.hpp"
+
+#include "script/ScriptImpl.hpp"
+#include "splitter/core/Log.hpp"
+#include "splitter/ecs/Reflection.hpp"
+#include "splitter/ecs/World.hpp"
+
+#include <vector>
+
+namespace splitter {
+
+void registerScriptComponents(ComponentRegistry& registry) {
+    registry.add<Script>("Script").field("path", &Script::path);
+}
+
+// --- ScriptCall -------------------------------------------------------------------
+
+int ScriptCall::argCount() const {
+    return lua_gettop(m_state);
+}
+
+bool ScriptCall::isNil(int index) const {
+    return lua_isnoneornil(m_state, index);
+}
+
+std::string ScriptCall::string(int index) {
+    std::size_t length = 0;
+    if (lua_type(m_state, index) != LUA_TSTRING) {
+        fail("argument " + std::to_string(index) + " must be a string");
+        return {};
+    }
+    const char* text = lua_tolstring(m_state, index, &length);
+    return std::string(text, length);
+}
+
+double ScriptCall::number(int index) {
+    int ok = 0;
+    const lua_Number value = lua_tonumberx(m_state, index, &ok);
+    if (!ok) {
+        fail("argument " + std::to_string(index) + " must be a number");
+    }
+    return value;
+}
+
+bool ScriptCall::boolean(int index) {
+    return lua_toboolean(m_state, index) != 0;
+}
+
+Entity ScriptCall::entity(int index) {
+    int ok = 0;
+    const lua_Integer bits = lua_tointegerx(m_state, index, &ok);
+    if (!ok) {
+        fail("argument " + std::to_string(index) + " must be an entity");
+        return kNullEntity;
+    }
+    return Entity::fromBits(static_cast<std::uint64_t>(bits));
+}
+
+void ScriptCall::push(double value) {
+    lua_pushnumber(m_state, value);
+    ++m_results;
+}
+void ScriptCall::push(bool value) {
+    lua_pushboolean(m_state, value ? 1 : 0);
+    ++m_results;
+}
+void ScriptCall::push(std::string_view value) {
+    lua_pushlstring(m_state, value.data(), value.size());
+    ++m_results;
+}
+void ScriptCall::push(Entity entity) {
+    if (entity.valid()) {
+        lua_pushinteger(m_state, static_cast<lua_Integer>(entity.toBits()));
+    } else {
+        lua_pushnil(m_state);
+    }
+    ++m_results;
+}
+void ScriptCall::pushNil() {
+    lua_pushnil(m_state);
+    ++m_results;
+}
+
+void ScriptCall::fail(std::string message) {
+    if (!m_failed) {
+        m_failed = true;
+        m_error = std::move(message);
+    }
+}
+
+// --- Native function trampoline ---------------------------------------------------
+
+namespace {
+
+/// Runs the native function with every C++ object scoped inside, so they are
+/// destroyed before lua_error (a longjmp) runs. Returns -1 after pushing an
+/// error message.
+int runNative(lua_State* L) {
+    auto* fn = static_cast<NativeFunction*>(lua_touserdata(L, lua_upvalueindex(1)));
+    ScriptCall call(L);
+    (*fn)(call);
+    if (call.failed()) {
+        lua_pushlstring(L, call.errorMessage().data(), call.errorMessage().size());
+        return -1;
+    }
+    return call.resultCount();
+}
+
+int nativeTrampoline(lua_State* L) {
+    const int results = runNative(L);
+    if (results < 0) {
+        return lua_error(L);
+    }
+    return results;
+}
+
+int traceback(lua_State* L) {
+    const char* message = lua_tostring(L, 1);
+    luaL_traceback(L, L, message != nullptr ? message : "(error object is not a string)", 1);
+    return 1;
+}
+
+} // namespace
+
+void pushNative(lua_State* L, NativeFunction* fn) {
+    lua_pushlightuserdata(L, fn);
+    lua_pushcclosure(L, &nativeTrampoline, 1);
+}
+
+// --- Impl -------------------------------------------------------------------------
+
+void ScriptEngine::Impl::reportError(const std::string& what, const char* message) {
+    ++errors;
+    log::error("Script error in {}: {}", what, message != nullptr ? message : "?");
+}
+
+bool ScriptEngine::Impl::call(int args, int results, const std::string& what) {
+    const int base = lua_gettop(L) - args; // index of the function
+    lua_pushcfunction(L, &traceback);
+    lua_insert(L, base);
+    const int status = lua_pcall(L, args, results, base);
+    if (status != LUA_OK) {
+        reportError(what, lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    lua_remove(L, base); // the traceback handler
+    return status == LUA_OK;
+}
+
+bool ScriptEngine::Impl::loadClass(const std::string& path) {
+    const auto source = assets.readText(path);
+    if (!source) {
+        ++errors;
+        return false;
+    }
+    const std::string chunkName = "@" + path;
+    if (luaL_loadbuffer(L, source->data(), source->size(), chunkName.c_str()) != LUA_OK) {
+        reportError(path, lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return false;
+    }
+    if (!call(0, 1, path)) {
+        return false;
+    }
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        reportError(path, "a script file must return a table of functions");
+        return false;
+    }
+
+    auto& entry = classes[path];
+    if (entry.ref != LUA_NOREF) {
+        luaL_unref(L, LUA_REGISTRYINDEX, entry.ref);
+    }
+    entry.ref = luaL_ref(L, LUA_REGISTRYINDEX);
+
+    // Point existing instances at the new functions; their `self` state survives.
+    for (auto& [bits, instance] : instances) {
+        if (instance.path != path) {
+            continue;
+        }
+        lua_rawgeti(L, LUA_REGISTRYINDEX, instance.ref);
+        lua_newtable(L);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, entry.ref);
+        lua_setfield(L, -2, "__index");
+        lua_setmetatable(L, -2);
+        lua_pop(L, 1);
+        instance.failed = false;
+    }
+
+    if (entry.watch == 0) {
+        entry.watch = assets.watch(path, [this, path] {
+            if (loadClass(path)) {
+                log::info("Reloaded script '{}'", path);
+            }
+        });
+    }
+    return true;
+}
+
+// --- ScriptEngine -------------------------------------------------------------------
+
+ScriptEngine::ScriptEngine(World& world, Input& input, AssetManager& assets)
+    : m_impl(std::make_unique<Impl>(world, input, assets)) {
+    lua_State* L = luaL_newstate();
+    m_impl->L = L;
+    // Sandbox: no io, os, package, or debug libraries. Scripts reach files only
+    // through require(), which reads from the assets folder.
+    static const luaL_Reg kLibraries[] = {
+        {LUA_GNAME, luaopen_base},        {LUA_TABLIBNAME, luaopen_table},
+        {LUA_STRLIBNAME, luaopen_string}, {LUA_MATHLIBNAME, luaopen_math},
+        {LUA_UTF8LIBNAME, luaopen_utf8},  {LUA_COLIBNAME, luaopen_coroutine},
+    };
+    for (const auto& lib : kLibraries) {
+        luaL_requiref(L, lib.name, lib.func, 1);
+        lua_pop(L, 1);
+    }
+    for (const char* unsafe : {"dofile", "loadfile"}) {
+        lua_pushnil(L);
+        lua_setglobal(L, unsafe);
+    }
+    openEngineApi(*m_impl);
+}
+
+ScriptEngine::~ScriptEngine() {
+    for (const auto& [path, entry] : m_impl->classes) {
+        m_impl->assets.unwatch(entry.watch);
+    }
+    lua_close(m_impl->L);
+}
+
+lua_State* ScriptEngine::state() const {
+    return m_impl->L;
+}
+
+std::size_t ScriptEngine::errorCount() const {
+    return m_impl->errors;
+}
+
+void ScriptEngine::bind(std::string_view module, std::string_view name, NativeFunction fn) {
+    lua_State* L = m_impl->L;
+    m_impl->natives.push_back(std::make_unique<NativeFunction>(std::move(fn)));
+    const std::string moduleName(module);
+    const std::string functionName(name);
+    if (lua_getglobal(L, moduleName.c_str()) != LUA_TTABLE) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setglobal(L, moduleName.c_str());
+    }
+    pushNative(L, m_impl->natives.back().get());
+    lua_setfield(L, -2, functionName.c_str());
+    lua_pop(L, 1);
+}
+
+bool ScriptEngine::run(std::string_view code, std::string_view chunkName) {
+    lua_State* L = m_impl->L;
+    const std::string name = "=" + std::string(chunkName);
+    if (luaL_loadbuffer(L, code.data(), code.size(), name.c_str()) != LUA_OK) {
+        m_impl->reportError(std::string(chunkName), lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return false;
+    }
+    return m_impl->call(0, 0, std::string(chunkName));
+}
+
+void ScriptEngine::reset() {
+    for (auto& [bits, instance] : m_impl->instances) {
+        luaL_unref(m_impl->L, LUA_REGISTRYINDEX, instance.ref);
+    }
+    m_impl->instances.clear();
+}
+
+void ScriptEngine::update(float dt) {
+    Impl& impl = *m_impl;
+    lua_State* L = impl.L;
+    World& world = impl.world;
+
+    // Drop instances whose entity died or whose Script was removed or changed.
+    for (auto it = impl.instances.begin(); it != impl.instances.end();) {
+        const Entity e = Entity::fromBits(it->first);
+        const Script* script = world.get<Script>(e);
+        if (script == nullptr || script->path != it->second.path) {
+            luaL_unref(L, LUA_REGISTRYINDEX, it->second.ref);
+            it = impl.instances.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // Snapshot: scripts may spawn or destroy entities while we iterate.
+    const std::vector<Entity> scripted = world.query<Script>();
+    for (const Entity e : scripted) {
+        const Script* script = world.get<Script>(e);
+        if (script == nullptr || script->path.empty()) {
+            continue;
+        }
+        auto [it, created] = impl.instances.try_emplace(e.toBits());
+        Impl::Instance& instance = it->second;
+        if (created) {
+            instance.path = script->path;
+            if (!impl.classes.contains(instance.path) ||
+                impl.classes[instance.path].ref == LUA_NOREF) {
+                if (!impl.loadClass(instance.path)) {
+                    instance.failed = true;
+                }
+            }
+            lua_newtable(L); // self
+            lua_pushinteger(L, static_cast<lua_Integer>(e.toBits()));
+            lua_setfield(L, -2, "entity");
+            lua_newtable(L); // metatable
+            const auto cls = impl.classes.find(instance.path);
+            if (cls != impl.classes.end()) {
+                lua_rawgeti(L, LUA_REGISTRYINDEX, cls->second.ref);
+            } else {
+                lua_newtable(L);
+            }
+            lua_setfield(L, -2, "__index");
+            lua_setmetatable(L, -2);
+            instance.ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        if (instance.failed) {
+            continue;
+        }
+
+        const char* method = instance.started ? "update" : "start";
+        const std::string where = instance.path + ":" + method;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, instance.ref);
+        lua_getfield(L, -1, method);
+        if (lua_isfunction(L, -1)) {
+            lua_insert(L, -2); // function, self
+            int args = 1;
+            if (instance.started) {
+                lua_pushnumber(L, static_cast<lua_Number>(dt));
+                args = 2;
+            }
+            if (!impl.call(args, 0, where)) {
+                // Stop calling a broken script until its file changes.
+                instance.failed = true;
+                continue;
+            }
+        } else {
+            lua_pop(L, 2);
+        }
+        // Map entries stay put while others are added, so `instance` is still valid here.
+        instance.started = true;
+    }
+}
+
+} // namespace splitter

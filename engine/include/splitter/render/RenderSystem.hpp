@@ -1,0 +1,29 @@
+#pragma once
+
+#include "splitter/assets/AssetCache.hpp"
+#include "splitter/core/Math.hpp"
+#include "splitter/render/Texture.hpp"
+
+namespace splitter {
+
+class World;
+class Renderer2D;
+
+/// Where an entity was before the latest simulation step. The runtime stores
+/// it so rendering can blend between steps (see Application::fixedAlpha).
+/// Not registered: it is never saved or scripted.
+struct PreviousTransform2D {
+    Vec2 position;
+    float rotation = 0.0f;
+};
+
+/// Records every entity's Transform2D into PreviousTransform2D. Call right
+/// before each fixed simulation step.
+void snapshotTransforms(World& world);
+
+/// Render extraction: reads cameras, tilemaps, and sprites from the world and
+/// submits one frame to the renderer. `alpha` blends from the previous step
+/// (0) to the current one (1).
+void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha);
+
+} // namespace splitter

@@ -22,6 +22,7 @@ add_subdirectory(engine)
 
 if(SPLITTER_BUILD_APPS)
     add_subdirectory(apps/sandbox)
+    add_subdirectory(apps/platformer)
 endif()
 
 if(SPLITTER_BUILD_TESTS)

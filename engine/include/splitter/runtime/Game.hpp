@@ -1,0 +1,127 @@
+#pragma once
+
+#include "splitter/assets/AssetCache.hpp"
+#include "splitter/assets/AssetManager.hpp"
+#include "splitter/audio/Audio.hpp"
+#include "splitter/core/Application.hpp"
+#include "splitter/ecs/World.hpp"
+#include "splitter/platform/Input.hpp"
+#include "splitter/render/Renderer2D.hpp"
+#include "splitter/render/Texture.hpp"
+#include "splitter/script/ScriptEngine.hpp"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace splitter {
+
+/// Project settings, read from `game.json` at the root of a game's assets:
+///
+///     {
+///       "title": "My Game",
+///       "window": {"width": 1280, "height": 720},
+///       "startScene": "scenes/level1.json",
+///       "input": "config/input.json",
+///       "hotReload": true
+///     }
+struct GameSettings {
+    std::string assetRoot = ".";
+    std::string title = "Splitter Game";
+    int width = 1280;
+    int height = 720;
+    std::string startScene;
+    std::string inputMap;
+    /// Watch asset files and reload them when they change on disk.
+    bool hotReload = true;
+
+    /// Reads `<assetRoot>/game.json`. Returns nullopt and fills `error` on failure.
+    static std::optional<GameSettings> load(const std::string& assetRoot,
+                                            std::string* error = nullptr);
+    /// An AppConfig with this game's title and window size.
+    [[nodiscard]] AppConfig appConfig() const;
+};
+
+/// A ready-to-use game application: wires input, the ECS world, assets with
+/// hot reload, the 2D renderer, audio, Lua scripts, and scene files together.
+///
+/// Each fixed step runs, in order: onSimulate() (your C++ systems), then
+/// every entity's Lua script. Each frame then renders the world.
+///
+/// Scripts get these extra functions on top of ScriptEngine's:
+///   audio.play(path [, volume [, loop]]) -> voice, audio.playing(voice),
+///   audio.stop(voice), audio.stopAll(),
+///   scene.load(path), scene.current(), game.quit()
+class Game : public Application {
+public:
+    Game(AppConfig config, GameSettings settings);
+    ~Game() override;
+
+    [[nodiscard]] World& world() { return m_world; }
+    [[nodiscard]] Input& input() { return m_input; }
+    [[nodiscard]] AssetManager& assets() { return m_assets; }
+    [[nodiscard]] Renderer2D& renderer() { return m_renderer; }
+    [[nodiscard]] Mixer& mixer() { return m_mixer; }
+    [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
+    [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
+    [[nodiscard]] AssetCache<Sound>& sounds() { return *m_sounds; }
+    [[nodiscard]] const GameSettings& settings() const { return m_settings; }
+
+    /// Replaces the world with a scene file and watches the file for changes.
+    /// Takes effect at once outside a simulation step; scripts should use
+    /// scene.load, which waits for the end of the step. On error the current
+    /// world is kept.
+    bool loadScene(std::string_view assetPath);
+    [[nodiscard]] const std::string& currentScene() const { return m_scenePath; }
+
+    /// Plays a sound by asset path. Returns 0 if it cannot be loaded.
+    Mixer::VoiceId playSound(std::string_view assetPath, float volume = 1.0f, bool loop = false);
+
+protected:
+    /// Register your own components here; they then work in scenes and scripts.
+    virtual void registerComponents(ComponentRegistry& /*registry*/) {}
+    /// Bind extra Lua functions here.
+    virtual void bindScripts(ScriptEngine& /*scripts*/) {}
+    /// Your C++ systems, once per fixed step, before scripts.
+    virtual void onSimulate(float /*dt*/) {}
+    /// After a scene (re)loads.
+    virtual void onSceneLoaded() {}
+
+    bool onStart() override;
+    void onFixedUpdate(double step) override;
+    void onUpdate(double delta) override;
+    void onShutdown() override;
+    void onPlatformEvent(const SDL_Event& event) override;
+
+private:
+    void registerAll(ComponentRegistry& registry);
+    void bindEngineScripts();
+    bool loadInputMap();
+    /// Frees GPU and audio resources while SDL is still running.
+    void releaseDevices();
+
+    GameSettings m_settings;
+    AssetManager m_assets;
+    World m_world;
+    Input m_input;
+    // Declared before the caches so GPU textures are destroyed before the renderer.
+    Renderer2D m_renderer;
+    Mixer m_mixer;
+    AudioDevice m_audioDevice;
+    std::unique_ptr<AssetCache<Texture>> m_textures;
+    std::unique_ptr<AssetCache<Sound>> m_sounds;
+    std::unique_ptr<ScriptEngine> m_scripts;
+
+    std::string m_scenePath;
+    AssetManager::WatchId m_sceneWatch = 0;
+    AssetManager::WatchId m_inputWatch = 0;
+    std::optional<std::string> m_pendingScene;
+    bool m_inFixedStep = false;
+    double m_reloadTimer = 0.0;
+    double m_silentFrames = 0.0;
+    std::vector<float> m_silentBuffer;
+};
+
+} // namespace splitter

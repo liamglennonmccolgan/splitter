@@ -1,0 +1,117 @@
+#pragma once
+
+#include "splitter/ecs/Entity.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+
+struct lua_State;
+
+namespace splitter {
+
+class World;
+class Input;
+class AssetManager;
+class ComponentRegistry;
+
+/// Attaches a Lua script to an entity. The script file returns a table of
+/// functions; each entity gets its own instance (`self`) of that table:
+///
+///     local Coin = {}
+///     function Coin:start() self.spin = 0 end
+///     function Coin:update(dt) self.spin = self.spin + dt end
+///     return Coin
+///
+/// `self.entity` is the entity the script is attached to.
+struct Script {
+    /// Asset path of the script, e.g. "scripts/coin.lua".
+    std::string path;
+};
+
+void registerScriptComponents(ComponentRegistry& registry);
+
+/// Argument and result access for a native function called from Lua.
+/// Reading an argument of the wrong type records an error, which Lua raises
+/// once the native function returns.
+class ScriptCall {
+public:
+    explicit ScriptCall(lua_State* state) : m_state(state) {}
+
+    [[nodiscard]] int argCount() const;
+    /// Arguments are numbered from 1, as in Lua.
+    std::string string(int index);
+    double number(int index);
+    bool boolean(int index);
+    Entity entity(int index);
+    [[nodiscard]] bool isNil(int index) const;
+
+    void push(double value);
+    void push(bool value);
+    void push(std::string_view value);
+    void push(Entity entity);
+    void pushNil();
+
+    /// Raises a Lua error with this message after the native function returns.
+    void fail(std::string message);
+
+    [[nodiscard]] int resultCount() const { return m_results; }
+    [[nodiscard]] bool failed() const { return m_failed; }
+    [[nodiscard]] const std::string& errorMessage() const { return m_error; }
+
+private:
+    lua_State* m_state;
+    int m_results = 0;
+    bool m_failed = false;
+    std::string m_error;
+};
+
+using NativeFunction = std::function<void(ScriptCall&)>;
+
+/// Runs gameplay scripts in Lua 5.4.
+///
+/// Scripts see a small, sandboxed API (no file or OS access):
+/// - `world`: find, name, alive, spawn, destroy, get, set, has, remove, each
+/// - `input`: down, pressed, released, axis
+/// - `log(...)` and `print(...)` write to the engine log
+/// - `require("scripts/util.lua")` loads another script from the assets folder
+/// Games and modules add more with bind(), e.g. `audio.play`.
+/// Scripts reload automatically when their files change, keeping each
+/// instance's `self` state.
+class ScriptEngine {
+public:
+    ScriptEngine(World& world, Input& input, AssetManager& assets);
+    ~ScriptEngine();
+    ScriptEngine(const ScriptEngine&) = delete;
+    ScriptEngine& operator=(const ScriptEngine&) = delete;
+
+    /// Exposes `fn` to Lua as `module.name(...)`, creating the table if needed.
+    void bind(std::string_view module, std::string_view name, NativeFunction fn);
+
+    /// Runs a chunk of Lua code. Logs and returns false on error.
+    bool run(std::string_view code, std::string_view chunkName = "chunk");
+
+    /// Starts new script instances and calls `update(self, dt)` on each.
+    /// The runtime calls this once per fixed simulation step.
+    void update(float dt);
+
+    /// Drops every script instance (their `start` runs again next update).
+    /// Call after replacing the world's contents, e.g. on scene reload.
+    void reset();
+
+    /// Number of script errors so far (each error is also logged).
+    [[nodiscard]] std::size_t errorCount() const;
+
+    /// The raw Lua state, for engine modules that bind richer APIs.
+    [[nodiscard]] lua_State* state() const;
+
+    struct Impl;
+
+private:
+    std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace splitter
