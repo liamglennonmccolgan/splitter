@@ -133,7 +133,7 @@ World& EditorState::world() {
 }
 
 std::string EditorState::sceneJson() const {
-    return scene::save(m_game.world());
+    return scene::save(m_game.world(), m_game.prefabReader());
 }
 
 const std::string& EditorState::scenePath() const {

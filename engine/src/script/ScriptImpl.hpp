@@ -45,6 +45,8 @@ struct ScriptEngine::Impl {
         bool failed = false;
     };
     std::map<std::uint64_t, Instance> instances;
+    /// State from a saved game, handed to `onLoad` once the entity's script starts.
+    std::map<std::uint64_t, std::string> restore;
 
     /// lua_pcall with a traceback. Pops the function and args; on success
     /// leaves `results` values, on failure logs and leaves nothing.

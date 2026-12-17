@@ -4,6 +4,8 @@
     "right": ["Key:D", "Key:Right", "Pad:DpadRight", "Axis:LeftX+"],
     "jump": ["Key:Space", "Key:W", "Key:Up", "Pad:South"],
     "restart": ["Key:R", "Pad:Back"],
-    "menu": ["Key:Escape", "Pad:Start"]
+    "menu": ["Key:Escape", "Pad:Start"],
+    "quicksave": ["Key:F5"],
+    "quickload": ["Key:F9"]
   }
 }

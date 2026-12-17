@@ -4,7 +4,9 @@
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/World.hpp"
+#include "json/Json.hpp"
 
+#include <stdexcept>
 #include <vector>
 
 namespace splitter {
@@ -165,6 +167,137 @@ std::optional<Color> ScriptCall::optColor(int index, const char* key) {
         return std::nullopt;
     }
     return c;
+}
+
+namespace {
+
+constexpr int kMaxJsonDepth = 64;
+
+/// Lua value at `index` as JSON. Returns false for values that are not data.
+bool luaToJson(lua_State* L, int index, json::Value& out, int depth) {
+    index = lua_absindex(L, index);
+    switch (lua_type(L, index)) {
+    case LUA_TBOOLEAN:
+        out = lua_toboolean(L, index) != 0;
+        return true;
+    case LUA_TNUMBER:
+        if (lua_isinteger(L, index)) {
+            out = static_cast<std::int64_t>(lua_tointeger(L, index));
+        } else {
+            out = static_cast<double>(lua_tonumber(L, index));
+        }
+        return true;
+    case LUA_TSTRING: {
+        std::size_t length = 0;
+        const char* text = lua_tolstring(L, index, &length);
+        out = std::string(text, length);
+        return true;
+    }
+    case LUA_TTABLE:
+        break;
+    default:
+        return false;
+    }
+    if (depth >= kMaxJsonDepth) {
+        throw std::runtime_error("table nested too deeply (or contains itself)");
+    }
+    // An array if its keys are exactly 1..n.
+    const auto n = static_cast<lua_Integer>(lua_rawlen(L, index));
+    lua_Integer keys = 0;
+    lua_pushnil(L);
+    while (lua_next(L, index) != 0) {
+        ++keys;
+        lua_pop(L, 1);
+    }
+    if (n > 0 && keys == n) {
+        out = json::Value::array();
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, index, i);
+            json::Value item;
+            if (!luaToJson(L, -1, item, depth + 1)) {
+                item = nullptr;
+            }
+            out.push_back(std::move(item));
+            lua_pop(L, 1);
+        }
+        return true;
+    }
+    out = json::Value::object();
+    lua_pushnil(L);
+    while (lua_next(L, index) != 0) {
+        std::string key;
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            std::size_t length = 0;
+            const char* text = lua_tolstring(L, -2, &length);
+            key.assign(text, length);
+        } else if (lua_type(L, -2) == LUA_TNUMBER) {
+            lua_pushvalue(L, -2); // tostring on a copy, so lua_next keeps its key
+            key = lua_tostring(L, -1);
+            lua_pop(L, 1);
+        }
+        json::Value item;
+        if (!key.empty() && luaToJson(L, -1, item, depth + 1)) {
+            out[key] = std::move(item);
+        }
+        lua_pop(L, 1);
+    }
+    return true;
+}
+
+void pushJsonValue(lua_State* L, const json::Value& v) {
+    if (v.is_boolean()) {
+        lua_pushboolean(L, v.get<bool>() ? 1 : 0);
+    } else if (v.is_number_integer()) {
+        lua_pushinteger(L, static_cast<lua_Integer>(v.get<std::int64_t>()));
+    } else if (v.is_number()) {
+        lua_pushnumber(L, static_cast<lua_Number>(v.get<double>()));
+    } else if (v.is_string()) {
+        const auto& text = v.get_ref<const std::string&>();
+        lua_pushlstring(L, text.data(), text.size());
+    } else if (v.is_array()) {
+        lua_createtable(L, static_cast<int>(v.size()), 0);
+        lua_Integer i = 1;
+        for (const auto& item : v) {
+            pushJsonValue(L, item);
+            lua_rawseti(L, -2, i++);
+        }
+    } else if (v.is_object()) {
+        lua_createtable(L, 0, static_cast<int>(v.size()));
+        for (const auto& [key, item] : v.items()) {
+            if (item.is_null()) {
+                continue;
+            }
+            pushJsonValue(L, item);
+            lua_setfield(L, -2, key.c_str());
+        }
+    } else {
+        lua_pushnil(L);
+    }
+}
+
+} // namespace
+
+std::string ScriptCall::json(int index) {
+    json::Value value;
+    try {
+        if (!luaToJson(m_state, index, value, 0)) {
+            value = nullptr;
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("argument ") + std::to_string(index) + ": " + e.what());
+        return "null";
+    }
+    return json::write(value);
+}
+
+void ScriptCall::pushJson(std::string_view text) {
+    const auto value = json::parse(text);
+    if (value) {
+        pushJsonValue(m_state, *value);
+    } else {
+        lua_pushnil(m_state);
+    }
+    ++m_results;
 }
 
 void ScriptCall::push(Vec2 value) {
@@ -511,11 +644,38 @@ void ScriptEngine::send(Entity target, std::string_view method,
     }
 }
 
+std::optional<std::string> ScriptEngine::saveState(Entity entity) {
+    std::string where;
+    if (!pushEventMethod(*m_impl, entity, "onSave", where)) {
+        return std::nullopt;
+    }
+    lua_State* L = m_impl->L;
+    if (!m_impl->call(1, 1, where)) {
+        return std::nullopt;
+    }
+    std::optional<std::string> result;
+    try {
+        json::Value value;
+        if (lua_type(L, -1) == LUA_TTABLE && luaToJson(L, -1, value, 0)) {
+            result = json::write(value);
+        }
+    } catch (const std::exception& e) {
+        log::error("{}: cannot save: {}", where, e.what());
+    }
+    lua_pop(L, 1);
+    return result;
+}
+
+void ScriptEngine::restoreState(Entity entity, std::string json) {
+    m_impl->restore[entity.toBits()] = std::move(json);
+}
+
 void ScriptEngine::reset() {
     for (auto& [bits, instance] : m_impl->instances) {
         luaL_unref(m_impl->L, LUA_REGISTRYINDEX, instance.ref);
     }
     m_impl->instances.clear();
+    m_impl->restore.clear();
 }
 
 void ScriptEngine::update(float dt) {
@@ -590,7 +750,25 @@ void ScriptEngine::update(float dt) {
             lua_pop(L, 2);
         }
         // Map entries stay put while others are added, so `instance` is still valid here.
+        const bool justStarted = !instance.started;
         instance.started = true;
+        if (justStarted) {
+            if (const auto r = impl.restore.find(it->first); r != impl.restore.end()) {
+                const std::string state = std::move(r->second);
+                impl.restore.erase(r);
+                std::string onLoad;
+                if (pushEventMethod(impl, Entity::fromBits(it->first), "onLoad", onLoad)) {
+                    if (const auto value = json::parse(state)) {
+                        pushJsonValue(L, *value);
+                    } else {
+                        lua_pushnil(L);
+                    }
+                    if (!impl.call(2, 0, onLoad)) {
+                        instance.failed = true;
+                    }
+                }
+            }
+        }
     }
 }
 

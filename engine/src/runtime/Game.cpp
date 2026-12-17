@@ -3,6 +3,7 @@
 #include "splitter/camera/CameraRigs.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
+#include "splitter/ecs/Transform.hpp"
 #include "splitter/nav/GridNav.hpp"
 #include "splitter/nav/Navigation.hpp"
 #include "splitter/physics/Physics.hpp"
@@ -12,12 +13,14 @@
 #include "splitter/render/Model.hpp"
 #include "splitter/render/RenderSystem.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
+#include "splitter/runtime/SaveStore.hpp"
 #include "splitter/scene/Scene.hpp"
 #include "splitter/ui/Ui.hpp"
 #include "json/Json.hpp"
 
 #include <SDL3/SDL.h>
 
+#include <cstdlib>
 #include <utility>
 
 namespace splitter {
@@ -117,6 +120,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerGridNavComponents(registry);
     registerScriptComponents(registry);
     registerUiComponents(registry);
+    registerSceneComponents(registry);
     registerComponents(registry);
 }
 
@@ -243,7 +247,9 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     {
         World scratch;
         registerAll(scratch.registry());
-        if (!scene::load(scratch, json, error)) {
+        scene::LoadOptions check;
+        check.prefabs = prefabReader();
+        if (!scene::load(scratch, json, error, check)) {
             return false;
         }
     }
@@ -263,7 +269,30 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     if (m_gridNav) {
         m_gridNav->clear();
     }
-    scene::load(m_world, json);
+    scene::LoadOptions options;
+    options.prefabs = prefabReader();
+    std::vector<std::string> prefabsUsed;
+    options.prefabsUsed = &prefabsUsed;
+    m_loadedEntities.clear();
+    options.created = &m_loadedEntities;
+    scene::load(m_world, json, nullptr, options);
+    if (m_ui) {
+        m_ui->sync(m_world); // documents exist before scripts start
+    }
+    // Editing a prefab reloads the scene, like editing the scene itself.
+    for (const auto id : m_prefabWatches) {
+        m_assets.unwatch(id);
+    }
+    m_prefabWatches.clear();
+    if (m_settings.hotReload) {
+        for (const std::string& prefab : prefabsUsed) {
+            m_prefabWatches.push_back(m_assets.watch(prefab, [this] {
+                if (!m_scenePath.empty()) {
+                    m_pendingScene = m_scenePath;
+                }
+            }));
+        }
+    }
 
     const std::string path(assetPath);
     if (!path.empty() && path != m_scenePath) {
@@ -280,6 +309,140 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
         tool->onSceneLoaded(*this);
     }
     return true;
+}
+
+SaveStore& Game::saves() {
+    if (!m_saves) {
+        m_saves = std::make_unique<SaveStore>(m_settings.saveDirectory.empty()
+                                                  ? SaveStore::defaultDirectory(m_settings.title)
+                                                  : m_settings.saveDirectory);
+    }
+    return *m_saves;
+}
+
+bool Game::saveGame(std::string_view slot) {
+    std::vector<Entity> written;
+    const std::string worldJson = scene::save(m_world, prefabReader(), &written);
+    json::Value doc = json::Value::object();
+    doc["version"] = 1;
+    doc["scene"] = m_scenePath;
+    doc["timeScale"] = json::cleanFloat(m_timeScale);
+    doc["world"] = *json::parse(worldJson);
+    // Script state, keyed by the entity's position in "world".
+    json::Value scripts = json::Value::object();
+    for (std::size_t i = 0; i < written.size(); ++i) {
+        if (const auto state = m_scripts->saveState(written[i])) {
+            scripts[std::to_string(i)] = *json::parse(*state);
+        }
+    }
+    doc["scripts"] = std::move(scripts);
+    if (!saves().write(slot, json::write(doc))) {
+        return false;
+    }
+    log::info("Saved game to slot '{}'", slot);
+    return true;
+}
+
+bool Game::loadGame(std::string_view slot) {
+    auto text = saves().read(slot);
+    if (!text) {
+        log::warn("No saved game in slot '{}'", slot);
+        return false;
+    }
+    m_pendingSave = std::move(*text);
+    if (!m_inFixedStep) {
+        applyPendingSave();
+    }
+    return true;
+}
+
+void Game::applyPendingSave() {
+    if (!m_pendingSave) {
+        return;
+    }
+    const std::string text = std::move(*m_pendingSave);
+    m_pendingSave.reset();
+    std::string error;
+    const auto doc = json::parse(text, &error);
+    if (!doc || !doc->is_object() || !doc->contains("world")) {
+        log::error("Cannot load saved game: {}", doc ? "no world in it" : error);
+        return;
+    }
+    const std::string scenePath = doc->value("scene", std::string());
+    if (!loadSceneJson(json::write((*doc)["world"]), scenePath, &error)) {
+        log::error("Cannot load saved game: {}", error);
+        return;
+    }
+    setTimeScale(doc->value("timeScale", 1.0f));
+    if (const auto it = doc->find("scripts"); it != doc->end() && it->is_object()) {
+        for (const auto& [key, state] : it->items()) {
+            const std::size_t index = std::strtoul(key.c_str(), nullptr, 10);
+            if (index < m_loadedEntities.size()) {
+                m_scripts->restoreState(m_loadedEntities[index], json::write(state));
+            }
+        }
+    }
+    log::info("Loaded saved game");
+}
+
+void Game::bindSaveScripts() {
+    m_scripts->bind("save", "write", [this](ScriptCall& call) {
+        const std::string slot = call.string(1);
+        const std::string value = call.json(2);
+        if (!call.failed()) {
+            call.push(saves().write(slot, value));
+        }
+    });
+    m_scripts->bind("save", "read", [this](ScriptCall& call) {
+        const std::string slot = call.string(1);
+        if (call.failed()) {
+            return;
+        }
+        if (const auto text = saves().read(slot)) {
+            call.pushJson(*text);
+        } else {
+            call.pushNil();
+        }
+    });
+    m_scripts->bind("save", "exists", [this](ScriptCall& call) {
+        const std::string slot = call.string(1);
+        if (!call.failed()) {
+            call.push(saves().exists(slot));
+        }
+    });
+    m_scripts->bind("save", "delete", [this](ScriptCall& call) {
+        const std::string slot = call.string(1);
+        if (!call.failed()) {
+            call.push(saves().remove(slot));
+        }
+    });
+    m_scripts->bind("save", "list", [this](ScriptCall& call) {
+        json::Value names = json::Value::array();
+        for (const std::string& slot : saves().list()) {
+            names.push_back(slot);
+        }
+        call.pushJson(json::write(names));
+    });
+    m_scripts->bind("save", "game", [this](ScriptCall& call) {
+        const std::string slot = call.string(1);
+        if (!call.failed()) {
+            call.push(saveGame(slot));
+        }
+    });
+    m_scripts->bind("save", "loadGame", [this](ScriptCall& call) {
+        const std::string slot = call.string(1);
+        if (!call.failed()) {
+            call.push(loadGame(slot));
+        }
+    });
+}
+
+PrefabReader Game::prefabReader() {
+    return [this](std::string_view path) { return m_assets.readText(path); };
+}
+
+Entity Game::spawnPrefab(std::string_view assetPath, std::string* error) {
+    return scene::instantiate(m_world, assetPath, prefabReader(), error);
 }
 
 void Game::addTool(std::unique_ptr<GameTool> tool) {
@@ -329,6 +492,27 @@ void Game::bindEngineScripts() {
         }
     });
     m_scripts->bind("scene", "current", [this](ScriptCall& call) { call.push(m_scenePath); });
+    m_scripts->bind("world", "spawnPrefab", [this](ScriptCall& call) {
+        const std::string path = call.string(1);
+        if (call.failed()) {
+            return;
+        }
+        std::string error;
+        const Entity e = spawnPrefab(path, &error);
+        if (!e.valid()) {
+            call.fail("world.spawnPrefab: " + error);
+            return;
+        }
+        // Optional position: {x, y} for 2D entities, {x, y, z} for 3D ones.
+        if (!call.isNil(2)) {
+            if (auto* t3 = m_world.get<Transform3D>(e)) {
+                t3->position = call.vec3(2);
+            } else if (auto* t2 = m_world.get<Transform2D>(e)) {
+                t2->position = call.vec2(2);
+            }
+        }
+        call.push(e);
+    });
     m_scripts->bind("ui", "rect", [this](ScriptCall& call) {
         UiRect rect;
         rect.pixels = {static_cast<float>(call.number(1)), static_cast<float>(call.number(2)),
@@ -364,6 +548,7 @@ void Game::bindEngineScripts() {
         call.push(static_cast<double>(size.y));
     });
     bindUiDocumentScripts();
+    bindSaveScripts();
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
         call.push(static_cast<double>(size.x));
@@ -676,6 +861,7 @@ void Game::onFixedUpdate(double step) {
         m_pendingScene.reset();
         loadScene(path);
     }
+    applyPendingSave();
 }
 
 void Game::onUpdate(double delta) {
@@ -690,6 +876,9 @@ void Game::onUpdate(double delta) {
         const std::string path = std::move(*m_pendingScene);
         m_pendingScene.reset();
         loadScene(path);
+    }
+    if (!m_inFixedStep) {
+        applyPendingSave();
     }
     if (!m_audioDevice.isOpen()) {
         // No device (headless or no sound card): advance sounds on the game

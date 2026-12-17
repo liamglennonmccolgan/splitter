@@ -7,6 +7,8 @@
     <div id="panel">
         <h1>Paused</h1>
         <button id="resume">Resume</button>
+        <button id="save">Save game</button>
+        <button id="load">Load game</button>
         <button id="restart">Restart level</button>
         <button id="quit">Quit</button>
         <div id="volume-row">

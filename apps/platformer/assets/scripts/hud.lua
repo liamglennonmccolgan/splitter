@@ -15,6 +15,15 @@ function Hud:start()
   self.total = coinsLeft()
 end
 
+-- Saved games remember the level's coin total (collected coins are gone).
+function Hud:onSave()
+  return {total = self.total}
+end
+
+function Hud:onLoad(state)
+  self.total = state.total
+end
+
 function Hud:update(dt)
   local got = self.total - coinsLeft()
   world.set(self.entity, "ScreenText", {text = "Coins: " .. got .. " / " .. self.total})

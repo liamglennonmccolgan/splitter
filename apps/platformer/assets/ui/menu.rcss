@@ -15,7 +15,7 @@ body {
     top: 50%;
     width: 360dp;
     margin-left: -180dp;
-    margin-top: -170dp;
+    margin-top: -230dp;
     padding: 28dp 32dp;
     background-color: #1f2d4aee;
     border: 2dp #f6c84c;
@@ -42,6 +42,12 @@ button {
 
 button:hover {
     background-color: #46639e;
+}
+
+button.disabled, button.disabled:hover, button.disabled:active {
+    color: #8090b0;
+    background-color: #2f4470;
+    cursor: auto;
 }
 
 button:active {

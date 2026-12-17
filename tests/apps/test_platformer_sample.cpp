@@ -92,10 +92,16 @@ TEST_CASE("the sample level is saved in canonical form") {
     registerPhysics2DComponents(world.registry());
     platformer::registerComponents(world.registry());
     registerUiComponents(world.registry());
+    registerSceneComponents(world.registry());
+    const PrefabReader prefabs = [](std::string_view prefab) {
+        return fs::readFile(assetRoot() + "/" + std::string(prefab));
+    };
+    scene::LoadOptions options;
+    options.prefabs = prefabs;
     std::string error;
-    REQUIRE_MESSAGE(scene::load(world, *text, &error), error);
+    REQUIRE_MESSAGE(scene::load(world, *text, &error, options), error);
 
-    const std::string saved = scene::save(world);
+    const std::string saved = scene::save(world, prefabs);
     if (saved != *text) {
         // Write the canonical version next to the build so it can be copied over.
         const auto out = std::filesystem::current_path() / "level1.canonical.json";

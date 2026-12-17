@@ -50,6 +50,7 @@ add_library(splitter_engine
     src/ui/UiSystem.cpp
     # runtime
     src/runtime/Game.cpp
+    src/runtime/SaveStore.cpp
     # kits
     src/kits/platformer/Platformer.cpp
     src/kits/fps/Fps.cpp
@@ -74,6 +75,10 @@ target_link_libraries(splitter_engine
             Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf RmlUi::Core)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)
+if(EMSCRIPTEN)
+    # Save games persist in the browser's IndexedDB (see runtime/SaveStore.cpp).
+    target_link_options(splitter_engine INTERFACE -lidbfs.js)
+endif()
 
 # The editor: a separate library so games that never attach it do not link
 # Dear ImGui. It may use the engine's private headers (engine/src).

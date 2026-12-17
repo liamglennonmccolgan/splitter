@@ -1,0 +1,12 @@
+{
+  "name": "coin",
+  "Transform2D": {},
+  "Sprite": {
+    "texture": "textures/sprites.png",
+    "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+    "size": {"x": 0.75, "y": 0.75},
+    "layer": 5
+  },
+  "Script": {"path": "scripts/coin.lua"},
+  "Collider2D": {"size": {"x": 0.6, "y": 0.6}, "trigger": true}
+}
