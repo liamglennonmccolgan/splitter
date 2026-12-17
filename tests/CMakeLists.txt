@@ -6,6 +6,7 @@ add_executable(splitter_tests
     json/test_json.cpp
     platform/test_input.cpp
     ecs/test_world.cpp
+    ecs/test_hierarchy.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp
     render/test_text.cpp
@@ -22,10 +23,12 @@ add_executable(splitter_tests
     runtime/test_game_nav.cpp
     runtime/test_game_tools.cpp
     runtime/test_save_games.cpp
+    runtime/test_hierarchy_game.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp
     scene/test_prefabs.cpp
+    scene/test_hierarchy_scenes.cpp
     kits/test_platformer.cpp
     kits/test_rts.cpp
     apps/test_platformer_sample.cpp

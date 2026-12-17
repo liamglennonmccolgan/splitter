@@ -115,6 +115,9 @@ villagers, who wander on their own. With the gate shut, the far side cannot be
 reached and the hero stops as close as it can; open it and the same click gets
 there. There is no game-specific C++: the village is `scenes/village.json`
 and the hero, villagers, and gate are Lua scripts in `apps/crpg/assets/scripts/`.
+Houses and trees are prefabs made of parts (`prefabs/house.json` has walls, a
+roof, and a door as children); the scene places them and overrides only the
+sizes that differ.
 
 ## The FPS sample
 

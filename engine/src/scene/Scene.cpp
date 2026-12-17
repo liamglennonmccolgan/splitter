@@ -1,11 +1,14 @@
 #include "splitter/scene/Scene.hpp"
 
+#include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
+#include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
 #include "json/Json.hpp"
 
 #include <cmath>
 #include <map>
+#include <memory>
 #include <vector>
 
 namespace splitter::scene {
@@ -164,8 +167,10 @@ bool readField(const FieldInfo& field, const Value& v, void* c) {
 
 /// Checks one entity object against the registry. `null` for a component
 /// means "remove it" (an instance taking something away from its prefab).
+/// "children" holds nested entity objects; in a child, "removed": true takes
+/// away a child its parent's prefab made.
 bool validateEntity(const ComponentRegistry& registry, const Value& entity,
-                    const std::string& where, std::string& error) {
+                    const std::string& where, std::string& error, bool isChild = false) {
     if (!entity.is_object()) {
         error = where + " is not an object";
         return false;
@@ -177,6 +182,33 @@ bool validateEntity(const ComponentRegistry& registry, const Value& entity,
                 return false;
             }
             continue;
+        }
+        if (key == "removed") {
+            if (!isChild || !value.is_boolean()) {
+                error = where + ": \"removed\" must be true or false, and only in children";
+                return false;
+            }
+            continue;
+        }
+        if (key == "children") {
+            if (!value.is_array()) {
+                error = where + ": \"children\" must be a list";
+                return false;
+            }
+            std::size_t index = 0;
+            for (const auto& child : value) {
+                if (!validateEntity(registry, child, where + " child " + std::to_string(index++),
+                                    error, true)) {
+                    return false;
+                }
+            }
+            continue;
+        }
+        if (key == "LocalTransform2D" || key == "LocalTransform3D") {
+            error = where + ": \"" + key +
+                    "\" is not written in files; a child's transform there is already "
+                    "relative to its parent";
+            return false;
         }
         const ComponentInfo* info = registry.find(key);
         if (info == nullptr || key == "Name") {
@@ -266,7 +298,11 @@ public:
     }
 
     /// Applies `doc` to `e`: first its prefab (recursively, so prefabs can be
-    /// variants of other prefabs), then its own name and components.
+    /// variants of other prefabs), then its own name and components, then its
+    /// children. A child entry whose name matches a child the prefab made
+    /// changes that child (the first unmatched one with that name, so repeated
+    /// names line up in order); any other entry adds a child. Children's
+    /// transforms stay as written (relative) until finalize().
     bool apply(World& world, Entity e, const Value& doc, const std::string& where, int depth = 0) {
         if (const std::string path = prefabPathOf(doc); !path.empty()) {
             if (depth >= kMaxDepth) {
@@ -282,7 +318,7 @@ public:
             world.add<Name>(e, Name{doc["name"].get<std::string>()});
         }
         for (const auto& [key, value] : doc.items()) {
-            if (key == "name") {
+            if (key == "name" || key == "children" || key == "removed") {
                 continue;
             }
             const ComponentInfo* info = m_registry.find(key);
@@ -298,6 +334,36 @@ public:
                     m_error = where + ": " + key + "." + fieldName + " has the wrong type";
                     return false;
                 }
+            }
+        }
+        if (!doc.contains("children")) {
+            return true;
+        }
+        std::vector<Entity> fromPrefab = world.childrenOf(e);
+        std::size_t index = 0;
+        for (const auto& childDoc : doc["children"]) {
+            const std::string childWhere = where + " child " + std::to_string(index++);
+            Entity child = kNullEntity;
+            if (childDoc.contains("name")) {
+                const auto& name = childDoc["name"].get_ref<const std::string&>();
+                for (auto it = fromPrefab.begin(); it != fromPrefab.end(); ++it) {
+                    if (world.nameOf(*it) == name) {
+                        child = *it;
+                        fromPrefab.erase(it);
+                        break;
+                    }
+                }
+            }
+            if (childDoc.contains("removed") && childDoc["removed"].get<bool>()) {
+                world.destroy(child); // ignores kNullEntity: already gone from the prefab
+                continue;
+            }
+            if (!child.valid()) {
+                child = world.create();
+                world.setParent(child, e, false);
+            }
+            if (!apply(world, child, childDoc, childWhere, depth)) {
+                return false;
             }
         }
         return true;
@@ -324,6 +390,192 @@ Value changedFields(const ComponentInfo& info, void* component, void* baseline) 
     }
     return fields;
 }
+
+/// Turns the relative transforms that apply() left on `root`'s descendants
+/// into local transforms, then computes their world transforms.
+void finalize(World& world, Entity root) {
+    for (const Entity child : world.childrenOf(root)) {
+        world.setParent(child, root, false);
+        finalize(world, child);
+    }
+}
+
+void finalizeRoot(World& world, Entity root) {
+    finalize(world, root);
+    updateTransforms(world, root);
+}
+
+/// `e` and its descendants, parents first.
+void collect(const World& world, Entity e, std::vector<Entity>& out) {
+    out.push_back(e);
+    for (const Entity child : world.childrenOf(e)) {
+        collect(world, child, out);
+    }
+}
+
+std::string_view prefabOf(const World& world, Entity e) {
+    const Prefab* prefab = world.get<Prefab>(e);
+    return prefab == nullptr ? std::string_view{} : std::string_view{prefab->path};
+}
+
+/// Writes entities as scene JSON, diffing prefab instances against their prefab.
+class Saver {
+public:
+    Saver(const ComponentRegistry& registry, const PrefabReader& prefabs)
+        : m_registry(registry), m_hasPrefabs(static_cast<bool>(prefabs)),
+          m_applier(registry, m_options) {
+        m_options.prefabs = prefabs;
+    }
+
+    /// The entity object for `e`. `base` (in `baseWorld`) is what loading
+    /// would make before this object applies: the entity's prefab, or the
+    /// child its parent's prefab made (`matched`, which the object names).
+    Value entity(World& world, Entity e, World* baseWorld, Entity base, bool matched) {
+        // A prefab instance of its own diffs against a fresh copy of its prefab.
+        std::unique_ptr<World> own;
+        const std::string_view prefabPath = prefabOf(world, e);
+        if (!matched && !prefabPath.empty() && m_hasPrefabs) {
+            own = std::make_unique<World>();
+            base = own->create();
+            Value link = Value::object();
+            link["Prefab"] = Value{{"path", std::string(prefabPath)}};
+            if (!m_applier.apply(*own, base, link, std::string(prefabPath))) {
+                base = kNullEntity; // unreadable prefab: save the entity in full
+            }
+            baseWorld = own.get();
+        }
+        if (!matched && prefabPath.empty()) {
+            base = kNullEntity;
+        }
+        order.push_back(e);
+
+        Value doc = Value::object();
+        const std::string_view name = world.nameOf(e);
+        const std::string_view baseName =
+            base.valid() ? baseWorld->nameOf(base) : std::string_view{};
+        if (matched || (!name.empty() && name != baseName)) {
+            doc["name"] = std::string(name);
+        }
+        // The prefab link comes first: it says where everything else starts from.
+        if (!matched && !prefabPath.empty()) {
+            doc["Prefab"] = Value{{"path", std::string(prefabPath)}};
+        }
+        const bool isChild = world.parentOf(e).valid();
+        for (const auto& info : m_registry.all()) {
+            if (info->name == "Name" || info->name == "Prefab" ||
+                info->name == "LocalTransform2D" || info->name == "LocalTransform3D") {
+                continue;
+            }
+            void* component = info->get(world, e);
+            // A child's transform is written relative to its parent.
+            Transform2D local2D;
+            Transform3D local3D;
+            if (isChild && component != nullptr && info->name == "Transform2D") {
+                if (const auto* local = world.get<LocalTransform2D>(e)) {
+                    local2D = {local->position, local->rotation, local->scale};
+                    component = &local2D;
+                }
+            } else if (isChild && component != nullptr && info->name == "Transform3D") {
+                if (const auto* local = world.get<LocalTransform3D>(e)) {
+                    local3D = {local->position, local->rotation, local->scale};
+                    component = &local3D;
+                }
+            }
+            void* baseline = base.valid() ? info->get(*baseWorld, base) : nullptr;
+            if (component == nullptr) {
+                if (baseline != nullptr) {
+                    doc[info->name] = nullptr; // removed from this instance
+                }
+                continue;
+            }
+            if (baseline != nullptr) {
+                Value fields = changedFields(*info, component, baseline);
+                if (!fields.empty()) {
+                    doc[info->name] = std::move(fields);
+                }
+                continue;
+            }
+            // Only fields that differ from the defaults are written, so files stay short.
+            const auto defaults = info->makeDefault();
+            doc[info->name] = changedFields(*info, component, defaults.get());
+        }
+
+        Value children = childEntries(world, e, baseWorld, base);
+        if (!children.empty()) {
+            doc["children"] = std::move(children);
+        }
+        return doc;
+    }
+
+    /// Every entity written, parents before children, in the order loading creates them.
+    std::vector<Entity> order;
+
+private:
+    Value childEntries(World& world, Entity e, World* baseWorld, Entity base) {
+        Value children = Value::array();
+        const std::vector<Entity> actual = world.childrenOf(e);
+        std::vector<bool> used(actual.size(), false);
+        if (base.valid()) {
+            // Children the prefab makes: match them by name (and prefab), in order.
+            struct Entry {
+                Value doc;
+                std::string name;
+                bool needed = false;
+            };
+            std::vector<Entry> entries;
+            const std::vector<Entity> made = baseWorld->childrenOf(base);
+            for (const Entity b : made) {
+                Entry entry;
+                entry.name = std::string(baseWorld->nameOf(b));
+                std::size_t found = actual.size();
+                for (std::size_t i = 0; i < actual.size(); ++i) {
+                    if (!used[i] && world.nameOf(actual[i]) == entry.name &&
+                        prefabOf(world, actual[i]) == prefabOf(*baseWorld, b)) {
+                        found = i;
+                        break;
+                    }
+                }
+                if (found == actual.size()) {
+                    entry.doc = Value{{"name", entry.name}, {"removed", true}};
+                    entry.needed = true;
+                } else {
+                    used[found] = true;
+                    entry.doc = entity(world, actual[found], baseWorld, b, true);
+                    entry.needed = entry.doc.size() > 1; // more than its name
+                }
+                entries.push_back(std::move(entry));
+            }
+            // Entries match by name in order, so a written entry needs every
+            // earlier sibling of the same name written too, even unchanged.
+            for (std::size_t i = entries.size(); i > 0; --i) {
+                if (!entries[i - 1].needed) {
+                    continue;
+                }
+                for (std::size_t j = 0; j + 1 < i; ++j) {
+                    if (entries[j].name == entries[i - 1].name) {
+                        entries[j].needed = true;
+                    }
+                }
+            }
+            for (Entry& entry : entries) {
+                if (entry.needed) {
+                    children.push_back(std::move(entry.doc));
+                }
+            }
+        }
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            if (!used[i]) {
+                children.push_back(entity(world, actual[i], nullptr, kNullEntity, false));
+            }
+        }
+        return children;
+    }
+
+    const ComponentRegistry& m_registry;
+    bool m_hasPrefabs;
+    LoadOptions m_options;
+    Applier m_applier;
+};
 
 } // namespace
 
@@ -352,13 +604,18 @@ bool load(World& world, std::string_view text, std::string* error, const LoadOpt
         created.push_back(e);
         if (!applier.apply(world, e, entityDoc, "entity " + std::to_string(index++))) {
             for (const Entity c : created) {
-                world.destroy(c);
+                world.destroy(c); // and its children
             }
             return fail(applier.error());
         }
     }
+    std::vector<Entity> all;
+    for (const Entity e : created) {
+        finalizeRoot(world, e);
+        collect(world, e, all);
+    }
     if (options.created != nullptr) {
-        *options.created = std::move(created);
+        *options.created = std::move(all);
     }
     return true;
 }
@@ -378,72 +635,31 @@ Entity instantiate(World& world, std::string_view prefabPath, const PrefabReader
         }
         return kNullEntity;
     }
+    finalizeRoot(world, e);
     return e;
 }
 
 std::string save(const World& constWorld, const PrefabReader& prefabs,
                  std::vector<Entity>* written) {
-    // Reading components through the registry needs a mutable world; nothing is modified.
+    // Reading components through the registry needs a mutable world. The only
+    // change is bringing child transforms up to date, so local ones are current.
     World& world = const_cast<World&>(constWorld);
-    const ComponentRegistry& registry = world.registry();
-    LoadOptions options;
-    options.prefabs = prefabs;
-    Applier applier(registry, options);
-
+    updateTransforms(world);
+    Saver saver(world.registry(), prefabs);
     Value entities = Value::array();
     for (const Entity e : world.entities()) {
-        // An instance saves only what differs from its prefab: build the prefab
-        // in a scratch world (registrations are shared through the registry).
-        World scratch;
-        Entity base = kNullEntity;
-        if (const Prefab* prefab = world.get<Prefab>(e); prefab != nullptr && prefabs) {
-            base = scratch.create();
-            Value link = Value::object();
-            link["Prefab"] = Value{{"path", prefab->path}};
-            if (!applier.apply(scratch, base, link, prefab->path)) {
-                base = kNullEntity; // unreadable prefab: save the entity in full
-            }
+        if (world.parentOf(e).valid()) {
+            continue; // written inside its parent
         }
-
-        Value entityDoc = Value::object();
-        const std::string_view name = world.nameOf(e);
-        const std::string_view baseName = base.valid() ? scratch.nameOf(base) : std::string_view{};
-        if (!name.empty() && name != baseName) {
-            entityDoc["name"] = std::string(name);
+        Value entityDoc = saver.entity(world, e, nullptr, kNullEntity, false);
+        if (entityDoc.empty()) {
+            saver.order.pop_back(); // nothing to save (it has no children either)
+            continue;
         }
-        // The prefab link comes first: it says where everything else starts from.
-        if (const Prefab* prefab = world.get<Prefab>(e)) {
-            entityDoc["Prefab"] = Value{{"path", prefab->path}};
-        }
-        for (const auto& info : registry.all()) {
-            if (info->name == "Name" || info->name == "Prefab") {
-                continue;
-            }
-            void* component = info->get(world, e);
-            void* baseline = base.valid() ? info->get(scratch, base) : nullptr;
-            if (component == nullptr) {
-                if (baseline != nullptr) {
-                    entityDoc[info->name] = nullptr; // removed from this instance
-                }
-                continue;
-            }
-            if (baseline != nullptr) {
-                Value fields = changedFields(*info, component, baseline);
-                if (!fields.empty()) {
-                    entityDoc[info->name] = std::move(fields);
-                }
-                continue;
-            }
-            // Only fields that differ from the defaults are written, so files stay short.
-            const auto defaults = info->makeDefault();
-            entityDoc[info->name] = changedFields(*info, component, defaults.get());
-        }
-        if (!entityDoc.empty()) {
-            entities.push_back(std::move(entityDoc));
-            if (written != nullptr) {
-                written->push_back(e);
-            }
-        }
+        entities.push_back(std::move(entityDoc));
+    }
+    if (written != nullptr) {
+        *written = std::move(saver.order);
     }
     Value doc = Value::object();
     doc["entities"] = std::move(entities);

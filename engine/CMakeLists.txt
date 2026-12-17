@@ -11,6 +11,7 @@ add_library(splitter_engine
     src/platform/Input.cpp
     # ecs
     src/ecs/World.cpp
+    src/ecs/Hierarchy.cpp
     src/ecs/Reflection.cpp
     # assets
     src/assets/AssetManager.cpp

@@ -257,3 +257,61 @@ TEST_CASE("--select and --play set up the editor from the command line") {
                         options);
     CHECK(checked);
 }
+
+TEST_CASE("the editor reparents, duplicates, and deletes whole branches, undoably") {
+    Fixture f("hierarchy");
+    f.dir.write("scenes/main.json", R"({
+  "entities": [
+    {"name": "camera", "Transform2D": {}, "Camera2D": {}},
+    {
+      "name": "cart",
+      "Transform2D": {"position": {"x": 10.0, "y": 0.0}},
+      "children": [{"name": "wheel", "Transform2D": {"position": {"x": 1.0, "y": 0.0}}}]
+    },
+    {"name": "crate", "Transform2D": {"position": {"x": 3.0, "y": 0.0}}}
+  ]
+}
+)");
+    Game game(test::headlessConfig(*f.settings, 10), *f.settings);
+    bool checked = false;
+    test::runWithEditor(
+        game, {{2, [&](Game& g, EditorState& ed) {
+                    World& w = g.world();
+                    const Entity cart = w.findByName("cart");
+                    const Entity crate = w.findByName("crate");
+                    // File order: parents before children.
+                    CHECK(sceneIndexOf(w, w.findByName("wheel")) == 2u);
+
+                    // Reparenting keeps the crate where it is.
+                    CHECK(ed.setParent(crate, cart));
+                    CHECK_FALSE(ed.setParent(cart, crate)); // a loop
+                    CHECK(w.parentOf(crate) == cart);
+                    CHECK(w.get<Transform2D>(crate)->position.x == doctest::Approx(3.0f));
+                    CHECK(ed.sceneJson().find("\"x\": -7.0") != std::string::npos);
+
+                    // A child made in the editor is placed relative to its parent.
+                    const Entity bolt = ed.createEntity("bolt", {0.0f, 1.0f, 0.0f}, cart);
+                    CHECK(w.get<Transform2D>(bolt)->position == Vec2{10.0f, 1.0f});
+
+                    // Duplicating copies the branch under the same parent.
+                    const Entity copy = ed.duplicate(cart);
+                    REQUIRE(copy.valid());
+                    CHECK(w.childrenOf(copy).size() == 3);
+                    CHECK(w.nameOf(w.childrenOf(copy)[0]) == "wheel");
+                    CHECK(w.get<Transform2D>(w.childrenOf(copy)[0])->position.x ==
+                          doctest::Approx(11.0f));
+
+                    // Deleting takes the children along; undo brings them back.
+                    ed.destroy(cart);
+                    CHECK_FALSE(w.findByName("wheel") == kNullEntity); // the copy's
+                    CHECK(w.findByName("crate") != kNullEntity);       // the copy's
+                    CHECK(ed.undo());
+                    CHECK(g.world().findByName("cart").valid());
+                    CHECK(ed.undo()); // the duplicate
+                    CHECK(ed.undo()); // the bolt
+                    CHECK(ed.undo()); // the reparent
+                    CHECK_FALSE(g.world().parentOf(g.world().findByName("crate")).valid());
+                    checked = true;
+                }}});
+    CHECK(checked);
+}

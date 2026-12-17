@@ -92,6 +92,13 @@ template <typename T> struct Pool final : PoolBase {
     }
 };
 
+/// Parent and children of one entity. Kept by World::setParent; use the
+/// World functions rather than this.
+struct HierarchyNode {
+    Entity parent;
+    std::vector<Entity> children;
+};
+
 } // namespace detail
 
 /// The ECS world: owns entities and their components.
@@ -116,7 +123,7 @@ public:
     Entity create();
     /// Creates an entity with a Name component.
     Entity create(std::string name);
-    /// Destroys an entity and all its components. Ignores stale handles.
+    /// Destroys an entity, its components, and its children. Ignores stale handles.
     void destroy(Entity entity);
     [[nodiscard]] bool alive(Entity entity) const;
     /// Destroys every entity. Component registrations are kept.
@@ -131,6 +138,28 @@ public:
     [[nodiscard]] Entity findByName(std::string_view name) const;
     /// The entity's name, or an empty string.
     [[nodiscard]] std::string_view nameOf(Entity entity) const;
+
+    // --- Hierarchy -----------------------------------------------------------------
+    // Any entity can be a child of another. A child's Transform2D/3D is still
+    // its world transform (what every system reads); its LocalTransform2D/3D
+    // says where it sits relative to the parent, and updateTransforms
+    // (ecs/Hierarchy.hpp) keeps the two in step. Destroying a parent destroys
+    // its children.
+
+    /// Makes `child` a child of `parent` (the last of its children), or a root
+    /// when `parent` is kNullEntity. With `keepWorldTransform` the child stays
+    /// where it is; without, its current transform is taken as relative to
+    /// the parent (how scene files are read). Returns false, changing
+    /// nothing, if either entity is dead or `parent` is `child` or one of its
+    /// descendants. Setting the same parent again keeps the child's place
+    /// among its siblings.
+    bool setParent(Entity child, Entity parent, bool keepWorldTransform = true);
+    /// The entity's parent, or kNullEntity for a root.
+    [[nodiscard]] Entity parentOf(Entity entity) const;
+    /// The entity's children, in order. Empty for none.
+    [[nodiscard]] const std::vector<Entity>& childrenOf(Entity entity) const;
+    /// True if `ancestor` is the entity's parent, grandparent, and so on.
+    [[nodiscard]] bool isDescendant(Entity entity, Entity ancestor) const;
 
     template <typename T> T& add(Entity entity, T value = {}) {
         assert(alive(entity));

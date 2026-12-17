@@ -51,11 +51,20 @@ public:
 
     // --- Editing ----------------------------------------------------------------------
     /// A new entity named after `baseName` (made unique), with a Transform2D or
-    /// Transform3D to match the game, at `position`. Selects it and commits.
-    Entity createEntity(std::string_view baseName = "entity", Vec3 position = {});
-    /// Copies every registered component onto a new entity with a unique name.
+    /// Transform3D to match the game, at `position`. With a `parent`, it is
+    /// that entity's last child and `position` is relative to it. Selects it
+    /// and commits.
+    Entity createEntity(std::string_view baseName = "entity", Vec3 position = {},
+                        Entity parent = kNullEntity);
+    /// Copies the entity, its registered components, and its children (copied
+    /// the same way) under the same parent, with a unique name.
     Entity duplicate(Entity entity);
+    /// Destroys the entity and its children.
     void destroy(Entity entity);
+    /// Moves `child` under `parent` (kNullEntity: to the top level), keeping
+    /// it where it is in the world. False if that would put an entity inside
+    /// itself or nothing changes.
+    bool setParent(Entity child, Entity parent);
     /// Adds a registered component (by name) with default values.
     bool addComponent(Entity entity, std::string_view component);
     bool removeComponent(Entity entity, std::string_view component);
@@ -97,6 +106,8 @@ private:
     bool restore(const std::string& json, std::optional<std::size_t> selection);
     void setSelected(Entity entity);
     [[nodiscard]] std::string uniqueName(std::string_view baseName) const;
+    /// A copy of `source` and its descendants, as a new root named `name`.
+    Entity copyTree(Entity source, std::string name);
     bool writeFile(std::string_view assetPath, const std::string& json, std::string* error) const;
 
     struct Record {
