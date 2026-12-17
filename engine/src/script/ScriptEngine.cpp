@@ -453,25 +453,61 @@ bool ScriptEngine::run(std::string_view code, std::string_view chunkName) {
     return m_impl->call(0, 0, std::string(chunkName));
 }
 
-void ScriptEngine::send(Entity target, std::string_view method, Entity other) {
-    Impl& impl = *m_impl;
+namespace {
+
+/// Pushes `self.method` and `self` for an event call, or returns false (nothing
+/// pushed) if the script has not started, failed, or lacks the method.
+bool pushEventMethod(ScriptEngine::Impl& impl, Entity target, const std::string& method,
+                     std::string& where) {
     const auto it = impl.instances.find(target.toBits());
     if (it == impl.instances.end() || !it->second.started || it->second.failed) {
-        return;
+        return false;
     }
-    Impl::Instance& instance = it->second;
     lua_State* L = impl.L;
-    const std::string name(method);
-    lua_rawgeti(L, LUA_REGISTRYINDEX, instance.ref);
-    lua_getfield(L, -1, name.c_str());
+    lua_rawgeti(L, LUA_REGISTRYINDEX, it->second.ref);
+    lua_getfield(L, -1, method.c_str());
     if (!lua_isfunction(L, -1)) {
         lua_pop(L, 2);
-        return;
+        return false;
     }
     lua_insert(L, -2); // function, self
-    lua_pushinteger(L, static_cast<lua_Integer>(other.toBits()));
-    if (!impl.call(2, 0, instance.path + ":" + name)) {
-        instance.failed = true;
+    where = it->second.path + ":" + method;
+    return true;
+}
+
+void markFailed(ScriptEngine::Impl& impl, Entity target) {
+    if (const auto it = impl.instances.find(target.toBits()); it != impl.instances.end()) {
+        it->second.failed = true;
+    }
+}
+
+} // namespace
+
+void ScriptEngine::send(Entity target, std::string_view method, Entity other) {
+    std::string where;
+    if (!pushEventMethod(*m_impl, target, std::string(method), where)) {
+        return;
+    }
+    lua_pushinteger(m_impl->L, static_cast<lua_Integer>(other.toBits()));
+    if (!m_impl->call(2, 0, where)) {
+        markFailed(*m_impl, target);
+    }
+}
+
+void ScriptEngine::send(Entity target, std::string_view method,
+                        const std::vector<std::pair<std::string, std::string>>& event) {
+    std::string where;
+    if (!pushEventMethod(*m_impl, target, std::string(method), where)) {
+        return;
+    }
+    lua_State* L = m_impl->L;
+    lua_createtable(L, 0, static_cast<int>(event.size()));
+    for (const auto& [key, value] : event) {
+        lua_pushlstring(L, value.data(), value.size());
+        lua_setfield(L, -2, key.c_str());
+    }
+    if (!m_impl->call(2, 0, where)) {
+        markFailed(*m_impl, target);
     }
 }
 

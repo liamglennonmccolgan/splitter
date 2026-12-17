@@ -36,6 +36,7 @@ in the same commit as any code that changes a decision recorded here.
 | Web               | Emscripten, single-threaded, WebGL through `SDL_Renderer` | The same code and data run in a browser. No threads by default, because they need the page served with special headers (COOP/COEP) that many hosts cannot set. 3D uses the software path on the web for now, because SDL 3.4's GPU API has no WebGPU backend yet. See "Web" below. |
 | Editor            | Dear ImGui (docking branch) + ImGuizmo, as a `GameTool` | Immediate-mode UI is quick to extend and well known to people and LLMs. The editor attaches to a running `Game` instead of being a separate program, so a game's own C++ components and systems work in it. It is its own library (`Splitter::Editor`), so shipped games never link ImGui. See "Editor" below. |
 | Text              | SDL_ttf 3 (FreeType + HarfBuzz), Inter as the built-in font | FreeType rasterizes and HarfBuzz shapes, so every script (Arabic, Devanagari, CJK with a font that has the glyphs) lays out correctly, not just Latin. SDL_ttf wraps both behind a small C API that already speaks SDL surfaces and textures, and builds them from vendored sources, so no system libraries are needed. Inter is embedded in the engine, so text works in a game with no font files. See "Text" below. |
+| Game UI           | RmlUi (HTML/CSS-like documents)             | Menus, HUDs, inventories, and dialogue are written as RML markup and RCSS style sheets: a format people and LLMs already know from the web, with layout (flexbox), animation, transitions, form controls, and data binding built in. Documents are plain text files that hot-reload. RmlUi is MIT-licensed, has no dependencies besides FreeType, and draws through a small render interface, so it runs on every Splitter platform. Dear ImGui stays the editor's toolkit; it is not meant for player-facing UI. See "Game UI" below. |
 
 ## Coordinate systems and units
 
@@ -178,8 +179,9 @@ Scripts see a sandboxed API: `world` (find, spawn, destroy, get, set, has,
 remove, each), `input` (down, pressed, released, axis, mouse, mouseDelta,
 wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `log`, and
 `require` for other files in the assets folder. The runtime adds `audio`,
-`scene`, `game`, `input.captureMouse`, `ui` (rect, text, measureText, size:
-screen rectangles and text for a HUD, drawn until the next step), and in 3D games `camera` (ray, pickGround,
+`scene`, `game` (quit, setTimeScale, timeScale), `input.captureMouse`, `ui`
+(rect, text, measureText, size: screen rectangles and text for a HUD, drawn
+until the next step; and the document functions in "Game UI"), and in 3D games `camera` (ray, pickGround,
 toScreen). Every game gets `physics` (raycast, overlap, impulse, gravity,
 setGravity), taking {x, y} vectors in 2D games and {x, y, z} in 3D. A script whose entity starts touching another body, or enters a
 trigger, gets `self:onContact(other)`. Kits add their own (the platformer kit adds
@@ -285,6 +287,56 @@ wrap width, at word boundaries.
 
 This is the base for the game UI module (RmlUi) in a later change, which
 draws its own text through the same fonts.
+
+## Game UI
+
+Player-facing UI lives in documents: `.rml` files (HTML-like markup) styled by
+`.rcss` files (CSS with small differences; see the
+[RmlUi docs](https://mikke89.github.io/RmlUiDoc/)). A `UiDocument {path,
+visible}` component on an entity shows a document while the entity exists, so
+menus and HUDs are part of scenes, can be toggled from Lua
+(`world.set(e, "UiDocument", {visible = true})`), and are visible in the editor.
+
+`UiSystem` (`splitter/ui/Ui.hpp`, module `ui`) owns RmlUi:
+
+- **Files** come from the assets folder. Documents, style sheets, templates,
+  images, and `@font-face` fonts are loaded through the `AssetManager`, and a
+  document reloads when any file it read changes.
+- **Drawing** goes through `Renderer2D::drawScreenGeometry` (triangles with
+  per-vertex colour, a texture, and a clip rectangle), at layer 2000, above
+  sprites and `ScreenText`. RmlUi works in premultiplied alpha; the backend
+  converts to the straight alpha Renderer2D blends with. Headless runs record
+  the geometry, so tests can check what a document draws. Not yet supported:
+  CSS `transform`, clip masks (rounded `overflow: hidden`), and filters and
+  gradients that need shaders; these need Renderer2D to move onto the GPU API.
+- **Fonts**: the built-in Inter is registered as the `Inter` family and as
+  the fallback face, so documents render text with no font files. RmlUi uses
+  its own FreeType font engine (with font effects such as shadows and
+  outlines), sharing the FreeType that SDL_ttf builds. It does not shape
+  complex scripts yet; a HarfBuzz font engine (RmlUi ships one as a sample)
+  can replace it later.
+- **Input**: `Game` offers every SDL event to the UI first. If the UI uses it
+  (the pointer is over an element, or a text field has focus), the game's
+  input never sees it, except key and button releases, so nothing sticks.
+  The document body counts as an element: a full-screen HUD should set
+  `pointer-events: none` on `body` and `pointer-events: auto` on what is
+  clickable, so clicks elsewhere reach the game.
+- **Events**: clicks, `change` (form fields), and `submit` (forms) call
+  `self:onUi(event)` on the document entity's script, with
+  `event = {type, id, value}`; `id` is the clicked element's id or its
+  nearest ancestor's. Events are delivered at the start of the next fixed
+  step, so scripts see them in simulation order.
+
+Scripts change documents by element id: `ui.setText(e, id, text)` (plain
+text, escaped), `ui.setRml(e, id, markup)`, `ui.setClass(e, id, name, on)`,
+`ui.setStyle(e, id, property, value)` (empty value removes it),
+`ui.setAttribute`, `ui.setValue`, `ui.value(e, id)`, and `ui.pointerOver()`.
+Unchanged text is not re-laid out, so setting a score every step is cheap.
+`game.setTimeScale(0)` pauses game time for a pause menu: scripts keep
+running with `dt = 0` (so the menu can resume), while physics and navigation
+stop.
+
+RmlUi is a process-wide library, so one `UiSystem` exists at a time.
 
 ## Physics
 
@@ -464,9 +516,10 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.
 8. `scene`: serialization of worlds to and from JSON.
-9. `runtime`: `Game`, which wires every module above into a ready-to-run app driven by `game.json`.
-10. `kits/<genre>` (optional): genre features such as the platformer controller and tile collision (`kits/platformer`), first-person movement (`kits/fps`), and RTS selection and formation orders (`kits/rts`).
-11. `editor` (optional, its own library `Splitter::Editor`): the editor, the only module that uses Dear ImGui.
+9. `ui`: game UI documents (RmlUi). Draws through `render`.
+10. `runtime`: `Game`, which wires every module above into a ready-to-run app driven by `game.json`.
+11. `kits/<genre>` (optional): genre features such as the platformer controller and tile collision (`kits/platformer`), first-person movement (`kits/fps`), and RTS selection and formation orders (`kits/rts`).
+12. `editor` (optional, its own library `Splitter::Editor`): the editor, the only module that uses Dear ImGui.
 
 `engine/src/json/` holds private JSON helpers used by several modules. It has
 no public header, because public headers never expose third-party types.
@@ -491,6 +544,7 @@ All pinned in `cmake/Dependencies.cmake`.
 | Jolt Physics   | v5.7.0           | 3D rigid bodies, character controller, ray casts. Built with RTTI on (engine classes derive from Jolt interfaces), SIMD extensions beyond SSE4.2 off (so one binary runs on any x64 CPU), and its debug renderer and profiler off. |
 | SDL_ttf        | release-3.2.2    | Text: font loading, shaping, rasterizing. Built from its vendored FreeType, HarfBuzz, and plutosvg (colour emoji fonts) submodules, always static, so no system font libraries are needed. |
 | Inter          | 4.0 (font file)  | The built-in font, in `engine/assets/fonts` and compiled into the engine. SIL Open Font License (`Inter-LICENSE.txt`), which allows bundling it in games. |
+| RmlUi          | 6.3              | Game UI: RML/RCSS documents, layout, animation, form controls. Built static with its FreeType font engine linked to SDL_ttf's FreeType (`CMAKE_DISABLE_FIND_PACKAGE_Freetype` stops it finding a system copy). MIT license. |
 
 ## Conventions
 
@@ -511,4 +565,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; then game UI (RmlUi), prefabs and save games, skeletal animation from glTF, animation state machines, PBR materials, lighting and post-processing, particles, networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; then prefabs and save games, skeletal animation from glTF, animation state machines, PBR materials, lighting and post-processing, particles, networking.

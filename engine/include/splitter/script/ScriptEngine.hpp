@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct lua_State;
@@ -130,6 +131,10 @@ public:
     /// Calls `method(self, other)` on the entity's script, if it has started
     /// and defines that method. Used for events such as `onContact`.
     void send(Entity target, std::string_view method, Entity other);
+    /// Calls `method(self, event)` with `event` a table of string fields, e.g.
+    /// `{type = "click", id = "play"}`. Used for events such as `onUi`.
+    void send(Entity target, std::string_view method,
+              const std::vector<std::pair<std::string, std::string>>& event);
 
     /// Drops every script instance (their `start` runs again next update).
     /// Call after replacing the world's contents, e.g. on scene reload.

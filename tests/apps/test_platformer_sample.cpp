@@ -9,6 +9,7 @@
 #include <splitter/platform/FileSystem.hpp>
 #include <splitter/render/Components.hpp>
 #include <splitter/scene/Scene.hpp>
+#include <splitter/ui/Ui.hpp>
 
 #include <doctest/doctest.h>
 
@@ -90,6 +91,7 @@ TEST_CASE("the sample level is saved in canonical form") {
     registerScriptComponents(world.registry());
     registerPhysics2DComponents(world.registry());
     platformer::registerComponents(world.registry());
+    registerUiComponents(world.registry());
     std::string error;
     REQUIRE_MESSAGE(scene::load(world, *text, &error), error);
 

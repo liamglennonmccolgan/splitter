@@ -244,6 +244,11 @@
         "color": {"r": 0.12, "g": 0.2, "b": 0.35, "a": 1.0}
       },
       "Script": {"path": "scripts/hud.lua"}
+    },
+    {
+      "name": "menu",
+      "Script": {"path": "scripts/menu.lua"},
+      "UiDocument": {"path": "ui/menu.rml", "visible": false}
     }
   ]
 }

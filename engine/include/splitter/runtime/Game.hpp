@@ -92,6 +92,7 @@ class PhysicsWorld2D;
 class NavWorld;
 class GridNav;
 class TextRenderer;
+class UiSystem;
 
 /// An add-on that watches and steers a running Game without the game's code
 /// knowing about it. The editor is one; a profiler, a replay recorder, or a
@@ -149,6 +150,8 @@ public:
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
     /// Draws text (fonts, sizes, wrapping). Null before onStart and after shutdown.
     [[nodiscard]] TextRenderer* text() { return m_text.get(); }
+    /// The game UI (UiDocument components). Null before onStart and after shutdown.
+    [[nodiscard]] UiSystem* ui() { return m_ui.get(); }
     [[nodiscard]] AssetCache<Sound>& sounds() { return *m_sounds; }
     [[nodiscard]] const GameSettings& settings() const { return m_settings; }
 
@@ -178,6 +181,10 @@ public:
     /// False while a tool is pausing the simulation (for example, the editor
     /// outside play mode).
     [[nodiscard]] bool simulating() const { return m_simulating; }
+    /// Speed of game time: 1 normal, 0.5 slow motion, 0 paused (scripts still
+    /// run with dt = 0, so a pause menu can resume; physics and navigation stop).
+    void setTimeScale(float scale) { m_timeScale = scale > 0.0f ? scale : 0.0f; }
+    [[nodiscard]] float timeScale() const { return m_timeScale; }
     /// The game's own registration, for tools that build a scratch world
     /// with the same components (the editor validates scene files this way).
     void registerAllComponents(ComponentRegistry& registry) { registerAll(registry); }
@@ -216,6 +223,9 @@ private:
     /// A model's triangles, one MeshData per part, for colliders and the navmesh.
     std::vector<MeshData> loadMeshParts(std::string_view name);
     void dispatchContacts(const std::vector<ContactEvent>& contacts);
+    /// Sends clicks and form changes from UI documents to their entities' scripts.
+    void dispatchUiEvents();
+    void bindUiDocumentScripts();
     bool loadInputMap();
     /// Frees GPU and audio resources while SDL is still running.
     void releaseDevices();
@@ -236,6 +246,7 @@ private:
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;
     std::unique_ptr<TextRenderer> m_text;
+    std::unique_ptr<UiSystem> m_ui;
     std::unique_ptr<AssetCache<Sound>> m_sounds;
     std::unique_ptr<ScriptEngine> m_scripts;
 
@@ -243,6 +254,7 @@ private:
     std::optional<CameraView> m_viewOverride;
     std::optional<View3D> m_viewOverride3D;
     bool m_simulating = true;
+    float m_timeScale = 1.0f;
     std::string m_scenePath;
     AssetManager::WatchId m_sceneWatch = 0;
     AssetManager::WatchId m_inputWatch = 0;

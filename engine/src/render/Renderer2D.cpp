@@ -192,13 +192,70 @@ void Renderer2D::drawScreenImage(const Texture* texture, Rect source, Rect pixel
     m_frame.push_back(cmd);
 }
 
+void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
+                                    std::span<const int> indices, Vec2 translation,
+                                    std::optional<Rect> clip, int layer) {
+    if (vertices.empty() || indices.empty()) {
+        return;
+    }
+    Geometry2D mesh;
+    mesh.vertices.assign(vertices.begin(), vertices.end());
+    for (Vertex2D& v : mesh.vertices) {
+        v.position = v.position + translation;
+    }
+    mesh.indices.assign(indices.begin(), indices.end());
+    DrawCommand cmd;
+    cmd.texture = texture;
+    cmd.layer = layer;
+    cmd.geometry = static_cast<int>(m_geometry.size());
+    if (clip) {
+        cmd.clipped = true;
+        cmd.clip = *clip;
+    }
+    m_geometry.push_back(std::move(mesh));
+    m_frame.push_back(cmd);
+}
+
 void Renderer2D::endFrame() {
     std::stable_sort(m_frame.begin(), m_frame.end(),
                      [](const DrawCommand& l, const DrawCommand& r) { return l.layer < r.layer; });
     submit();
     m_lastFrame.swap(m_frame);
     m_frame.clear();
+    m_lastGeometry.swap(m_geometry);
+    m_geometry.clear();
 }
+
+namespace {
+
+void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry2D& mesh,
+                  std::vector<SDL_Vertex>& vertices) {
+    vertices.resize(mesh.vertices.size());
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const Vertex2D& v = mesh.vertices[i];
+        vertices[i] = SDL_Vertex{{v.position.x, v.position.y},
+                                 {v.color.r, v.color.g, v.color.b, v.color.a},
+                                 {v.uv.x, v.uv.y}};
+    }
+    if (cmd.clipped) {
+        const SDL_Rect clip{static_cast<int>(cmd.clip.x), static_cast<int>(cmd.clip.y),
+                            static_cast<int>(cmd.clip.w), static_cast<int>(cmd.clip.h)};
+        SDL_SetRenderClipRect(renderer, &clip);
+    }
+    SDL_Texture* gpu = cmd.texture != nullptr ? cmd.texture->gpu() : nullptr;
+    if (gpu != nullptr) {
+        SDL_SetTextureColorModFloat(gpu, 1.0f, 1.0f, 1.0f);
+        SDL_SetTextureAlphaModFloat(gpu, 1.0f);
+    }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer, gpu, vertices.data(), static_cast<int>(vertices.size()),
+                       mesh.indices.data(), static_cast<int>(mesh.indices.size()));
+    if (cmd.clipped) {
+        SDL_SetRenderClipRect(renderer, nullptr);
+    }
+}
+
+} // namespace
 
 void Renderer2D::submit() {
     if (m_renderer == nullptr) {
@@ -218,7 +275,13 @@ void Renderer2D::submit() {
         m_underlay();
     }
 
+    std::vector<SDL_Vertex> vertices;
     for (const DrawCommand& cmd : m_frame) {
+        if (cmd.geometry >= 0) {
+            drawGeometry(m_renderer, cmd, m_geometry[static_cast<std::size_t>(cmd.geometry)],
+                         vertices);
+            continue;
+        }
         const SDL_FRect dst{cmd.dest.x, cmd.dest.y, cmd.dest.w, cmd.dest.h};
         if (cmd.texture == nullptr || cmd.texture->gpu() == nullptr) {
             SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);

@@ -9,6 +9,7 @@ add_executable(splitter_tests
     assets/test_assets.cpp
     render/test_renderer.cpp
     render/test_text.cpp
+    ui/test_ui.cpp
     render/test_mesh.cpp
     render/test_renderer3d.cpp
     camera/test_camera_rigs.cpp

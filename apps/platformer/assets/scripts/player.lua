@@ -1,7 +1,7 @@
 -- Movement lives in the C++ PlatformerController, which steers the player's
 -- CharacterController2D through Box2D physics (so the player can shove the
 -- crates). This script adds the game rules around it: sounds, falling off the
--- world, restart and quit.
+-- world, and restart. The pause menu (menu.lua) handles quitting.
 local Player = {}
 
 function Player:start()
@@ -29,9 +29,6 @@ function Player:update(dt)
 
   if input.pressed("restart") then
     scene.load(scene.current())
-  end
-  if input.pressed("quit") then
-    game.quit()
   end
 end
 

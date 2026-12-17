@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,24 @@ struct DrawCommand {
     int layer = 0;
     /// Draw only the rectangle's outline (solid rectangles only).
     bool outline = false;
+    /// Index into geometry() for a triangle mesh (UI), or -1 for a quad.
+    int geometry = -1;
+    /// Pixels outside this rectangle are not drawn (when `clipped`).
+    bool clipped = false;
+    Rect clip;
+};
+
+/// A vertex of screen-space triangle geometry (pixels, origin top-left).
+struct Vertex2D {
+    Vec2 position;
+    Color color;
+    Vec2 uv; ///< texture coordinates, 0 to 1
+};
+
+/// Triangles recorded by drawScreenGeometry, stored per frame.
+struct Geometry2D {
+    std::vector<Vertex2D> vertices;
+    std::vector<int> indices;
 };
 
 /// Batches 2D quads and draws them with SDL's renderer.
@@ -92,6 +111,12 @@ public:
     /// screen pixels, tinted by `color`, unaffected by the camera. Text uses it.
     void drawScreenImage(const Texture* texture, Rect source, Rect pixels, Color color,
                          int layer = 1000);
+    /// Draws indexed triangles in screen pixels, offset by `translation`,
+    /// optionally clipped to `clip`. Vertex colours use straight alpha and
+    /// multiply the texture. The game UI uses it.
+    void drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
+                            std::span<const int> indices, Vec2 translation,
+                            std::optional<Rect> clip, int layer);
     /// Saves the next presented frame (3D and 2D together) to a PNG file.
     /// Does nothing when headless.
     void requestScreenshot(std::string path) { m_screenshotPath = std::move(path); }
@@ -100,6 +125,8 @@ public:
 
     /// Commands recorded in the last finished frame, in draw order.
     [[nodiscard]] const std::vector<DrawCommand>& commands() const { return m_lastFrame; }
+    /// Meshes the last frame's geometry commands refer to.
+    [[nodiscard]] const std::vector<Geometry2D>& geometry() const { return m_lastGeometry; }
 
     /// Output size in pixels.
     [[nodiscard]] Vec2 outputSize() const { return m_output; }
@@ -124,6 +151,8 @@ private:
     Vec2 m_output{1280.0f, 720.0f};
     std::vector<DrawCommand> m_frame;
     std::vector<DrawCommand> m_lastFrame;
+    std::vector<Geometry2D> m_geometry;
+    std::vector<Geometry2D> m_lastGeometry;
 };
 
 } // namespace splitter
