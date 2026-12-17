@@ -1,14 +1,40 @@
+# One test executable, with files mirroring the engine's module folders.
 add_executable(splitter_tests
     test_main.cpp
     core/test_application.cpp
+    json/test_json.cpp
+    platform/test_input.cpp
+    ecs/test_world.cpp
+    assets/test_assets.cpp
+    render/test_renderer.cpp
+    audio/test_audio.cpp
+    script/test_script.cpp
+    scene/test_scene.cpp
+    kits/test_platformer.cpp
+    apps/test_platformer_sample.cpp
 )
-target_link_libraries(splitter_tests PRIVATE Splitter::Engine doctest::doctest)
+target_link_libraries(splitter_tests PRIVATE Splitter::Engine doctest::doctest nlohmann_json::nlohmann_json)
+# Tests may use the engine's private helpers (engine/src) and the sample game.
+target_include_directories(splitter_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/engine/src
+    ${PROJECT_SOURCE_DIR}/apps/platformer)
+# DOCTEST_CONFIG_USE_STD_HEADERS makes doctest include <ostream>, which MSVC needs
+# to print std::string_view values in failed checks.
+target_compile_definitions(splitter_tests PRIVATE
+    SPLITTER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    DOCTEST_CONFIG_USE_STD_HEADERS)
 splitter_set_warnings(splitter_tests)
 
-add_test(NAME splitter_tests COMMAND splitter_tests)
+# Register every doctest case as its own CTest test, so a crash names the case
+# that caused it and the others still run.
+include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
+doctest_discover_tests(splitter_tests)
 
 if(SPLITTER_BUILD_APPS)
-    # Smoke test: the sample app must start and exit cleanly without a display.
+    # Smoke tests: the sample apps must start and exit cleanly without a display.
     add_test(NAME sandbox_headless_smoke
              COMMAND splitter_sandbox --headless --frames 60)
+    add_test(NAME platformer_headless_smoke
+             COMMAND splitter_platformer --headless --frames 120)
 endif()

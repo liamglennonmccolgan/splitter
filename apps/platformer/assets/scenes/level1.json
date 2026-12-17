@@ -1,0 +1,194 @@
+{
+  "entities": [
+    {
+      "name": "camera",
+      "Transform2D": {"position": {"x": 10.0, "y": 7.0}},
+      "Camera2D": {
+        "viewHeight": 11.0,
+        "clearColor": {"r": 0.53, "g": 0.8, "b": 0.96, "a": 1.0}
+      },
+      "Script": {"path": "scripts/camera.lua"}
+    },
+    {
+      "name": "level",
+      "Transform2D": {"position": {"x": 0.0, "y": 14.0}},
+      "Tilemap": {
+        "tileset": "textures/tiles.png",
+        "palette": "#=B-",
+        "solid": "#=B-",
+        "rows": [
+          "................................................................",
+          "................................................................",
+          "................................................................",
+          "................................................................",
+          "..........................................BBBB..................",
+          "................................................................",
+          "..................................---...........................",
+          "..........................----...............................###",
+          ".............................................................===",
+          "....................#####.....................-----..........===",
+          ".............###....=====.......##.....####.............#....===",
+          "............#===....=====......#==.....====...........##=....===",
+          "######..####====####=====######===#####====###.....###===####===",
+          "======..======================================.....============="
+        ]
+      }
+    },
+    {
+      "name": "player",
+      "Transform2D": {"position": {"x": 2.5, "y": 2.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 0.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "layer": 10
+      },
+      "Script": {"path": "scripts/player.lua"},
+      "Collider2D": {"size": {"x": 0.7, "y": 0.85}},
+      "Body2D": {},
+      "PlatformerController": {}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 9.5, "y": 3.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 10.5, "y": 3.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 14.5, "y": 5.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 22.5, "y": 6.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 27.0, "y": 8.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 28.5, "y": 8.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 35.0, "y": 9.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 41.0, "y": 5.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 48.0, "y": 6.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 49.0, "y": 6.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "coin",
+      "Transform2D": {"position": {"x": 55.5, "y": 5.0}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 16.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.75, "y": 0.75},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/coin.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+    },
+    {
+      "name": "goal",
+      "Transform2D": {"position": {"x": 59.5, "y": 2.5}},
+      "Sprite": {
+        "texture": "textures/sprites.png",
+        "region": {"x": 32.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "layer": 5
+      },
+      "Script": {"path": "scripts/goal.lua"},
+      "Collider2D": {"size": {"x": 0.6, "y": 1.0}}
+    }
+  ]
+}

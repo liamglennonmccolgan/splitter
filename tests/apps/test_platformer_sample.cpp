@@ -1,0 +1,101 @@
+// Plays the platformer sample headless with scripted input, and checks that
+// its data files stay in canonical form.
+#include "PlatformerGame.hpp"
+#include "TestUtil.hpp"
+
+#include <splitter/ecs/Transform.hpp>
+#include <splitter/kits/platformer/Platformer.hpp>
+#include <splitter/platform/FileSystem.hpp>
+#include <splitter/render/Components.hpp>
+#include <splitter/scene/Scene.hpp>
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+
+using namespace splitter;
+
+namespace {
+
+std::string assetRoot() {
+    return test::sourceDir() + "/apps/platformer/assets";
+}
+
+/// Holds "right" and taps "jump" every half second, like an eager player.
+class AutoPlayer final : public sample::PlatformerGame {
+public:
+    using PlatformerGame::PlatformerGame;
+    float startX = 0.0f;
+    float bestX = 0.0f;
+    std::size_t startCoins = 0;
+
+protected:
+    void onSceneLoaded() override {
+        startX = playerX();
+        startCoins = coins();
+    }
+    void onSimulate(float dt) override {
+        ++m_step;
+        input().setKey(Key::D, true);
+        input().setKey(Key::Space, m_step % 30 < 20);
+        PlatformerGame::onSimulate(dt);
+        bestX = std::max(bestX, playerX());
+    }
+
+public:
+    float playerX() {
+        const auto* t = world().get<Transform2D>(world().findByName("player"));
+        return t != nullptr ? t->position.x : 0.0f;
+    }
+    std::size_t coins() {
+        std::size_t n = 0;
+        for (const Entity e : world().entities()) {
+            if (world().nameOf(e) == "coin") {
+                ++n;
+            }
+        }
+        return n;
+    }
+
+private:
+    int m_step = 0;
+};
+
+} // namespace
+
+TEST_CASE("the platformer sample plays headless: the player runs, jumps, and collects coins") {
+    auto settings = GameSettings::load(assetRoot());
+    REQUIRE(settings.has_value());
+    settings->hotReload = false;
+    AppConfig config = settings->appConfig();
+    config.headless = true;
+    config.maxFrames = 300; // five seconds
+
+    AutoPlayer game(config, *settings);
+    CHECK(game.run() == 0);
+    CHECK(game.startCoins > 0);
+    CHECK(game.bestX > game.startX + 8.0f);
+    CHECK(game.coins() < game.startCoins);
+    CHECK(game.scripts().errorCount() == 0);
+}
+
+TEST_CASE("the sample level is saved in canonical form") {
+    const std::string path = assetRoot() + "/scenes/level1.json";
+    const auto text = fs::readFile(path);
+    REQUIRE(text.has_value());
+
+    World world;
+    registerRenderComponents(world.registry());
+    registerScriptComponents(world.registry());
+    platformer::registerComponents(world.registry());
+    std::string error;
+    REQUIRE_MESSAGE(scene::load(world, *text, &error), error);
+
+    const std::string saved = scene::save(world);
+    if (saved != *text) {
+        // Write the canonical version next to the build so it can be copied over.
+        const auto out = std::filesystem::current_path() / "level1.canonical.json";
+        fs::writeFile(out.generic_string(), saved);
+        FAIL("level1.json is not canonical; compare it with " << out.generic_string());
+    }
+}

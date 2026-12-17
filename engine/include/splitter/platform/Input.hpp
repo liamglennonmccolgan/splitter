@@ -1,0 +1,141 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+union SDL_Event;
+
+namespace splitter {
+
+/// Physical keyboard keys, by position on a US layout (so WASD stays WASD on
+/// AZERTY keyboards). Extend as games need more.
+// clang-format off
+enum class Key : std::uint8_t {
+    Unknown,
+    A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
+    Space, Enter, Escape, Tab, Backspace,
+    Left, Right, Up, Down,
+    LeftShift, RightShift, LeftCtrl, RightCtrl, LeftAlt, RightAlt,
+    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    Count
+};
+
+/// Gamepad buttons by position (South is A on Xbox, Cross on PlayStation).
+enum class GamepadButton : std::uint8_t {
+    South, East, West, North,
+    Back, Guide, Start,
+    LeftStick, RightStick, LeftShoulder, RightShoulder,
+    DpadUp, DpadDown, DpadLeft, DpadRight,
+    Count
+};
+
+enum class GamepadAxis : std::uint8_t {
+    LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger,
+    Count
+};
+// clang-format on
+
+/// Name used in input map files ("Space", "A", "Left"). Round-trips with keyFromName.
+std::string_view keyName(Key key);
+std::optional<Key> keyFromName(std::string_view name);
+std::string_view gamepadButtonName(GamepadButton button);
+std::optional<GamepadButton> gamepadButtonFromName(std::string_view name);
+std::string_view gamepadAxisName(GamepadAxis axis);
+std::optional<GamepadAxis> gamepadAxisFromName(std::string_view name);
+
+/// One physical input that can trigger an action.
+struct InputBinding {
+    enum class Kind : std::uint8_t { Key, Button, Axis };
+    Kind kind = Kind::Key;
+    Key key = Key::Unknown;
+    GamepadButton button = GamepadButton::South;
+    GamepadAxis axis = GamepadAxis::LeftX;
+    /// For axis bindings: +1 triggers on positive deflection, -1 on negative.
+    float direction = 1.0f;
+
+    /// Parses "Key:Space", "Pad:South", or "Axis:LeftX+" / "Axis:LeftX-".
+    static std::optional<InputBinding> parse(std::string_view text);
+    [[nodiscard]] std::string toString() const;
+};
+
+/// Named actions ("jump", "left") mapped to bindings. Games query actions,
+/// never raw keys, so players and data files can rebind everything.
+struct ActionMap {
+    std::map<std::string, std::vector<InputBinding>, std::less<>> actions;
+
+    /// Loads `{"actions": {"jump": ["Key:Space", "Pad:South"], ...}}`.
+    /// Returns nullopt and fills `error` if the text is invalid.
+    static std::optional<ActionMap> fromJson(std::string_view json, std::string* error = nullptr);
+};
+
+/// Current input state. The platform layer (or a test) feeds it raw device
+/// state; games read it through named actions.
+///
+/// "Pressed" and "released" edges stay set until endStep() is called, which
+/// the runtime does after each fixed simulation step. That way a tap that
+/// lands in a frame with no simulation step is not lost, and one that lands in
+/// a frame with two steps is seen exactly once.
+class Input {
+public:
+    // --- Feeding state (platform layer, tests, replays) ---------------------
+    void setKey(Key key, bool down);
+    void setButton(GamepadButton button, bool down);
+    /// Axis value in [-1, 1] (triggers use [0, 1]).
+    void setAxis(GamepadAxis axis, float value);
+    /// Clears transient edges. Call once after each simulation step.
+    void endStep();
+    /// Releases everything, e.g. when the window loses focus.
+    void releaseAll();
+
+    /// Applies one SDL event (keyboard, gamepad). Returns true if it was input.
+    bool handleEvent(const SDL_Event& event);
+
+    // --- Raw queries ---------------------------------------------------------
+    [[nodiscard]] bool keyDown(Key key) const;
+    [[nodiscard]] bool keyPressed(Key key) const;
+    [[nodiscard]] bool buttonDown(GamepadButton button) const;
+    [[nodiscard]] float axis(GamepadAxis axis) const;
+
+    // --- Actions -------------------------------------------------------------
+    void setActionMap(ActionMap map) { m_map = std::move(map); }
+    [[nodiscard]] const ActionMap& actionMap() const { return m_map; }
+
+    /// True while any binding of the action is held. Unknown actions are false.
+    [[nodiscard]] bool actionDown(std::string_view action) const;
+    /// True if the action went from up to down since the last endStep().
+    /// Only key and button bindings produce edges; analog axes do not.
+    [[nodiscard]] bool actionPressed(std::string_view action) const;
+    /// True if the action went from down to up since the last endStep().
+    [[nodiscard]] bool actionReleased(std::string_view action) const;
+    /// -1 when only `negative` is down, +1 for only `positive`, 0 for both or
+    /// neither. Analog axis bindings give values in between.
+    [[nodiscard]] float actionAxis(std::string_view negative, std::string_view positive) const;
+
+    /// Deflection below this is ignored on analog sticks.
+    float deadZone = 0.25f;
+
+private:
+    struct ButtonState {
+        bool down = false;
+        bool pressed = false;
+        bool released = false;
+    };
+    static void apply(ButtonState& state, bool down);
+    [[nodiscard]] float bindingValue(const InputBinding& binding) const;
+    [[nodiscard]] const std::vector<InputBinding>* bindings(std::string_view action) const;
+
+    std::array<ButtonState, static_cast<std::size_t>(Key::Count)> m_keys{};
+    std::array<ButtonState, static_cast<std::size_t>(GamepadButton::Count)> m_buttons{};
+    std::array<float, static_cast<std::size_t>(GamepadAxis::Count)> m_axes{};
+    ActionMap m_map;
+};
+
+} // namespace splitter

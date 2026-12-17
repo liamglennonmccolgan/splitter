@@ -18,7 +18,8 @@ void parseCommandLine(int argc, char** argv, AppConfig& config) {
         } else if (arg == "--frames" && i + 1 < argc) {
             const std::string_view value = argv[++i];
             std::uint64_t frames = 0;
-            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), frames);
+            const auto [ptr, ec] =
+                std::from_chars(value.data(), value.data() + value.size(), frames);
             if (ec == std::errc{} && ptr == value.data() + value.size()) {
                 config.maxFrames = frames;
             } else {
@@ -35,7 +36,8 @@ Application::~Application() {
 }
 
 bool Application::initPlatform() {
-    const SDL_InitFlags flags = m_config.headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO;
+    const SDL_InitFlags flags =
+        m_config.headless ? SDL_INIT_EVENTS : (SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
     if (!SDL_Init(flags)) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;
@@ -70,6 +72,7 @@ void Application::shutdownPlatform() {
 void Application::pumpEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        onPlatformEvent(event);
         if (event.type == SDL_EVENT_QUIT) {
             requestQuit();
         }
@@ -125,9 +128,8 @@ int Application::run() {
             requestQuit();
         }
 
-        if (!m_config.headless) {
-            // Nothing presents with vsync yet, so yield instead of spinning a
-            // core at 100%. Remove once the renderer paces frames.
+        if (!m_config.headless && !m_framesPacedExternally) {
+            // Nothing presents with vsync, so yield instead of spinning a core at 100%.
             SDL_Delay(1);
         }
     }

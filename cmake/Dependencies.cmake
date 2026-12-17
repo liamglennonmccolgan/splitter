@@ -27,3 +27,50 @@ if(SPLITTER_BUILD_TESTS)
         SYSTEM)
     FetchContent_MakeAvailable(doctest)
 endif()
+
+# --- nlohmann/json: JSON parsing and writing ----------------------------------
+# Used only inside engine .cpp files; public headers never include it.
+FetchContent_Declare(nlohmann_json
+    URL      https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SYSTEM)
+FetchContent_MakeAvailable(nlohmann_json)
+
+# --- Lua 5.4: gameplay scripting ------------------------------------------------
+# The official repository has no CMake build, so we compile its sources here.
+FetchContent_Declare(lua
+    GIT_REPOSITORY https://github.com/lua/lua.git
+    GIT_TAG        v5.4.8
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable(lua)
+
+file(GLOB SPLITTER_LUA_SOURCES "${lua_SOURCE_DIR}/l*.c")
+list(FILTER SPLITTER_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|ltests)\\.c$")
+add_library(splitter_lua STATIC ${SPLITTER_LUA_SOURCES})
+set_target_properties(splitter_lua PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+target_include_directories(splitter_lua SYSTEM PUBLIC "${lua_SOURCE_DIR}")
+if(UNIX AND NOT EMSCRIPTEN)
+    target_compile_definitions(splitter_lua PRIVATE LUA_USE_POSIX)
+    target_link_libraries(splitter_lua PUBLIC m)
+endif()
+
+# --- stb: PNG decoding (stb_image) and Ogg Vorbis decoding (stb_vorbis) ---------
+# stb has no release tags, so it is pinned to an exact commit.
+FetchContent_Declare(stb
+    GIT_REPOSITORY https://github.com/nothings/stb.git
+    GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7)
+FetchContent_MakeAvailable(stb)
+
+set(SPLITTER_STB_IMPL "${CMAKE_BINARY_DIR}/generated/stb_impl.c")
+file(WRITE "${SPLITTER_STB_IMPL}.in" [=[
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#include <stb_image.h>
+#include <stb_vorbis.c>
+]=])
+configure_file("${SPLITTER_STB_IMPL}.in" "${SPLITTER_STB_IMPL}" COPYONLY)
+add_library(splitter_stb STATIC "${SPLITTER_STB_IMPL}")
+target_include_directories(splitter_stb SYSTEM PUBLIC "${stb_SOURCE_DIR}")
+target_compile_definitions(splitter_stb PUBLIC STB_VORBIS_NO_STDIO)
