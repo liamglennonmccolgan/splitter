@@ -23,7 +23,9 @@ in the same commit as any code that changes a decision recorded here.
 | Dependencies      | CMake `FetchContent`, pinned release tags  | A fresh clone builds with only CMake and a compiler. Revisit vcpkg if the dependency list grows large. |
 | Platform layer    | SDL3                                       | Windows, input, audio, filesystem, and threads on desktop, mobile, and web, and its console ports exist under NDA. |
 | 2D rendering      | SDL3 renderer (`SDL_Renderer`)             | Runs on every SDL platform with no shader toolchain, and has a software fallback so CI and headless tools always work. The `Renderer2D` API (world-space quads, layers, cameras) hides it, so it can move onto the GPU API later without touching games. |
-| 3D rendering      | SDL3 GPU API (planned, step 3)             | One API over Vulkan, Direct3D 12, and Metal. Revisit if we need features it lacks. |
+| 3D rendering      | SDL3 GPU API, with a software fallback     | One API over Vulkan, Direct3D 12, and Metal. When no GPU device is available, `Renderer3D` draws through `SDL_Renderer` triangles instead (per-vertex light, no shadows), so a 3D game always runs and shows its scene. See "3D rendering" below. |
+| Shaders           | GLSL source, precompiled and checked in    | `tools/compile_shaders.py` turns each shader into SPIR-V (Vulkan), MSL (Metal), and HLSL (Direct3D 12, compiled to DXBC at run time by the `d3dcompiler_47.dll` every Windows install has). Building the engine then needs no shader tools; only editing a shader does. |
+| 3D models         | glTF 2.0 via cgltf                         | The open standard every modeling tool exports, with the same axes and units as the engine. cgltf is a single small C file. |
 | World model       | In-house sparse-set ECS                    | Scales to RTS unit counts and keeps game logic data-oriented. Written in-house (about 300 lines) rather than wrapping EnTT, because component access is templated and EnTT would otherwise leak into public headers. |
 | Physics           | Jolt for 3D, Box2D for 2D (planned)        | Mature, permissive licenses, used in shipped games. |
 | Scripting         | Lua 5.4, plain C API                       | Small, embeddable, fast to iterate on, and well known to LLMs. Bound through the component registry, so no per-component binding code. No binding library (sol2 and similar are template-heavy and slow to compile). |
@@ -68,10 +70,10 @@ and tools.
 - At most `maxFixedStepsPerFrame` steps run per frame; a longer stall drops time
   rather than freezing the game while it catches up.
 - `Game` (runtime module) runs each fixed step in this order: snapshot every
-  `Transform2D`, the game's C++ systems (`onSimulate`), Lua scripts, then clear
-  input edges. Rendering blends each entity between its snapshot and its
-  current transform by `fixedAlpha()`, so motion is smooth on 120 Hz and 144 Hz
-  displays while simulation stays at 60 Hz.
+  `Transform2D` and `Transform3D`, the game's C++ systems (`onSimulate`), Lua
+  scripts, camera rigs, then clear input edges. Rendering blends each entity
+  between its snapshot and its current transform by `fixedAlpha()`, so motion
+  is smooth on 120 Hz and 144 Hz displays while simulation stays at 60 Hz.
 - **Headless runs use simulated time**: each frame advances exactly one fixed
   step and ignores the wall clock, so a test or tool gets identical results on
   every machine. `tick(delta)` is public so tests can feed any time sequence.
@@ -100,7 +102,9 @@ of components.
 - **Any copyable struct can be a component.** To appear in scene files and
   scripts it is registered once (`ecs/Reflection.hpp`):
   `registry.add<Body2D>("Body2D").field("velocity", &Body2D::velocity)`. Field
-  types are bool, int, float, angle, string, string list, Vec2, Color, and Rect.
+  types are bool, int, float, angle, string, string list, Vec2, Vec3,
+  rotation (a `Quat`, written as Euler degrees `{"x": pitch, "y": yaw, "z": roll}`
+  in files and as `{x, y, z, w}` in Lua), Color, and Rect.
   Fields that are runtime-only (timers, caches) are simply not registered.
 - **Each world owns its registry.** Modules expose `registerXComponents(registry)`
   and the runtime calls them; there is no global registration.
@@ -124,7 +128,7 @@ the asset's identity in data files; at runtime it maps to a lightweight handle.
 | Audio              | WAV for short effects, Ogg Vorbis for music | Both widely supported and free of patent issues. |
 | Fonts              | TTF / OTF                              | Rasterized at load time. |
 | Scripts            | Lua                                    | Hot-reloaded in development builds. |
-| Shaders            | HLSL source                            | Cross-compiled to SPIR-V, DXIL, and MSL for the SDL GPU API. |
+| Shaders            | GLSL (`engine/src/render/shaders/`)    | Compiled by `tools/compile_shaders.py` for every backend; the output is checked in (see 3D rendering). |
 
 `AssetCache<T>` loads assets through a loader function, hands out handles that
 stay valid across reloads, and keeps the last good version if a reload fails.
@@ -136,7 +140,9 @@ for hundreds of files.
 
 Source files are always the truth. Faster formats (compressed textures such as
 KTX2, packed meshes, asset bundles) are build outputs generated from them,
-never edited by hand and never checked in. Every text format must round-trip:
+never edited by hand and never checked in. The one exception is the engine's
+own compiled shaders, which are checked in so that building needs no shader
+compiler; regenerate them with `tools/compile_shaders.py` after editing a shader. Every text format must round-trip:
 loading and saving a file without changes produces the same bytes, so diffs
 stay readable.
 
@@ -160,9 +166,12 @@ replaced). `start(self)` runs once, `update(self, dt)` every fixed step, after
 the game's C++ systems.
 
 Scripts see a sandboxed API: `world` (find, spawn, destroy, get, set, has,
-remove, each), `input` (down, pressed, released, axis), `log`, and `require`
-for other files in the assets folder. The runtime adds `audio`, `scene`, and
-`game`; kits add their own (the platformer kit adds `platformer.overlaps`).
+remove, each), `input` (down, pressed, released, axis, mouse, mouseDelta,
+wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `log`, and
+`require` for other files in the assets folder. The runtime adds `audio`,
+`scene`, `game`, `input.captureMouse`, and in 3D games `camera` (ray,
+pickGround, toScreen); kits add their own (the platformer kit adds
+`platformer.overlaps`).
 `world.get` and `world.set` copy components to and from Lua tables through the
 registry, so a newly registered component is scriptable with no extra code.
 There is no `io`, `os`, or `debug` library, which keeps scripts deterministic
@@ -177,22 +186,69 @@ through `ScriptCall::fail`, and a Lua-side wrapper raises them.
 ## Input
 
 Games read named actions (`input.actionDown("jump")`), never raw keys. Action
-maps are JSON (`{"actions": {"jump": ["Key:Space", "Pad:South"]}}`) and
-hot-reload. Keys are physical positions (WASD stays WASD on AZERTY). "Pressed"
+maps are JSON (`{"actions": {"jump": ["Key:Space", "Pad:South"], "select": ["Mouse:Left"]}}`)
+and hot-reload. Mouse motion and wheel movement add up until the end of the
+next fixed step, like button edges, so simulation code sees each movement once. Keys are physical positions (WASD stays WASD on AZERTY). "Pressed"
 and "released" edges stay set until the end of the next fixed step, so a tap is
 never lost or double-counted when frames and simulation steps do not line up.
+
+## 3D rendering
+
+A game opts in with `"graphics": "3d"` in `game.json`. The scene is plain
+components on entities with a `Transform3D`: `MeshRenderer` (a built-in shape
+or a glTF file), `Camera3D`, `DirectionalLight`, `PointLight`, and
+`Environment` (ambient light and fog). Each frame:
+
+1. **Extraction** (`renderWorld3D`) reads those components, blending
+   transforms by `fixedAlpha()`, and submits draws to `Renderer3D`.
+2. **Culling and batching** (`Renderer3D::endFrame`) drops draws outside the
+   camera's frustum, keeps the 8 nearest visible point lights, and groups draws
+   by mesh and material into instanced batches, opaque first. Shadow casters
+   are culled against the sun's view instead, since an object off screen can
+   still cast a shadow onto it. This step is backend-independent, so headless
+   tests check it through `Renderer3D::stats()` and `frame()`.
+3. **Drawing** by one backend:
+   - **GPU** (SDL GPU: Vulkan, Direct3D 12, Metal): uploads all instances to
+     one buffer, renders a 2048x2048 sun shadow map fitted to a sphere around
+     the visible area (texel-snapped so shadows do not shimmer), then draws the
+     scene with per-pixel light, 3x3 PCF shadows, Blinn-Phong highlights, and
+     exponential fog into an off-screen target. One instanced draw call per
+     batch keeps RTS-sized crowds cheap.
+   - **Software** (any `SDL_Renderer`): per-vertex lighting, near-plane
+     clipping, back-to-front triangle sorting, no shadows. Correct enough to
+     play and test with; it is the fallback, not a target.
+   - **None** (headless): nothing is drawn.
+
+In a window the 3D image is drawn by the 2D renderer as its first layer
+(`Renderer2D::setUnderlay`), so 2D sprites, HUDs, and selection boxes
+(`Renderer2D::drawScreenRect`) draw on top with no extra work. Both share one
+GPU device: `Renderer2D` creates it and an SDL GPU renderer on top of it.
+
+Lighting is computed in linear color and gamma-encoded at the end; textures are
+treated as sRGB. Transparent objects (color alpha below 1) are drawn after
+opaque ones, blended, without sorting between them.
+
+**Camera rigs** (`camera` module) are components that drive a camera entity
+the way a genre expects: `FirstPersonCamera` (mouse look, optional fly mode),
+`OrbitCamera` (isometric or third person around a target), and `RtsCamera`
+(edge and key panning, zoom, rotation, map bounds). They read named actions,
+so controls are rebindable, and run after scripts each fixed step.
+
+**Screenshots.** `--screenshot out.png` saves the last frame (with
+`--frames N`) of any game, 2D and 3D together, so a person or a coding
+assistant can check a visual change without watching the game.
 
 ## Module layout
 
 Each module is a folder under `engine/include/splitter/<module>/` and
 `engine/src/<module>/`. A module may depend only on modules listed before it.
 
-1. `core`: logging, math types, application loop with fixed timestep.
+1. `core`: logging, 2D and 3D math types, application loop with fixed timestep.
 2. `platform`: input devices and action maps, filesystem (wraps SDL3).
-3. `ecs`: entities, components, queries, the component registry, `Transform2D`.
+3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`.
 4. `assets`: asset paths, handles, caches, hot reload.
-5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras. 3D meshes and materials come in step 3.
-6. `audio`, `script`, and later `physics` and `nav`: independent of each other.
+5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, 3D components.
+6. `camera`, `audio`, `script`, and later `physics` and `nav`: independent of each other.
 7. `scene`: serialization of worlds to and from JSON.
 8. `runtime`: `Game`, which wires every module above into a ready-to-run app driven by `game.json`.
 9. `kits/<genre>` (optional): genre features such as the platformer controller and tile collision.
@@ -210,7 +266,8 @@ All pinned in `cmake/Dependencies.cmake`.
 | doctest        | v2.5.3           | Tests only. |
 | nlohmann/json  | v3.12.0          | Parsing and writing JSON inside engine sources. Insertion-ordered, so saved files keep key order. |
 | Lua            | v5.4.8           | Scripting. 5.4 rather than 5.5 because 5.4 is what most docs, tools, and LLM training data cover. |
-| stb            | commit 2186693   | `stb_image` for PNG and `stb_vorbis` for Ogg. stb has no release tags, so it is pinned to a commit. |
+| stb            | commit 2186693   | `stb_image` for PNG and JPEG and `stb_vorbis` for Ogg. stb has no release tags, so it is pinned to a commit. |
+| cgltf          | v1.15            | glTF 2.0 parsing. One C file, no dependencies, handles `.gltf`, `.glb`, and embedded data. |
 
 ## Conventions
 
@@ -229,5 +286,5 @@ All pinned in `cmake/Dependencies.cmake`.
 
 1. **Foundation** *(done)*: this document, build skeleton, CI on three desktop OSes, window and loop.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
-3. **3D and genre systems**: 3D renderer, camera rigs, physics, navmesh, large unit counts. FPS, isometric CRPG, and RTS samples.
+3. **3D and genre systems** *(in progress)*: 3D renderer and camera rigs *(done)*; then physics (Jolt) with an FPS sample, navmesh pathfinding with an isometric CRPG sample, and large unit counts with an RTS sample.
 4. **Tools and more platforms**: ImGui editor, then web, Android, iOS.

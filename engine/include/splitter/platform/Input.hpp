@@ -1,5 +1,7 @@
 #pragma once
 
+#include "splitter/core/Math.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +39,9 @@ enum class GamepadButton : std::uint8_t {
     Count
 };
 
+/// Mouse buttons. Bind them as "Mouse:Left", "Mouse:Right", and so on.
+enum class MouseButton : std::uint8_t { Left, Right, Middle, X1, X2, Count };
+
 enum class GamepadAxis : std::uint8_t {
     LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger,
     Count
@@ -49,19 +54,22 @@ std::optional<Key> keyFromName(std::string_view name);
 std::string_view gamepadButtonName(GamepadButton button);
 std::optional<GamepadButton> gamepadButtonFromName(std::string_view name);
 std::string_view gamepadAxisName(GamepadAxis axis);
+std::string_view mouseButtonName(MouseButton button);
+std::optional<MouseButton> mouseButtonFromName(std::string_view name);
 std::optional<GamepadAxis> gamepadAxisFromName(std::string_view name);
 
 /// One physical input that can trigger an action.
 struct InputBinding {
-    enum class Kind : std::uint8_t { Key, Button, Axis };
+    enum class Kind : std::uint8_t { Key, Button, Axis, Mouse };
     Kind kind = Kind::Key;
     Key key = Key::Unknown;
     GamepadButton button = GamepadButton::South;
+    MouseButton mouse = MouseButton::Left;
     GamepadAxis axis = GamepadAxis::LeftX;
     /// For axis bindings: +1 triggers on positive deflection, -1 on negative.
     float direction = 1.0f;
 
-    /// Parses "Key:Space", "Pad:South", or "Axis:LeftX+" / "Axis:LeftX-".
+    /// Parses "Key:Space", "Pad:South", "Mouse:Left", or "Axis:LeftX+" / "Axis:LeftX-".
     static std::optional<InputBinding> parse(std::string_view text);
     [[nodiscard]] std::string toString() const;
 };
@@ -90,12 +98,19 @@ public:
     void setButton(GamepadButton button, bool down);
     /// Axis value in [-1, 1] (triggers use [0, 1]).
     void setAxis(GamepadAxis axis, float value);
-    /// Clears transient edges. Call once after each simulation step.
+    void setMouseButton(MouseButton button, bool down);
+    /// Cursor position in window pixels (origin top-left, +Y down).
+    void setMousePosition(Vec2 pixels);
+    /// Adds relative mouse motion in pixels (works while the cursor is captured).
+    void addMouseMotion(Vec2 pixels);
+    /// Adds wheel movement (+Y is away from the user).
+    void addWheel(float amount);
+    /// Clears transient edges, mouse motion, and wheel. Call once after each simulation step.
     void endStep();
     /// Releases everything, e.g. when the window loses focus.
     void releaseAll();
 
-    /// Applies one SDL event (keyboard, gamepad). Returns true if it was input.
+    /// Applies one SDL event (keyboard, mouse, gamepad). Returns true if it was input.
     bool handleEvent(const SDL_Event& event);
 
     // --- Raw queries ---------------------------------------------------------
@@ -103,6 +118,14 @@ public:
     [[nodiscard]] bool keyPressed(Key key) const;
     [[nodiscard]] bool buttonDown(GamepadButton button) const;
     [[nodiscard]] float axis(GamepadAxis axis) const;
+    [[nodiscard]] bool mouseDown(MouseButton button) const;
+    [[nodiscard]] bool mousePressed(MouseButton button) const;
+    [[nodiscard]] bool mouseReleased(MouseButton button) const;
+    [[nodiscard]] Vec2 mousePosition() const { return m_mousePosition; }
+    /// Mouse motion in pixels since the last endStep().
+    [[nodiscard]] Vec2 mouseDelta() const { return m_mouseDelta; }
+    /// Wheel movement since the last endStep().
+    [[nodiscard]] float wheel() const { return m_wheel; }
 
     // --- Actions -------------------------------------------------------------
     void setActionMap(ActionMap map) { m_map = std::move(map); }
@@ -111,7 +134,7 @@ public:
     /// True while any binding of the action is held. Unknown actions are false.
     [[nodiscard]] bool actionDown(std::string_view action) const;
     /// True if the action went from up to down since the last endStep().
-    /// Only key and button bindings produce edges; analog axes do not.
+    /// Only key, button, and mouse bindings produce edges; analog axes do not.
     [[nodiscard]] bool actionPressed(std::string_view action) const;
     /// True if the action went from down to up since the last endStep().
     [[nodiscard]] bool actionReleased(std::string_view action) const;
@@ -135,6 +158,10 @@ private:
     std::array<ButtonState, static_cast<std::size_t>(Key::Count)> m_keys{};
     std::array<ButtonState, static_cast<std::size_t>(GamepadButton::Count)> m_buttons{};
     std::array<float, static_cast<std::size_t>(GamepadAxis::Count)> m_axes{};
+    std::array<ButtonState, static_cast<std::size_t>(MouseButton::Count)> m_mouse{};
+    Vec2 m_mousePosition;
+    Vec2 m_mouseDelta;
+    float m_wheel = 0.0f;
     ActionMap m_map;
 };
 

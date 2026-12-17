@@ -14,12 +14,31 @@ Renderer2D::~Renderer2D() {
     shutdown();
 }
 
-bool Renderer2D::init(SDL_Window* window, bool vsync) {
+bool Renderer2D::init(SDL_Window* window, bool vsync, bool useGpu) {
     if (window == nullptr) {
         log::info("Renderer2D running headless (recording draw commands only)");
         return true;
     }
-    m_renderer = SDL_CreateRenderer(window, nullptr);
+    if (useGpu) {
+        // DXBC rather than DXIL: our Direct3D shaders are compiled at run time
+        // by the d3dcompiler that ships with Windows (see Renderer3D).
+        m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC |
+                                           SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL,
+                                       false, nullptr);
+        if (m_device != nullptr) {
+            m_renderer = SDL_CreateGPURenderer(m_device, window);
+            if (m_renderer == nullptr) {
+                log::warn("SDL_CreateGPURenderer failed: {}", SDL_GetError());
+                SDL_DestroyGPUDevice(m_device);
+                m_device = nullptr;
+            }
+        } else {
+            log::warn("No GPU device ({}); 3D will use the software renderer", SDL_GetError());
+        }
+    }
+    if (m_renderer == nullptr) {
+        m_renderer = SDL_CreateRenderer(window, nullptr);
+    }
     if (m_renderer == nullptr) {
         log::warn("No accelerated renderer ({}); falling back to software", SDL_GetError());
         m_renderer = SDL_CreateRenderer(window, SDL_SOFTWARE_RENDERER);
@@ -39,6 +58,10 @@ void Renderer2D::shutdown() {
     if (m_renderer != nullptr) {
         SDL_DestroyRenderer(m_renderer);
         m_renderer = nullptr;
+    }
+    if (m_device != nullptr) {
+        SDL_DestroyGPUDevice(m_device);
+        m_device = nullptr;
     }
 }
 
@@ -144,6 +167,15 @@ void Renderer2D::drawQuad(const Texture* texture, Rect source, Vec2 position, Ve
     m_frame.push_back(cmd);
 }
 
+void Renderer2D::drawScreenRect(Rect pixels, Color color, int layer, bool outline) {
+    DrawCommand cmd;
+    cmd.dest = pixels;
+    cmd.color = color;
+    cmd.layer = layer;
+    cmd.outline = outline;
+    m_frame.push_back(cmd);
+}
+
 void Renderer2D::endFrame() {
     std::stable_sort(m_frame.begin(), m_frame.end(),
                      [](const DrawCommand& l, const DrawCommand& r) { return l.layer < r.layer; });
@@ -159,6 +191,9 @@ void Renderer2D::submit() {
     const Color& clear = m_camera.clearColor;
     SDL_SetRenderDrawColorFloat(m_renderer, clear.r, clear.g, clear.b, clear.a);
     SDL_RenderClear(m_renderer);
+    if (m_underlay) {
+        m_underlay();
+    }
 
     for (const DrawCommand& cmd : m_frame) {
         const SDL_FRect dst{cmd.dest.x, cmd.dest.y, cmd.dest.w, cmd.dest.h};
@@ -166,7 +201,11 @@ void Renderer2D::submit() {
             SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColorFloat(m_renderer, cmd.color.r, cmd.color.g, cmd.color.b,
                                         cmd.color.a);
-            SDL_RenderFillRect(m_renderer, &dst);
+            if (cmd.outline) {
+                SDL_RenderRect(m_renderer, &dst);
+            } else {
+                SDL_RenderFillRect(m_renderer, &dst);
+            }
             continue;
         }
         SDL_Texture* gpu = cmd.texture->gpu();
@@ -177,6 +216,16 @@ void Renderer2D::submit() {
         const double degrees = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
         SDL_RenderTextureRotated(m_renderer, gpu, &src, &dst, degrees, nullptr,
                                  cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+    }
+    if (!m_screenshotPath.empty()) {
+        SDL_Surface* shot = SDL_RenderReadPixels(m_renderer, nullptr);
+        if (shot != nullptr && SDL_SavePNG(shot, m_screenshotPath.c_str())) {
+            log::info("Saved screenshot '{}'", m_screenshotPath);
+        } else {
+            log::error("Cannot save screenshot '{}': {}", m_screenshotPath, SDL_GetError());
+        }
+        SDL_DestroySurface(shot);
+        m_screenshotPath.clear();
     }
     SDL_RenderPresent(m_renderer);
 }

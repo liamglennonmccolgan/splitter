@@ -7,6 +7,7 @@
 #include "splitter/ecs/World.hpp"
 #include "splitter/platform/Input.hpp"
 #include "splitter/render/Renderer2D.hpp"
+#include "splitter/render/Renderer3D.hpp"
 #include "splitter/render/Texture.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
@@ -25,6 +26,7 @@ namespace splitter {
 ///       "window": {"width": 1280, "height": 720},
 ///       "startScene": "scenes/level1.json",
 ///       "input": "config/input.json",
+///       "graphics": "3d",
 ///       "hotReload": true
 ///     }
 struct GameSettings {
@@ -34,6 +36,10 @@ struct GameSettings {
     int height = 720;
     std::string startScene;
     std::string inputMap;
+    /// "2d" (default) or "3d". 3D games get Renderer3D on the GPU (or the
+    /// software fallback), camera rigs, and the `camera` script API; 2D still
+    /// works on top for sprites and UI.
+    bool use3D = false;
     /// Watch asset files and reload them when they change on disk.
     bool hotReload = true;
 
@@ -45,15 +51,23 @@ struct GameSettings {
 };
 
 /// A ready-to-use game application: wires input, the ECS world, assets with
-/// hot reload, the 2D renderer, audio, Lua scripts, and scene files together.
+/// hot reload, the 2D and 3D renderers, audio, Lua scripts, and scene files together.
 ///
-/// Each fixed step runs, in order: onSimulate() (your C++ systems), then
-/// every entity's Lua script. Each frame then renders the world.
+/// Each fixed step runs, in order: onSimulate() (your C++ systems), every
+/// entity's Lua script, then camera rigs. Each frame then renders the world:
+/// 3D first, then 2D sprites and UI on top.
 ///
 /// Scripts get these extra functions on top of ScriptEngine's:
 ///   audio.play(path [, volume [, loop]]) -> voice, audio.playing(voice),
 ///   audio.stop(voice), audio.stopAll(),
-///   scene.load(path), scene.current(), game.quit()
+///   scene.load(path), scene.current(), game.quit(),
+///   input.captureMouse(on)  (hide the cursor and report only motion, for FPS look)
+/// and, in 3D games:
+///   camera.ray(x, y) -> origin, direction      (through a pixel)
+///   camera.pickGround(x, y [, height]) -> point (where that ray meets a level plane, or nil)
+///   camera.toScreen(point) -> x, y              (nil if behind the camera)
+class RenderAssets3D;
+
 class Game : public Application {
 public:
     Game(AppConfig config, GameSettings settings);
@@ -63,6 +77,9 @@ public:
     [[nodiscard]] Input& input() { return m_input; }
     [[nodiscard]] AssetManager& assets() { return m_assets; }
     [[nodiscard]] Renderer2D& renderer() { return m_renderer; }
+    [[nodiscard]] Renderer3D& renderer3D() { return m_renderer3D; }
+    /// Models and textures for MeshRenderers. Null in 2D games.
+    [[nodiscard]] RenderAssets3D* renderAssets3D() { return m_renderAssets3D.get(); }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -75,6 +92,9 @@ public:
     /// world is kept.
     bool loadScene(std::string_view assetPath);
     [[nodiscard]] const std::string& currentScene() const { return m_scenePath; }
+
+    /// Hides the cursor and keeps it in the window, reporting only motion (FPS look).
+    void setMouseCaptured(bool captured);
 
     /// Plays a sound by asset path. Returns 0 if it cannot be loaded.
     Mixer::VoiceId playSound(std::string_view assetPath, float volume = 1.0f, bool loop = false);
@@ -98,6 +118,7 @@ protected:
 private:
     void registerAll(ComponentRegistry& registry);
     void bindEngineScripts();
+    void bind3DScripts();
     bool loadInputMap();
     /// Frees GPU and audio resources while SDL is still running.
     void releaseDevices();
@@ -106,8 +127,10 @@ private:
     AssetManager m_assets;
     World m_world;
     Input m_input;
-    // Declared before the caches so GPU textures are destroyed before the renderer.
+    // Declared before the caches so GPU textures are destroyed before the renderers.
     Renderer2D m_renderer;
+    Renderer3D m_renderer3D;
+    std::unique_ptr<RenderAssets3D> m_renderAssets3D;
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;

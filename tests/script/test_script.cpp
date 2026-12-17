@@ -115,3 +115,27 @@ TEST_CASE("require loads shared modules from the assets folder") {
         assert(util.add(2, 3) == 5)
         assert(require("scripts/util.lua") == util))"));
 }
+
+TEST_CASE("scripts read and write 3D transforms and use math3d") {
+    Fixture f("script-3d");
+    const Entity box = f.world.create("box");
+    f.world.add<Transform3D>(box);
+
+    CHECK(f.scripts.run(R"(
+        local e = world.find("box")
+        local t = world.get(e, "Transform3D")
+        assert(t.position.z == 0 and t.rotation.w == 1 and t.scale.y == 1)
+        local q = math3d.euler(0, math.pi / 2)        -- turn left
+        local f = math3d.forward(q)
+        assert(math.abs(f.x + 1) < 1e-5 and math.abs(f.z) < 1e-5)
+        local pitch, yaw = math3d.toEuler(q)
+        assert(math.abs(yaw - math.pi / 2) < 1e-5 and math.abs(pitch) < 1e-5)
+        local look = math3d.lookAt({x = 0, y = 0, z = 0}, {x = 0, y = 0, z = 5})
+        assert(math3d.forward(look).z > 0.99)
+        world.set(e, "Transform3D", {position = {y = 3}, rotation = q})
+    )"));
+    const auto* t = f.world.get<Transform3D>(box);
+    CHECK(t->position.y == doctest::Approx(3.0f));
+    CHECK(t->forward().x == doctest::Approx(-1.0f));
+    CHECK_FALSE(f.scripts.run("math3d.rotate(1, 2)"));
+}

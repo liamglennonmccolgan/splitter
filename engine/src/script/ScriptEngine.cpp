@@ -56,6 +56,31 @@ Entity ScriptCall::entity(int index) {
     return Entity::fromBits(static_cast<std::uint64_t>(bits));
 }
 
+Vec3 ScriptCall::vec3(int index) {
+    Vec3 v;
+    if (!readVec3(m_state, index, v)) {
+        fail("argument " + std::to_string(index) + " must be a vector {x, y, z}");
+    }
+    return v;
+}
+
+Quat ScriptCall::quat(int index) {
+    Quat q;
+    if (!readQuat(m_state, index, q)) {
+        fail("argument " + std::to_string(index) + " must be a rotation {x, y, z, w}");
+    }
+    return q;
+}
+
+void ScriptCall::push(Vec3 value) {
+    pushVec3(m_state, value);
+    ++m_results;
+}
+void ScriptCall::push(Quat value) {
+    pushQuat(m_state, value);
+    ++m_results;
+}
+
 void ScriptCall::push(double value) {
     lua_pushnumber(m_state, value);
     ++m_results;
@@ -219,6 +244,45 @@ ScriptEngine::ScriptEngine(World& world, Input& input, AssetManager& assets)
         lua_setglobal(L, unsafe);
     }
     openEngineApi(*m_impl);
+    bindMath();
+}
+
+void ScriptEngine::bindMath() {
+    bind("math3d", "euler", [](ScriptCall& call) {
+        const Vec3 e{static_cast<float>(call.number(1)), static_cast<float>(call.number(2)),
+                     call.isNil(3) ? 0.0f : static_cast<float>(call.number(3))};
+        if (!call.failed()) {
+            call.push(Quat::fromEuler(e));
+        }
+    });
+    bind("math3d", "toEuler", [](ScriptCall& call) {
+        const Vec3 e = toEuler(call.quat(1));
+        if (!call.failed()) {
+            call.push(static_cast<double>(e.x));
+            call.push(static_cast<double>(e.y));
+            call.push(static_cast<double>(e.z));
+        }
+    });
+    bind("math3d", "rotate", [](ScriptCall& call) {
+        const Quat q = call.quat(1);
+        const Vec3 v = call.vec3(2);
+        if (!call.failed()) {
+            call.push(rotate(q, v));
+        }
+    });
+    bind("math3d", "forward", [](ScriptCall& call) {
+        const Quat q = call.quat(1);
+        if (!call.failed()) {
+            call.push(rotate(q, kForward));
+        }
+    });
+    bind("math3d", "lookAt", [](ScriptCall& call) {
+        const Vec3 from = call.vec3(1);
+        const Vec3 to = call.vec3(2);
+        if (!call.failed()) {
+            call.push(Quat::lookRotation(to - from));
+        }
+    });
 }
 
 ScriptEngine::~ScriptEngine() {

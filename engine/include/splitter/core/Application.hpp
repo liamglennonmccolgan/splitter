@@ -22,6 +22,10 @@ struct AppConfig {
     /// Stop after this many frames. Unset means run until the user quits.
     std::optional<std::uint64_t> maxFrames;
 
+    /// Save the last frame (or frame 60 without maxFrames) to this PNG file.
+    /// Lets people, tools, and coding assistants check what a game looks like.
+    std::string screenshotPath;
+
     /// Length of one simulation step in seconds. Game logic that must be
     /// deterministic (physics, RTS lockstep, platformer movement) runs in
     /// onFixedUpdate at exactly this rate, independent of the frame rate.
@@ -32,7 +36,7 @@ struct AppConfig {
     int maxFixedStepsPerFrame = 8;
 };
 
-/// Parses common engine flags (--headless, --frames N) into `config`.
+/// Parses common engine flags (--headless, --frames N, --screenshot FILE) into `config`.
 /// Unknown arguments are ignored so games can add their own.
 void parseCommandLine(int argc, char** argv, AppConfig& config);
 

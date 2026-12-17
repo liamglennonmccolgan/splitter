@@ -1,0 +1,60 @@
+#pragma once
+// Render extraction for 3D: reads cameras, lights, and MeshRenderers from the
+// world and submits them to Renderer3D.
+
+#include "splitter/assets/AssetCache.hpp"
+#include "splitter/core/Math3D.hpp"
+#include "splitter/ecs/Entity.hpp"
+#include "splitter/render/Renderer3D.hpp"
+
+#include <map>
+#include <string>
+#include <string_view>
+
+namespace splitter {
+
+class World;
+class AssetManager;
+
+/// Where an entity was before the latest simulation step, for smooth
+/// rendering between steps (see PreviousTransform2D). Not registered.
+struct PreviousTransform3D {
+    Vec3 position;
+    Quat rotation;
+};
+
+/// Records every entity's Transform3D into PreviousTransform3D. Call right
+/// before each fixed simulation step.
+void snapshotTransforms3D(World& world);
+
+/// Turns the names used in MeshRenderer components into GPU models and
+/// textures, loading each on first use. Model files and textures hot-reload.
+class RenderAssets3D {
+public:
+    RenderAssets3D(Renderer3D& renderer, AssetManager& assets);
+    RenderAssets3D(const RenderAssets3D&) = delete;
+    RenderAssets3D& operator=(const RenderAssets3D&) = delete;
+
+    /// A built-in primitive ("cube", ...) or a .gltf / .glb asset path.
+    /// nullptr if it cannot be loaded (the error is logged once).
+    [[nodiscard]] const Model* model(std::string_view name);
+    [[nodiscard]] const Texture3D* texture(std::string_view assetPath);
+
+private:
+    Renderer3D& m_renderer;
+    AssetManager& m_assets;
+    std::map<std::string, Model, std::less<>> m_primitives;
+    AssetCache<Model> m_models;
+    AssetCache<Texture3D> m_textures;
+};
+
+/// Submits one frame: the first Camera3D, the first Environment and
+/// DirectionalLight, every PointLight, and every visible MeshRenderer.
+/// `alpha` blends transforms from the previous step (0) to the current one (1).
+/// Returns false if there is no camera (nothing is drawn but the clear color).
+bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha);
+
+/// Transform3D blended between the previous and current simulation step.
+Mat4 blendedMatrix(World& world, Entity entity, float alpha);
+
+} // namespace splitter

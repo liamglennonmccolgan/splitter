@@ -1,11 +1,16 @@
 #include "splitter/runtime/Game.hpp"
 
+#include "splitter/camera/CameraRigs.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/render/Components.hpp"
+#include "splitter/render/Components3D.hpp"
 #include "splitter/render/RenderSystem.hpp"
+#include "splitter/render/RenderSystem3D.hpp"
 #include "splitter/scene/Scene.hpp"
 #include "json/Json.hpp"
+
+#include <SDL3/SDL.h>
 
 #include <utility>
 
@@ -41,6 +46,14 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     }
     settings.startScene = d.value("startScene", settings.startScene);
     settings.inputMap = d.value("input", settings.inputMap);
+    const std::string graphics = d.value("graphics", std::string("2d"));
+    if (graphics != "2d" && graphics != "3d") {
+        if (error != nullptr) {
+            *error = "\"graphics\" must be \"2d\" or \"3d\"";
+        }
+        return std::nullopt;
+    }
+    settings.use3D = graphics == "3d";
     settings.hotReload = d.value("hotReload", settings.hotReload);
     return settings;
 }
@@ -75,6 +88,8 @@ Game::~Game() = default;
 
 void Game::registerAll(ComponentRegistry& registry) {
     registerRenderComponents(registry);
+    registerRender3DComponents(registry);
+    registerCameraComponents(registry);
     registerScriptComponents(registry);
     registerComponents(registry);
 }
@@ -84,13 +99,19 @@ bool Game::onStart() {
     bindEngineScripts();
     bindScripts(*m_scripts);
 
-    if (!m_renderer.init(window())) {
+    if (!m_renderer.init(window(), true, m_settings.use3D)) {
         return false;
     }
     if (m_renderer.hasDevice()) {
         setFramesPacedExternally(true);
     }
     m_renderer.setHeadlessSize(m_settings.width, m_settings.height);
+    if (m_settings.use3D) {
+        m_renderer3D.init(m_renderer);
+        m_renderAssets3D = std::make_unique<RenderAssets3D>(m_renderer3D, m_assets);
+        m_renderer.setUnderlay([this] { m_renderer3D.render(); });
+        bind3DScripts();
+    }
     if (!config().headless) {
         m_audioDevice.open(m_mixer);
     }
@@ -192,14 +213,64 @@ void Game::bindEngineScripts() {
     });
     m_scripts->bind("scene", "current", [this](ScriptCall& call) { call.push(m_scenePath); });
     m_scripts->bind("game", "quit", [this](ScriptCall&) { requestQuit(); });
+    m_scripts->bind("input", "captureMouse",
+                    [this](ScriptCall& call) { setMouseCaptured(call.boolean(1)); });
+}
+
+void Game::bind3DScripts() {
+    m_scripts->bind("camera", "ray", [this](ScriptCall& call) {
+        const Vec2 pixel{static_cast<float>(call.number(1)), static_cast<float>(call.number(2))};
+        if (!call.failed()) {
+            const Ray ray = m_renderer3D.screenRay(pixel);
+            call.push(ray.origin);
+            call.push(ray.direction);
+        }
+    });
+    m_scripts->bind("camera", "pickGround", [this](ScriptCall& call) {
+        const Vec2 pixel{static_cast<float>(call.number(1)), static_cast<float>(call.number(2))};
+        const float height = call.isNil(3) ? 0.0f : static_cast<float>(call.number(3));
+        if (call.failed()) {
+            return;
+        }
+        const Ray ray = m_renderer3D.screenRay(pixel);
+        if (const auto t = intersect(ray, Plane{kUp, -height})) {
+            call.push(ray.at(*t));
+        } else {
+            call.pushNil();
+        }
+    });
+    m_scripts->bind("camera", "toScreen", [this](ScriptCall& call) {
+        const Vec3 point = call.vec3(1);
+        if (call.failed()) {
+            return;
+        }
+        if (const auto p =
+                worldToScreen(m_renderer3D.viewProjection(), point, m_renderer3D.outputSize())) {
+            call.push(static_cast<double>(p->x));
+            call.push(static_cast<double>(p->y));
+        } else {
+            call.pushNil();
+        }
+    });
+}
+
+void Game::setMouseCaptured(bool captured) {
+    if (window() != nullptr) {
+        SDL_SetWindowRelativeMouseMode(window(), captured);
+    }
 }
 
 void Game::onFixedUpdate(double step) {
     const auto dt = static_cast<float>(step);
     m_inFixedStep = true;
     snapshotTransforms(m_world);
+    snapshotTransforms3D(m_world);
     onSimulate(dt);
     m_scripts->update(dt);
+    CameraRigContext rigs;
+    rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
+    rigs.pointerInside = window() != nullptr && SDL_GetMouseFocus() == window();
+    updateCameraRigs(m_world, m_input, rigs, dt);
     m_input.endStep();
     m_inFixedStep = false;
 
@@ -232,14 +303,27 @@ void Game::onUpdate(double delta) {
         m_silentBuffer.resize(frames * Mixer::kChannels);
         m_mixer.mix(m_silentBuffer.data(), frames);
     }
-    renderWorld(m_world, m_renderer, *m_textures, static_cast<float>(fixedAlpha()));
+    if (!config().screenshotPath.empty()) {
+        const std::uint64_t shotFrame = config().maxFrames ? *config().maxFrames - 1 : 60;
+        if (frameCount() == shotFrame) {
+            m_renderer.requestScreenshot(config().screenshotPath);
+        }
+    }
+    const auto alpha = static_cast<float>(fixedAlpha());
+    if (m_renderAssets3D) {
+        renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha);
+    }
+    renderWorld(m_world, m_renderer, *m_textures, alpha);
 }
 
 void Game::releaseDevices() {
     m_audioDevice.close();
     m_mixer.stopAll();
-    // Textures hold GPU objects; drop them while the renderer still exists.
+    // Textures and models hold GPU objects; drop them while the renderers still exist.
     m_textures.reset();
+    m_renderAssets3D.reset();
+    m_renderer.setUnderlay(nullptr);
+    m_renderer3D.shutdown();
     m_renderer.shutdown();
 }
 

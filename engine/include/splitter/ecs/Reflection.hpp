@@ -1,6 +1,6 @@
 #pragma once
 
-#include "splitter/core/Math.hpp"
+#include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/World.hpp"
 
 #include <cstddef>
@@ -26,6 +26,10 @@ enum class FieldType {
     String,
     StringList,
     Vec2,
+    Vec3,
+    /// A Quat in code; Euler angles in degrees ({"x": pitch, "y": yaw, "z": roll})
+    /// in data files, so people can read and edit them.
+    Rotation,
     Color,
     Rect,
 };
@@ -44,6 +48,10 @@ template <typename T> constexpr FieldType fieldTypeOf() {
         return FieldType::StringList;
     } else if constexpr (std::is_same_v<T, Vec2>) {
         return FieldType::Vec2;
+    } else if constexpr (std::is_same_v<T, Vec3>) {
+        return FieldType::Vec3;
+    } else if constexpr (std::is_same_v<T, Quat>) {
+        return FieldType::Rotation;
     } else if constexpr (std::is_same_v<T, Color>) {
         return FieldType::Color;
     } else if constexpr (std::is_same_v<T, Rect>) {

@@ -15,6 +15,10 @@ void registerCoreComponents(ComponentRegistry& registry) {
         .field("position", &Transform2D::position)
         .angle("rotation", &Transform2D::rotation)
         .field("scale", &Transform2D::scale);
+    registry.add<Transform3D>("Transform3D")
+        .field("position", &Transform3D::position)
+        .field("rotation", &Transform3D::rotation)
+        .field("scale", &Transform3D::scale);
 }
 
 World::~World() = default;
