@@ -44,6 +44,12 @@ target_compile_definitions(splitter_tests PRIVATE
     DOCTEST_CONFIG_USE_STD_HEADERS)
 splitter_set_warnings(splitter_tests)
 
+if(EMSCRIPTEN)
+    # The tests run under Node (CMake's emulator for Emscripten) and read the
+    # samples' assets straight from the source tree through NODERAWFS.
+    target_link_options(splitter_tests PRIVATE -sNODERAWFS=1 -sENVIRONMENT=node -sEXIT_RUNTIME=1)
+endif()
+
 if(TARGET splitter_editor)
     target_sources(splitter_tests PRIVATE
         editor/test_editor_state.cpp
@@ -59,16 +65,22 @@ doctest_discover_tests(splitter_tests)
 
 if(SPLITTER_BUILD_APPS)
     # Smoke tests: the sample apps must start and exit cleanly without a display.
+    # They run in their build folder, where web builds keep their packed assets.
     add_test(NAME sandbox_headless_smoke
-             COMMAND splitter_sandbox --headless --frames 60)
+             COMMAND splitter_sandbox --headless --frames 60
+             WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_sandbox>)
     add_test(NAME platformer_headless_smoke
-             COMMAND splitter_platformer --headless --frames 120)
+             COMMAND splitter_platformer --headless --frames 120
+             WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_platformer>)
     add_test(NAME fps_headless_smoke
-             COMMAND splitter_fps --headless --frames 120)
+             COMMAND splitter_fps --headless --frames 120
+             WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_fps>)
     add_test(NAME crpg_headless_smoke
-             COMMAND splitter_crpg --headless --frames 120)
+             COMMAND splitter_crpg --headless --frames 120
+             WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_crpg>)
     add_test(NAME rts_headless_smoke
-             COMMAND splitter_rts --headless --frames 120)
+             COMMAND splitter_rts --headless --frames 120
+             WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_rts>)
     if(TARGET splitter_editor_app)
         add_test(NAME editor_headless_smoke
                  COMMAND splitter_editor_app --headless --frames 120 --select hero)

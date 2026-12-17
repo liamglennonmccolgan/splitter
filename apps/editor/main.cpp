@@ -15,8 +15,10 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 int main(int argc, char** argv) {
     SDL_SetMainReady();
@@ -40,7 +42,7 @@ int main(int argc, char** argv) {
     config.height = std::max(config.height, 900);
     splitter::parseCommandLine(argc, argv, config);
 
-    splitter::Game game(config, *settings);
-    splitter::attachEditor(game, splitter::editorOptions(argc, argv));
-    return game.run();
+    auto game = std::make_unique<splitter::Game>(config, *settings);
+    splitter::attachEditor(*game, splitter::editorOptions(argc, argv));
+    return splitter::runApp(std::move(game));
 }

@@ -28,15 +28,28 @@
         "CMAKE_BUILD_TYPE": "Release",
         "SPLITTER_WARNINGS_AS_ERRORS": "ON"
       }
+    },
+    {
+      "name": "web",
+      "displayName": "Web (Emscripten; needs EMSDK set by emsdk_env)",
+      "inherits": "base",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "SPLITTER_BUILD_EDITOR": "OFF",
+        "SPLITTER_WARNINGS_AS_ERRORS": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "debug",   "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "ci",      "configurePreset": "ci" }
+    { "name": "ci",      "configurePreset": "ci" },
+    { "name": "web",     "configurePreset": "web" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
-    { "name": "ci",    "configurePreset": "ci",    "output": { "outputOnFailure": true } }
+    { "name": "ci",    "configurePreset": "ci",    "output": { "outputOnFailure": true } },
+    { "name": "web",   "configurePreset": "web",   "output": { "outputOnFailure": true } }
   ]
 }

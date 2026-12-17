@@ -267,7 +267,12 @@ struct PhysicsWorld::Impl {
     Impl() {
         acquireJolt();
         temp = std::make_unique<JPH::TempAllocatorImpl>(16 * 1024 * 1024);
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        // Web builds have no threads unless built with -pthread.
+        const unsigned cores = 1;
+#else
         const unsigned cores = std::thread::hardware_concurrency();
+#endif
         if (cores > 1) {
             const int threads = static_cast<int>(std::min(cores - 1, 4u));
             jobs = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs,

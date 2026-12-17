@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- Page for a Splitter game built for the web. CMake fills in the @-names
+     (see cmake/Web.cmake). Serve the folder over HTTP; file:// cannot load
+     the .wasm and .data files. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@SPLITTER_WEB_TITLE@</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  #canvas { display: block; outline: none; }
+  #status { position: fixed; left: 1em; bottom: 1em; color: #aaa; font: 14px sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="status">Loading...</div>
+<script>
+  // Flags after "?" are passed to the game like command-line arguments,
+  // for example game.html?--frames&600 or game.html?--screenshot&/shot.png
+  var query = location.search.substring(1);
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    arguments: query ? query.split("&").map(decodeURIComponent) : [],
+    setStatus: function (text) {
+      var status = document.getElementById("status");
+      status.textContent = text;
+      status.style.display = text ? "block" : "none";
+    },
+    print: function (text) { console.log(text); },
+    printErr: function (text) { console.error(text); },
+    onAbort: function (what) { Module.setStatus("Stopped: " + what); },
+  };
+  Module.canvas.focus();
+</script>
+<script async src="@SPLITTER_WEB_SCRIPT@"></script>
+</body>
+</html>

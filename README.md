@@ -11,8 +11,8 @@ be easy to work on for both humans and LLM coding assistants.
 > audio, Lua scripting, and JSON scenes work, and a small platformer, a
 > first-person room, an isometric village, and a 240-unit RTS field run on
 > them. A Dear ImGui editor (scene view with gizmos, hierarchy, inspector,
-> assets, console, undo, play mode) attaches to any of them. Web, Android, and
-> iOS ports are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> assets, console, undo, play mode) attaches to any of them, and the samples
+> also run in a web browser. Android and iOS ports are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
@@ -28,6 +28,25 @@ ctest --preset debug
 
 On Windows, run these from a "Developer PowerShell for VS 2022" so Ninja finds MSVC.
 On Linux, install SDL3's system dependencies first (see `.github/workflows/ci.yml`).
+
+## Running in a web browser
+
+Install [Emscripten](https://emscripten.org/docs/getting_started/downloads.html)
+(the version CI uses is in `.github/workflows/ci.yml`), then:
+
+```sh
+source /path/to/emsdk/emsdk_env.sh
+cmake --preset web && cmake --build --preset web
+ctest --preset web                      # unit tests under Node
+python3 -m http.server -d build/web/apps 8000
+# open http://localhost:8000/rts/splitter_rts.html (or platformer, fps, crpg)
+```
+
+Each sample is an `.html` page with its `.js`, `.wasm`, and `.data` files; copy
+those four to any web host to publish it. CI builds them on every push and
+uploads them as the `splitter-web` artifact. On the web, 3D uses the software
+renderer for now and the editor is not included (see the "Web" section of
+docs/ARCHITECTURE.md).
 
 ## The editor
 

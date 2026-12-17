@@ -76,3 +76,9 @@ Testing/
 *.user
 .DS_Store
 compile_commands.json
+
+# Web build tooling (tools/web_smoke.js, CI)
+/emsdk/
+/node_modules/
+/package-lock.json
+/web-screenshots/

@@ -4,6 +4,10 @@
 
 #include <SDL3/SDL.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include <charconv>
 #include <string_view>
 #include <utility>
@@ -47,8 +51,13 @@ bool Application::initPlatform() {
     m_platformReady = true;
 
     if (!m_config.headless) {
-        m_window = SDL_CreateWindow(m_config.title.c_str(), m_config.width, m_config.height,
-                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#ifdef __EMSCRIPTEN__
+        // In a browser the game fills the page and follows its size.
+        windowFlags |= SDL_WINDOW_FILL_DOCUMENT;
+#endif
+        m_window =
+            SDL_CreateWindow(m_config.title.c_str(), m_config.width, m_config.height, windowFlags);
         if (m_window == nullptr) {
             log::error("SDL_CreateWindow failed: {}", SDL_GetError());
             return false;
@@ -112,34 +121,71 @@ int Application::run() {
         return 1;
     }
 
-    std::uint64_t previous = SDL_GetPerformanceCounter();
-    const auto frequency = static_cast<double>(SDL_GetPerformanceFrequency());
+    m_previousCounter = SDL_GetPerformanceCounter();
 
-    while (!m_quitRequested) {
-        pumpEvents();
+#ifdef __EMSCRIPTEN__
+    if (!m_config.headless) {
+        // A browser tab must hand control back to the page after every frame,
+        // so the browser calls runFrame from requestAnimationFrame instead.
+        // This call does not return: it unwinds the stack back to the page,
+        // which is why games start through runApp and live on the heap.
+        // finishRun() runs when the game asks to quit.
+        emscripten_set_main_loop_arg(
+            [](void* self) {
+                auto* app = static_cast<Application*>(self);
+                if (!app->runFrame()) {
+                    emscripten_cancel_main_loop();
+                    app->finishRun();
+                }
+            },
+            this, 0, true);
+    }
+#endif
 
-        const std::uint64_t now = SDL_GetPerformanceCounter();
-        const double wallDelta = static_cast<double>(now - previous) / frequency;
-        previous = now;
-
-        // Headless runs use simulated time, one fixed step per frame, so tests
-        // and tools get identical results on every machine.
-        tick(m_config.headless ? m_config.fixedTimestep : wallDelta);
-
-        if (m_config.maxFrames && m_frameCount >= *m_config.maxFrames) {
-            requestQuit();
-        }
-
+    while (runFrame()) {
         if (!m_config.headless && !m_framesPacedExternally) {
             // Nothing presents with vsync, so yield instead of spinning a core at 100%.
             SDL_Delay(1);
         }
     }
+    return finishRun();
+}
 
+bool Application::runFrame() {
+    pumpEvents();
+
+    const std::uint64_t now = SDL_GetPerformanceCounter();
+    const double wallDelta = static_cast<double>(now - m_previousCounter) /
+                             static_cast<double>(SDL_GetPerformanceFrequency());
+    m_previousCounter = now;
+
+    // Headless runs use simulated time, one fixed step per frame, so tests
+    // and tools get identical results on every machine.
+    tick(m_config.headless ? m_config.fixedTimestep : wallDelta);
+
+    if (m_config.maxFrames && m_frameCount >= *m_config.maxFrames) {
+        requestQuit();
+    }
+    return !m_quitRequested;
+}
+
+int Application::finishRun() {
     onShutdown();
     log::info("Shut down after {} frames", m_frameCount);
     shutdownPlatform();
     return 0;
+}
+
+int runApp(std::unique_ptr<Application> app) {
+    if (!app) {
+        return 1;
+    }
+#ifdef __EMSCRIPTEN__
+    // The page owns the app from here: leaving main() unwinds the stack.
+    return app.release()->run();
+#else
+    return app->run();
+#endif
 }
 
 } // namespace splitter

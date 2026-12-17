@@ -107,6 +107,10 @@ TEST_CASE("mouse buttons bind to actions; motion and wheel last one step") {
 TEST_CASE("the pointer is inside after mouse motion and outside after it leaves") {
     Input input;
     CHECK_FALSE(input.pointerInside());
+    SDL_Event enter{};
+    enter.type = SDL_EVENT_WINDOW_MOUSE_ENTER;
+    input.handleEvent(enter);
+    CHECK_FALSE(input.pointerInside()); // position still unknown
     SDL_Event motion{};
     motion.type = SDL_EVENT_MOUSE_MOTION;
     motion.motion.x = 10.0f;

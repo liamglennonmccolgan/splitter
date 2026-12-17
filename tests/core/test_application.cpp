@@ -3,6 +3,8 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <memory>
+#include <utility>
 
 using splitter::AppConfig;
 using splitter::Application;
@@ -103,4 +105,40 @@ TEST_CASE("run rejects an invalid fixed timestep") {
     CountingApp app(config);
     CHECK(app.run() == 1);
     CHECK(app.starts == 0);
+}
+
+namespace {
+/// Records its frames and destruction outside itself, since runApp owns it.
+class ReportingApp final : public Application {
+public:
+    ReportingApp(AppConfig config, int& frames, bool& destroyed)
+        : Application(std::move(config)), m_frames(frames), m_destroyed(destroyed) {}
+    ~ReportingApp() override { m_destroyed = true; }
+    ReportingApp(const ReportingApp&) = delete;
+    ReportingApp& operator=(const ReportingApp&) = delete;
+
+protected:
+    void onUpdate(double) override { ++m_frames; }
+
+private:
+    int& m_frames;
+    bool& m_destroyed;
+};
+} // namespace
+
+TEST_CASE("runApp runs an app and returns its exit code") {
+    AppConfig config;
+    config.headless = true;
+    config.maxFrames = 5;
+    int frames = 0;
+    bool destroyed = false;
+
+    CHECK(splitter::runApp(std::make_unique<ReportingApp>(config, frames, destroyed)) == 0);
+    CHECK(frames == 5);
+#ifdef __EMSCRIPTEN__
+    CHECK_FALSE(destroyed); // the page owns the app in a browser
+#else
+    CHECK(destroyed);
+#endif
+    CHECK(splitter::runApp(nullptr) == 1);
 }

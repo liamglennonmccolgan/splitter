@@ -394,6 +394,8 @@ bool Input::handleEvent(const SDL_Event& event) {
         setMousePosition({event.button.x, event.button.y});
         return true;
     case SDL_EVENT_MOUSE_MOTION:
+        // Only motion counts as entering: some platforms (browsers) report the
+        // window as entered at startup before the pointer position is known.
         m_pointerInside = true;
         setMousePosition({event.motion.x, event.motion.y});
         addMouseMotion({event.motion.xrel, event.motion.yrel});
@@ -407,9 +409,6 @@ bool Input::handleEvent(const SDL_Event& event) {
         return true;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         releaseAll();
-        return false;
-    case SDL_EVENT_WINDOW_MOUSE_ENTER:
-        m_pointerInside = true;
         return false;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
         m_pointerInside = false;
