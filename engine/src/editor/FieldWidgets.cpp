@@ -1,0 +1,157 @@
+// One ImGui editor per reflected field type, so every registered component
+// is editable in the inspector with no per-component code.
+#include "editor/EditorContext.hpp"
+
+#include <imgui.h>
+#include <imgui_stdlib.h>
+
+#include <cmath>
+#include <unordered_map>
+
+namespace splitter::editor {
+
+namespace {
+
+/// Accepts an asset path dropped from the Assets panel onto the last item.
+bool acceptAssetDrop(std::string& value) {
+    bool dropped = false;
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
+            value = static_cast<const char*>(payload->Data);
+            dropped = true;
+        }
+        ImGui::EndDragDropTarget();
+    }
+    return dropped;
+}
+
+/// Euler angles being typed into a rotation field, keyed by the field's
+/// address. Converting quaternion -> Euler -> quaternion every frame would
+/// make the numbers jump while dragging (several Euler triples mean the same rotation).
+std::unordered_map<const void*, Vec3>& eulerCache() {
+    static std::unordered_map<const void*, Vec3> cache;
+    return cache;
+}
+
+} // namespace
+
+bool drawField(const FieldInfo& field, void* component, bool& committed) {
+    const char* label = field.name.c_str();
+    bool changed = false;
+    auto finished = [&] {
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            committed = true;
+        }
+    };
+    switch (field.type) {
+    case FieldType::Bool:
+        // A checkbox edit is complete at once.
+        if (ImGui::Checkbox(label, &field.get<bool>(component))) {
+            changed = true;
+            committed = true;
+        }
+        break;
+    case FieldType::Int:
+        changed = ImGui::DragInt(label, &field.get<int>(component), 0.2f);
+        finished();
+        break;
+    case FieldType::Float:
+        changed = ImGui::DragFloat(label, &field.get<float>(component), 0.02f, 0.0f, 0.0f, "%.3f");
+        finished();
+        break;
+    case FieldType::Angle: {
+        float& radians = field.get<float>(component);
+        float degrees = radiansToDegrees(radians);
+        if (ImGui::DragFloat(label, &degrees, 0.5f, 0.0f, 0.0f, "%.1f deg")) {
+            radians = degreesToRadians(degrees);
+            changed = true;
+        }
+        finished();
+        break;
+    }
+    case FieldType::String: {
+        auto& value = field.get<std::string>(component);
+        changed = ImGui::InputText(label, &value);
+        finished();
+        if (acceptAssetDrop(value)) {
+            changed = true;
+            committed = true;
+        }
+        break;
+    }
+    case FieldType::StringList: {
+        auto& list = field.get<std::vector<std::string>>(component);
+        if (ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_DefaultOpen, "%s (%zu)", label,
+                              list.size())) {
+            // Tilemap rows and other grids read best in a monospaced, unlabeled column.
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                ImGui::SetNextItemWidth(-28.0f);
+                changed |= ImGui::InputText("##item", &list[i]);
+                finished();
+                if (acceptAssetDrop(list[i])) {
+                    changed = true;
+                    committed = true;
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("x")) {
+                    list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+                    changed = true;
+                    committed = true;
+                    ImGui::PopID();
+                    break;
+                }
+                ImGui::PopID();
+            }
+            if (ImGui::SmallButton("+ Add")) {
+                list.push_back(list.empty() ? std::string() : list.back());
+                changed = true;
+                committed = true;
+            }
+            ImGui::TreePop();
+        }
+        break;
+    }
+    case FieldType::Vec2:
+        changed =
+            ImGui::DragFloat2(label, &field.get<Vec2>(component).x, 0.02f, 0.0f, 0.0f, "%.3f");
+        finished();
+        break;
+    case FieldType::Vec3:
+        changed =
+            ImGui::DragFloat3(label, &field.get<Vec3>(component).x, 0.02f, 0.0f, 0.0f, "%.3f");
+        finished();
+        break;
+    case FieldType::Rotation: {
+        Quat& q = field.get<Quat>(component);
+        auto& cache = eulerCache();
+        const void* key = &q;
+        auto it = cache.find(key);
+        const bool editing = it != cache.end();
+        Vec3 degrees = editing ? it->second : toEuler(q) * radiansToDegrees(1.0f);
+        if (ImGui::DragFloat3(label, &degrees.x, 0.5f, 0.0f, 0.0f, "%.1f")) {
+            q = Quat::fromEuler(degrees * degreesToRadians(1.0f));
+            changed = true;
+        }
+        if (ImGui::IsItemActive()) {
+            cache[key] = degrees;
+        } else if (editing) {
+            cache.erase(key);
+        }
+        finished();
+        break;
+    }
+    case FieldType::Color:
+        changed = ImGui::ColorEdit4(label, &field.get<Color>(component).r,
+                                    ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar);
+        finished();
+        break;
+    case FieldType::Rect:
+        changed = ImGui::DragFloat4(label, &field.get<Rect>(component).x, 0.1f, 0.0f, 0.0f, "%.2f");
+        finished();
+        break;
+    }
+    return changed;
+}
+
+} // namespace splitter::editor

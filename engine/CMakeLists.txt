@@ -64,3 +64,35 @@ target_link_libraries(splitter_engine
             Recast Detour DetourCrowd)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)
+
+# The editor: a separate library so games that never attach it do not link
+# Dear ImGui. It may use the engine's private headers (engine/src).
+if(SPLITTER_BUILD_EDITOR)
+    add_library(splitter_editor
+        src/editor/EditorState.cpp
+        src/editor/EditorCamera.cpp
+        src/editor/Picking.cpp
+        src/editor/Editor.cpp
+        src/editor/MenuBar.cpp
+        src/editor/ScenePanel.cpp
+        src/editor/HierarchyPanel.cpp
+        src/editor/InspectorPanel.cpp
+        src/editor/FieldWidgets.cpp
+        src/editor/AssetsPanel.cpp
+        src/editor/ConsolePanel.cpp
+    )
+    add_library(Splitter::Editor ALIAS splitter_editor)
+    target_include_directories(splitter_editor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(splitter_editor PUBLIC Splitter::Engine PRIVATE splitter_imgui)
+    splitter_set_warnings(splitter_editor)
+endif()
+
+# splitter_enable_editor(<target>): lets an app start with --editor. Defines
+# SPLITTER_WITH_EDITOR and links the editor when it is built; otherwise the
+# app builds without it and ignores the flag.
+function(splitter_enable_editor target)
+    if(TARGET splitter_editor)
+        target_link_libraries(${target} PRIVATE Splitter::Editor)
+        target_compile_definitions(${target} PRIVATE SPLITTER_WITH_EDITOR)
+    endif()
+endfunction()

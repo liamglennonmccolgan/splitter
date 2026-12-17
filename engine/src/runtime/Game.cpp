@@ -148,6 +148,19 @@ bool Game::onStart() {
         return false;
     }
     log::info("Game '{}' started from '{}'", m_settings.title, m_settings.assetRoot);
+    if (!m_tools.empty()) {
+        m_renderer.setOverlay([this] {
+            for (const auto& tool : m_tools) {
+                tool->onOverlay(*this);
+            }
+        });
+    }
+    for (const auto& tool : m_tools) {
+        if (!tool->onStart(*this)) {
+            releaseDevices();
+            return false;
+        }
+    }
     return true;
 }
 
@@ -198,13 +211,20 @@ bool Game::loadScene(std::string_view assetPath) {
     if (!text) {
         return false;
     }
+    std::string error;
+    if (!loadSceneJson(*text, path, &error)) {
+        log::error("{}: {}", path, error);
+        return false;
+    }
+    return true;
+}
+
+bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std::string* error) {
     // Load into a scratch world first, so a broken file never wipes the current level.
     {
         World scratch;
         registerAll(scratch.registry());
-        std::string error;
-        if (!scene::load(scratch, *text, &error)) {
-            log::error("{}: {}", path, error);
+        if (!scene::load(scratch, json, error)) {
             return false;
         }
     }
@@ -223,9 +243,10 @@ bool Game::loadScene(std::string_view assetPath) {
     if (m_gridNav) {
         m_gridNav->clear();
     }
-    scene::load(m_world, *text);
+    scene::load(m_world, json);
 
-    if (path != m_scenePath) {
+    const std::string path(assetPath);
+    if (!path.empty() && path != m_scenePath) {
         m_assets.unwatch(m_sceneWatch);
         m_sceneWatch = 0;
         m_scenePath = path;
@@ -233,9 +254,18 @@ bool Game::loadScene(std::string_view assetPath) {
             m_sceneWatch = m_assets.watch(path, [this] { m_pendingScene = m_scenePath; });
         }
     }
-    log::info("Loaded scene '{}' ({} entities)", path, m_world.size());
+    log::info("Loaded scene '{}' ({} entities)", path.empty() ? m_scenePath : path, m_world.size());
     onSceneLoaded();
+    for (const auto& tool : m_tools) {
+        tool->onSceneLoaded(*this);
+    }
     return true;
+}
+
+void Game::addTool(std::unique_ptr<GameTool> tool) {
+    if (tool) {
+        m_tools.push_back(std::move(tool));
+    }
 }
 
 Mixer::VoiceId Game::playSound(std::string_view assetPath, float volume, bool loop) {
@@ -537,6 +567,16 @@ void Game::setMouseCaptured(bool captured) {
 
 void Game::onFixedUpdate(double step) {
     const auto dt = static_cast<float>(step);
+    m_simulating = true;
+    for (const auto& tool : m_tools) {
+        m_simulating = tool->shouldSimulate(*this) && m_simulating;
+    }
+    if (!m_simulating) {
+        // Paused: input edges still expire, so a key pressed now is not
+        // replayed as fresh when the simulation resumes.
+        m_input.endStep();
+        return;
+    }
     m_inFixedStep = true;
     m_uiRects.clear();
     snapshotTransforms(m_world);
@@ -559,7 +599,7 @@ void Game::onFixedUpdate(double step) {
     }
     CameraRigContext rigs;
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
-    rigs.pointerInside = window() != nullptr && SDL_GetMouseFocus() == window();
+    rigs.pointerInside = window() != nullptr && m_input.pointerInside();
     updateCameraRigs(m_world, m_input, rigs, dt);
     m_input.endStep();
     m_inFixedStep = false;
@@ -599,15 +639,28 @@ void Game::onUpdate(double delta) {
             m_renderer.requestScreenshot(config().screenshotPath);
         }
     }
+    for (const auto& tool : m_tools) {
+        tool->onFrame(*this, delta);
+    }
+    if (!m_simulating) {
+        // Nothing moves while paused, so draw exactly what is in the world
+        // (an entity dragged in the editor must not blend from its old place).
+        snapshotTransforms(m_world);
+        snapshotTransforms3D(m_world);
+    }
     const auto alpha = static_cast<float>(fixedAlpha());
     if (m_renderAssets3D) {
-        renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha);
+        renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha,
+                      m_viewOverride3D ? &*m_viewOverride3D : nullptr);
     }
-    renderWorld(m_world, m_renderer, *m_textures, alpha, [this](Renderer2D& renderer) {
-        for (const UiRect& rect : m_uiRects) {
-            renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);
-        }
-    });
+    renderWorld(
+        m_world, m_renderer, *m_textures, alpha,
+        [this](Renderer2D& renderer) {
+            for (const UiRect& rect : m_uiRects) {
+                renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);
+            }
+        },
+        m_viewOverride ? &*m_viewOverride : nullptr);
 }
 
 void Game::releaseDevices() {
@@ -621,16 +674,28 @@ void Game::releaseDevices() {
     m_nav.reset();
     m_gridNav.reset();
     m_renderer.setUnderlay(nullptr);
+    m_renderer.setOverlay(nullptr);
     m_renderer3D.shutdown();
     m_renderer.shutdown();
 }
 
 void Game::onShutdown() {
+    for (const auto& tool : m_tools) {
+        tool->onShutdown(*this);
+    }
+    m_renderer.setOverlay(nullptr);
+    m_tools.clear();
     releaseDevices();
 }
 
 void Game::onPlatformEvent(const SDL_Event& event) {
-    m_input.handleEvent(event);
+    SDL_Event copy = event;
+    for (const auto& tool : m_tools) {
+        if (tool->onEvent(*this, copy)) {
+            return;
+        }
+    }
+    m_input.handleEvent(copy);
 }
 
 } // namespace splitter

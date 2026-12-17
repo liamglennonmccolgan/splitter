@@ -18,6 +18,7 @@ add_executable(splitter_tests
     runtime/test_game3d.cpp
     runtime/test_game_physics.cpp
     runtime/test_game_nav.cpp
+    runtime/test_game_tools.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp
@@ -43,6 +44,14 @@ target_compile_definitions(splitter_tests PRIVATE
     DOCTEST_CONFIG_USE_STD_HEADERS)
 splitter_set_warnings(splitter_tests)
 
+if(TARGET splitter_editor)
+    target_sources(splitter_tests PRIVATE
+        editor/test_editor_state.cpp
+        editor/test_editor_camera.cpp
+        editor/test_editor_ui.cpp)
+    target_link_libraries(splitter_tests PRIVATE Splitter::Editor splitter_imgui)
+endif()
+
 # Register every doctest case as its own CTest test, so a crash names the case
 # that caused it and the others still run.
 include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
@@ -60,4 +69,10 @@ if(SPLITTER_BUILD_APPS)
              COMMAND splitter_crpg --headless --frames 120)
     add_test(NAME rts_headless_smoke
              COMMAND splitter_rts --headless --frames 120)
+    if(TARGET splitter_editor_app)
+        add_test(NAME editor_headless_smoke
+                 COMMAND splitter_editor_app --headless --frames 120 --select hero)
+        add_test(NAME platformer_editor_headless_smoke
+                 COMMAND splitter_platformer --headless --frames 120 --editor --play)
+    endif()
 endif()

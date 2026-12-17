@@ -97,10 +97,14 @@ const Texture3D* RenderAssets3D::texture(std::string_view assetPath) {
 
 // --- Extraction ------------------------------------------------------------------------
 
-bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha) {
+bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
+                   const View3D* viewOverride) {
     const Vec2 size = renderer.outputSize();
     View3D view;
-    bool haveCamera = false;
+    bool haveCamera = viewOverride != nullptr;
+    if (viewOverride != nullptr) {
+        view = *viewOverride;
+    }
     world.each<Camera3D, Transform3D>([&](Entity e, Camera3D& cam, Transform3D& now) {
         if (haveCamera) {
             return;

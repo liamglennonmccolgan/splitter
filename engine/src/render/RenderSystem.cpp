@@ -64,9 +64,12 @@ void snapshotTransforms(World& world) {
 }
 
 void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
-                 const std::function<void(Renderer2D&)>& overlay) {
+                 const std::function<void(Renderer2D&)>& overlay, const CameraView* viewOverride) {
     CameraView view;
-    bool haveCamera = false;
+    bool haveCamera = viewOverride != nullptr;
+    if (viewOverride != nullptr) {
+        view = *viewOverride;
+    }
     world.each<Camera2D, Transform2D>([&](Entity e, Camera2D& cam, Transform2D& t) {
         if (haveCamera) {
             return;

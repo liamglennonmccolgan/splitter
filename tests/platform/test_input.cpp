@@ -1,5 +1,6 @@
 #include <splitter/platform/Input.hpp>
 
+#include <SDL3/SDL.h>
 #include <doctest/doctest.h>
 
 using namespace splitter;
@@ -101,4 +102,20 @@ TEST_CASE("mouse buttons bind to actions; motion and wheel last one step") {
     input.setMouseButton(MouseButton::Left, false);
     CHECK(input.actionReleased("select"));
     CHECK_FALSE(InputBinding::parse("Mouse:Thumb").has_value());
+}
+
+TEST_CASE("the pointer is inside after mouse motion and outside after it leaves") {
+    Input input;
+    CHECK_FALSE(input.pointerInside());
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.x = 10.0f;
+    input.handleEvent(motion);
+    CHECK(input.pointerInside());
+    SDL_Event leave{};
+    leave.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
+    input.handleEvent(leave);
+    CHECK_FALSE(input.pointerInside());
+    input.setPointerInside(true);
+    CHECK(input.pointerInside());
 }

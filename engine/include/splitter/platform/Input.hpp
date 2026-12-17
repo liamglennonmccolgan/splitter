@@ -101,6 +101,10 @@ public:
     void setMouseButton(MouseButton button, bool down);
     /// Cursor position in window pixels (origin top-left, +Y down).
     void setMousePosition(Vec2 pixels);
+    /// Whether the cursor is over the game's view. Mouse motion and the window's
+    /// mouse-enter event set it, mouse-leave clears it; tools that show the
+    /// game in part of a window (the editor) set it themselves.
+    void setPointerInside(bool inside) { m_pointerInside = inside; }
     /// Adds relative mouse motion in pixels (works while the cursor is captured).
     void addMouseMotion(Vec2 pixels);
     /// Adds wheel movement (+Y is away from the user).
@@ -122,6 +126,8 @@ public:
     [[nodiscard]] bool mousePressed(MouseButton button) const;
     [[nodiscard]] bool mouseReleased(MouseButton button) const;
     [[nodiscard]] Vec2 mousePosition() const { return m_mousePosition; }
+    /// See setPointerInside. False until the mouse first moves over the window.
+    [[nodiscard]] bool pointerInside() const { return m_pointerInside; }
     /// Mouse motion in pixels since the last endStep().
     [[nodiscard]] Vec2 mouseDelta() const { return m_mouseDelta; }
     /// Wheel movement since the last endStep().
@@ -160,6 +166,7 @@ private:
     std::array<float, static_cast<std::size_t>(GamepadAxis::Count)> m_axes{};
     std::array<ButtonState, static_cast<std::size_t>(MouseButton::Count)> m_mouse{};
     Vec2 m_mousePosition;
+    bool m_pointerInside = false;
     Vec2 m_mouseDelta;
     float m_wheel = 0.0f;
     ActionMap m_map;

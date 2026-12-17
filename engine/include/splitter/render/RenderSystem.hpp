@@ -10,6 +10,7 @@ namespace splitter {
 
 class World;
 class Renderer2D;
+struct CameraView;
 
 /// Where an entity was before the latest simulation step. The runtime stores
 /// it so rendering can blend between steps (see Application::fixedAlpha).
@@ -27,7 +28,9 @@ void snapshotTransforms(World& world);
 /// submits one frame to the renderer. `alpha` blends from the previous step
 /// (0) to the current one (1).
 /// `overlay`, if given, draws extra things (such as a HUD) into the same frame.
+/// `view`, if given, replaces the scene's Camera2D (an editor camera).
 void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
-                 const std::function<void(Renderer2D&)>& overlay = {});
+                 const std::function<void(Renderer2D&)>& overlay = {},
+                 const CameraView* view = nullptr);
 
 } // namespace splitter

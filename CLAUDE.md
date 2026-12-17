@@ -11,6 +11,8 @@ ctest --preset debug                                    # run all tests
 ./build/debug/apps/sandbox/splitter_sandbox --headless --frames 60   # smoke test
 # See what a game looks like (Linux without a display: wrap in xvfb-run -a):
 ./build/debug/apps/platformer/splitter_platformer --frames 60 --screenshot shot.png
+# See the editor (any sample with --editor, or the standalone editor):
+./build/debug/apps/editor/splitter_editor --select hero --frames 60 --screenshot shot.png
 python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 ```
 
@@ -24,6 +26,8 @@ CI uses the `ci` preset, which turns warnings into errors. Build with it before 
 - New Lua function: `ScriptEngine::bind("module", "name", fn)` from the module
   or game that owns the feature (see `runtime/Game.cpp`).
 - Game rules for a sample belong in its `assets/` (JSON and Lua), not in C++.
+- Editor features go in `engine/src/editor/`: logic in `EditorState` (headless,
+  testable), UI in one panel file each. Only the editor may include Dear ImGui.
 - Shaders are GLSL in `engine/src/render/shaders/`; never edit `generated/`.
   Re-run `tools/compile_shaders.py` (needs glslangValidator and spirv-cross)
   and commit the shader and its generated file together.

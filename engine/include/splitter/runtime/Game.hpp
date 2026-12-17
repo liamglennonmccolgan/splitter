@@ -85,10 +85,42 @@ struct GameSettings {
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;
+class Game;
 class PhysicsWorld;
 class PhysicsWorld2D;
 class NavWorld;
 class GridNav;
+
+/// An add-on that watches and steers a running Game without the game's code
+/// knowing about it. The editor is one; a profiler, a replay recorder, or a
+/// network debugger could be others. Add tools with Game::addTool before run().
+class GameTool {
+public:
+    GameTool() = default;
+    virtual ~GameTool() = default;
+    GameTool(const GameTool&) = delete;
+    GameTool& operator=(const GameTool&) = delete;
+
+    /// After the game has started: renderers, physics, and the first scene
+    /// exist. Return false to abort start-up.
+    virtual bool onStart(Game& /*game*/) { return true; }
+    /// Every platform event, before the game's input sees it. The tool may
+    /// change the event (the editor moves mouse positions into its scene view).
+    /// Return true to swallow it.
+    virtual bool onEvent(Game& /*game*/, SDL_Event& /*event*/) { return false; }
+    /// Before each fixed step. Return false to skip the step (the editor
+    /// pauses the game while you edit). Any tool saying no skips it.
+    virtual bool shouldSimulate(Game& /*game*/) { return true; }
+    /// Once per frame, before the world is rendered.
+    virtual void onFrame(Game& /*game*/, double /*delta*/) {}
+    /// After the world is drawn, with the whole window as the target and
+    /// before the frame is presented (see Renderer2D::setOverlay).
+    virtual void onOverlay(Game& /*game*/) {}
+    /// After a scene (re)loads, from a file or from Game::loadSceneJson.
+    virtual void onSceneLoaded(Game& /*game*/) {}
+    /// Before the game frees its renderers and audio device.
+    virtual void onShutdown(Game& /*game*/) {}
+};
 
 class Game : public Application {
 public:
@@ -121,7 +153,30 @@ public:
     /// scene.load, which waits for the end of the step. On error the current
     /// world is kept.
     bool loadScene(std::string_view assetPath);
+    /// Replaces the world with scene JSON that is not (or not yet) a file: an
+    /// editor's undo step, a level restored after play-testing, a generated
+    /// level. A non-empty `assetPath` becomes currentScene() and is watched for
+    /// changes; an empty one keeps the current path. On error the current
+    /// world is kept and `error` says why.
+    bool loadSceneJson(std::string_view json, std::string_view assetPath = {},
+                       std::string* error = nullptr);
     [[nodiscard]] const std::string& currentScene() const { return m_scenePath; }
+
+    /// Draws the 2D world from this view instead of the scene's Camera2D
+    /// (editor cameras, cutscenes, debug views). nullopt returns to the scene camera.
+    void setViewOverride(std::optional<CameraView> view) { m_viewOverride = view; }
+    /// The same for 3D: replaces the Camera3D's view and projection.
+    void setViewOverride3D(std::optional<View3D> view) { m_viewOverride3D = view; }
+
+    /// Takes ownership of a tool (see GameTool). Call before run(). Tools are
+    /// destroyed when the game shuts down, while its renderers still exist.
+    void addTool(std::unique_ptr<GameTool> tool);
+    /// False while a tool is pausing the simulation (for example, the editor
+    /// outside play mode).
+    [[nodiscard]] bool simulating() const { return m_simulating; }
+    /// The game's own registration, for tools that build a scratch world
+    /// with the same components (the editor validates scene files this way).
+    void registerAllComponents(ComponentRegistry& registry) { registerAll(registry); }
 
     /// Hides the cursor and keeps it in the window, reporting only motion (FPS look).
     void setMouseCaptured(bool captured);
@@ -179,6 +234,10 @@ private:
     std::unique_ptr<AssetCache<Sound>> m_sounds;
     std::unique_ptr<ScriptEngine> m_scripts;
 
+    std::vector<std::unique_ptr<GameTool>> m_tools;
+    std::optional<CameraView> m_viewOverride;
+    std::optional<View3D> m_viewOverride3D;
+    bool m_simulating = true;
     std::string m_scenePath;
     AssetManager::WatchId m_sceneWatch = 0;
     AssetManager::WatchId m_inputWatch = 0;

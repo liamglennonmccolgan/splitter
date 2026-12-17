@@ -83,3 +83,21 @@ TEST_CASE("boxes transform conservatively and rays hit them") {
     CHECK(*hit == doctest::Approx(4.5f));
     CHECK_FALSE(intersect(Ray{{3.0f, 0.0f, 5.0f}, kForward}, unit).has_value());
 }
+
+TEST_CASE("decompose splits a transform matrix back into its parts") {
+    const Vec3 position{1.0f, -2.0f, 3.5f};
+    const Quat rotation = Quat::fromEuler({0.3f, -1.2f, 0.5f});
+    const Vec3 scale{2.0f, 0.5f, 1.5f};
+    Vec3 p;
+    Quat r;
+    Vec3 s;
+    decompose(Mat4::trs(position, rotation, scale), p, r, s);
+    CHECK(p.x == doctest::Approx(1.0f));
+    CHECK(p.z == doctest::Approx(3.5f));
+    CHECK(s.x == doctest::Approx(2.0f));
+    CHECK(s.y == doctest::Approx(0.5f));
+    CHECK(s.z == doctest::Approx(1.5f));
+    // Same rotation (q and -q are equal rotations).
+    CHECK(std::abs(r.x * rotation.x + r.y * rotation.y + r.z * rotation.z + r.w * rotation.w) ==
+          doctest::Approx(1.0f));
+}

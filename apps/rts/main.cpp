@@ -3,14 +3,19 @@
 // units find their way around rocks and each other. The map and the controls
 // are data under assets/, and the commander script holds the rules.
 //
-//   splitter_rts [--assets DIR] [--headless] [--frames N] [--screenshot FILE]
+//   splitter_rts [--assets DIR] [--editor [--select NAME] [--play]] [--headless] [--frames N]
+//   [--screenshot FILE]
 #include "RtsGame.hpp"
 
 #include <splitter/core/Log.hpp>
+#ifdef SPLITTER_WITH_EDITOR
+#include <splitter/editor/Editor.hpp>
+#endif
 
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -34,6 +39,19 @@ int main(int argc, char** argv) {
     splitter::AppConfig config = settings->appConfig();
     splitter::parseCommandLine(argc, argv, config);
 
+#ifdef SPLITTER_WITH_EDITOR
+    const bool editor = splitter::editorRequested(argc, argv);
+    if (editor) {
+        // Room for the panels around the scene view.
+        config.width = std::max(config.width, 1600);
+        config.height = std::max(config.height, 900);
+    }
+#endif
     sample::RtsGame game(config, *settings);
+#ifdef SPLITTER_WITH_EDITOR
+    if (editor) {
+        splitter::attachEditor(game, splitter::editorOptions(argc, argv));
+    }
+#endif
     return game.run();
 }

@@ -41,6 +41,18 @@ Quat Quat::lookRotation(Vec3 forward, Vec3 up) {
     m.at(0, 2) = -f.x;
     m.at(1, 2) = -f.y;
     m.at(2, 2) = -f.z;
+    return fromMatrix(m);
+}
+
+Quat Quat::fromMatrix(const Mat4& matrix) {
+    // Strip scale: normalize the three basis columns.
+    Mat4 m;
+    for (int col = 0; col < 3; ++col) {
+        const Vec3 axis = normalize(Vec3{matrix.at(0, col), matrix.at(1, col), matrix.at(2, col)});
+        m.at(0, col) = axis.x;
+        m.at(1, col) = axis.y;
+        m.at(2, col) = axis.z;
+    }
     // Standard matrix-to-quaternion conversion.
     const float trace = m.at(0, 0) + m.at(1, 1) + m.at(2, 2);
     Quat q;
@@ -403,6 +415,18 @@ std::optional<Vec2> worldToScreen(const Mat4& viewProjection, Vec3 world, Vec2 v
     const float ndcX = clip.x / clip.w;
     const float ndcY = clip.y / clip.w;
     return Vec2{(ndcX + 1.0f) * 0.5f * viewport.x, (1.0f - ndcY) * 0.5f * viewport.y};
+}
+
+} // namespace splitter
+
+namespace splitter {
+
+void decompose(const Mat4& m, Vec3& position, Quat& rotation, Vec3& scale) {
+    position = {m.at(0, 3), m.at(1, 3), m.at(2, 3)};
+    scale = {length(Vec3{m.at(0, 0), m.at(1, 0), m.at(2, 0)}),
+             length(Vec3{m.at(0, 1), m.at(1, 1), m.at(2, 1)}),
+             length(Vec3{m.at(0, 2), m.at(1, 2), m.at(2, 2)})};
+    rotation = Quat::fromMatrix(m);
 }
 
 } // namespace splitter

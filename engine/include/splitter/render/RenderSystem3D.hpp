@@ -51,8 +51,11 @@ private:
 /// Submits one frame: the first Camera3D, the first Environment and
 /// DirectionalLight, every PointLight, and every visible MeshRenderer.
 /// `alpha` blends transforms from the previous step (0) to the current one (1).
+/// `view`, if given, replaces the Camera3D's view, projection, eye, and clear
+/// color (an editor camera); the Environment still sets ambient light and fog.
 /// Returns false if there is no camera (nothing is drawn but the clear color).
-bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha);
+bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
+                   const View3D* view = nullptr);
 
 /// Transform3D blended between the previous and current simulation step.
 Mat4 blendedMatrix(World& world, Entity entity, float alpha);

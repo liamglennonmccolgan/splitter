@@ -108,7 +108,9 @@ void Renderer2D::beginFrame(const CameraView& camera) {
     if (m_camera.viewHeight <= 0.0f) {
         m_camera.viewHeight = 1.0f;
     }
-    if (m_renderer != nullptr) {
+    if (m_viewport && m_viewport->w >= 1.0f && m_viewport->h >= 1.0f) {
+        m_output = {std::floor(m_viewport->w), std::floor(m_viewport->h)};
+    } else if (m_renderer != nullptr) {
         int w = 0;
         int h = 0;
         if (SDL_GetCurrentRenderOutputSize(m_renderer, &w, &h) && w > 0 && h > 0) {
@@ -191,6 +193,13 @@ void Renderer2D::submit() {
     const Color& clear = m_camera.clearColor;
     SDL_SetRenderDrawColorFloat(m_renderer, clear.r, clear.g, clear.b, clear.a);
     SDL_RenderClear(m_renderer);
+    const bool clipped = m_viewport && m_viewport->w >= 1.0f && m_viewport->h >= 1.0f;
+    if (clipped) {
+        // SDL measures draws and the 3D backends' output size from the viewport.
+        const SDL_Rect area{static_cast<int>(m_viewport->x), static_cast<int>(m_viewport->y),
+                            static_cast<int>(m_output.x), static_cast<int>(m_output.y)};
+        SDL_SetRenderViewport(m_renderer, &area);
+    }
     if (m_underlay) {
         m_underlay();
     }
@@ -216,6 +225,12 @@ void Renderer2D::submit() {
         const double degrees = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
         SDL_RenderTextureRotated(m_renderer, gpu, &src, &dst, degrees, nullptr,
                                  cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+    }
+    if (clipped) {
+        SDL_SetRenderViewport(m_renderer, nullptr);
+    }
+    if (m_overlay) {
+        m_overlay();
     }
     if (!m_screenshotPath.empty()) {
         SDL_Surface* shot = SDL_RenderReadPixels(m_renderer, nullptr);
