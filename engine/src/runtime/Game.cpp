@@ -13,6 +13,7 @@
 #include "splitter/render/RenderSystem.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
 #include "splitter/scene/Scene.hpp"
+#include "splitter/ui/Ui.hpp"
 #include "json/Json.hpp"
 
 #include <SDL3/SDL.h>
@@ -115,6 +116,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerNavComponents(registry);
     registerGridNavComponents(registry);
     registerScriptComponents(registry);
+    registerUiComponents(registry);
     registerComponents(registry);
 }
 
@@ -130,6 +132,7 @@ bool Game::onStart() {
     }
     m_renderer.setHeadlessSize(m_settings.width, m_settings.height);
     m_text = std::make_unique<TextRenderer>(m_assets, m_renderer);
+    m_ui = std::make_unique<UiSystem>(m_assets, m_renderer);
     if (m_settings.use3D) {
         m_renderer3D.init(m_renderer);
         m_renderAssets3D = std::make_unique<RenderAssets3D>(m_renderer3D, m_assets);
@@ -310,6 +313,15 @@ void Game::bindEngineScripts() {
         }
     });
     m_scripts->bind("audio", "stopAll", [this](ScriptCall&) { m_mixer.stopAll(); });
+    m_scripts->bind("audio", "setVolume", [this](ScriptCall& call) {
+        const double volume = call.number(1);
+        if (!call.failed()) {
+            m_mixer.setMasterVolume(static_cast<float>(volume));
+        }
+    });
+    m_scripts->bind("audio", "volume", [this](ScriptCall& call) {
+        call.push(static_cast<double>(m_mixer.masterVolume()));
+    });
     m_scripts->bind("scene", "load", [this](ScriptCall& call) {
         const std::string path = call.string(1);
         if (!call.failed()) {
@@ -351,12 +363,21 @@ void Game::bindEngineScripts() {
         call.push(static_cast<double>(size.x));
         call.push(static_cast<double>(size.y));
     });
+    bindUiDocumentScripts();
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
         call.push(static_cast<double>(size.x));
         call.push(static_cast<double>(size.y));
     });
     m_scripts->bind("game", "quit", [this](ScriptCall&) { requestQuit(); });
+    m_scripts->bind("game", "setTimeScale", [this](ScriptCall& call) {
+        const double scale = call.number(1);
+        if (!call.failed()) {
+            setTimeScale(static_cast<float>(scale));
+        }
+    });
+    m_scripts->bind("game", "timeScale",
+                    [this](ScriptCall& call) { call.push(static_cast<double>(m_timeScale)); });
     m_scripts->bind("input", "captureMouse",
                     [this](ScriptCall& call) { setMouseCaptured(call.boolean(1)); });
 }
@@ -617,30 +638,36 @@ void Game::onFixedUpdate(double step) {
         return;
     }
     m_inFixedStep = true;
+    dispatchUiEvents();
     m_uiRects.clear();
     m_uiTexts.clear();
     snapshotTransforms(m_world);
     snapshotTransforms3D(m_world);
-    onSimulate(dt);
-    m_scripts->update(dt);
-    if (m_nav) {
-        m_nav->step(m_world, dt);
-    }
-    if (m_gridNav) {
-        m_gridNav->step(m_world, dt);
-    }
-    if (m_physics) {
-        m_physics->step(m_world, dt);
-        dispatchContacts(m_physics->contacts());
-    }
-    if (m_physics2D) {
-        m_physics2D->step(m_world, dt);
-        dispatchContacts(m_physics2D->contacts());
+    // Game time: scripts and systems see the scaled step; at 0 (a pause menu)
+    // they still run, so they can unpause, but physics and navigation stop.
+    const float gameDt = dt * m_timeScale;
+    onSimulate(gameDt);
+    m_scripts->update(gameDt);
+    if (gameDt > 0.0f) {
+        if (m_nav) {
+            m_nav->step(m_world, gameDt);
+        }
+        if (m_gridNav) {
+            m_gridNav->step(m_world, gameDt);
+        }
+        if (m_physics) {
+            m_physics->step(m_world, gameDt);
+            dispatchContacts(m_physics->contacts());
+        }
+        if (m_physics2D) {
+            m_physics2D->step(m_world, gameDt);
+            dispatchContacts(m_physics2D->contacts());
+        }
     }
     CameraRigContext rigs;
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
     rigs.pointerInside = window() != nullptr && m_input.pointerInside();
-    updateCameraRigs(m_world, m_input, rigs, dt);
+    updateCameraRigs(m_world, m_input, rigs, gameDt);
     m_input.endStep();
     m_inFixedStep = false;
 
@@ -688,6 +715,10 @@ void Game::onUpdate(double delta) {
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);
     }
+    if (m_ui) {
+        m_ui->sync(m_world);
+        m_ui->update();
+    }
     const auto alpha = static_cast<float>(fixedAlpha());
     if (m_renderAssets3D) {
         renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha,
@@ -711,6 +742,9 @@ void Game::onUpdate(double delta) {
             for (const UiText& text : m_uiTexts) {
                 m_text->drawScreen(text.text, text.position, text.pivot, text.style, text.layer);
             }
+            if (m_ui) {
+                m_ui->render();
+            }
         },
         m_viewOverride ? &*m_viewOverride : nullptr);
     if (m_text) {
@@ -722,6 +756,7 @@ void Game::releaseDevices() {
     m_audioDevice.close();
     m_mixer.stopAll();
     // Textures and models hold GPU objects; drop them while the renderers still exist.
+    m_ui.reset(); // before textures and the renderer: it owns UI textures
     m_textures.reset();
     m_text.reset();
     m_renderAssets3D.reset();
@@ -751,7 +786,77 @@ void Game::onPlatformEvent(const SDL_Event& event) {
             return;
         }
     }
+    if (m_ui && m_ui->processEvent(copy)) {
+        // The UI used it. Releases still reach the game so no key or button sticks.
+        if (copy.type != SDL_EVENT_KEY_UP && copy.type != SDL_EVENT_MOUSE_BUTTON_UP) {
+            return;
+        }
+    }
     m_input.handleEvent(copy);
+}
+
+void Game::bindUiDocumentScripts() {
+    // ui.setText(entity, id, text) and friends address an element by the id it
+    // has in the entity's UiDocument. Each returns false if it does not exist.
+    const auto elementCall = [this](std::string_view name, int strings, auto apply) {
+        m_scripts->bind("ui", name, [this, strings, apply](ScriptCall& call) {
+            const Entity e = call.entity(1);
+            std::vector<std::string> args;
+            for (int i = 0; i < strings; ++i) {
+                args.push_back(call.isNil(2 + i) ? std::string() : call.string(2 + i));
+            }
+            if (call.failed()) {
+                return;
+            }
+            call.push(m_ui != nullptr && apply(*m_ui, e, args, call));
+        });
+    };
+    using Args = const std::vector<std::string>&;
+    elementCall("setText", 2, [](UiSystem& ui, Entity e, Args a, ScriptCall&) {
+        return ui.setText(e, a[0], a[1]);
+    });
+    elementCall("setRml", 2, [](UiSystem& ui, Entity e, Args a, ScriptCall&) {
+        return ui.setRml(e, a[0], a[1]);
+    });
+    elementCall("setClass", 2, [](UiSystem& ui, Entity e, Args a, ScriptCall& call) {
+        return ui.setClass(e, a[0], a[1], call.isNil(4) || call.boolean(4));
+    });
+    elementCall("setStyle", 3, [](UiSystem& ui, Entity e, Args a, ScriptCall&) {
+        return ui.setStyle(e, a[0], a[1], a[2]);
+    });
+    elementCall("setAttribute", 3, [](UiSystem& ui, Entity e, Args a, ScriptCall&) {
+        return ui.setAttribute(e, a[0], a[1], a[2]);
+    });
+    elementCall("setValue", 2, [](UiSystem& ui, Entity e, Args a, ScriptCall&) {
+        return ui.setValue(e, a[0], a[1]);
+    });
+    m_scripts->bind("ui", "value", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const std::string id = call.string(2);
+        if (call.failed()) {
+            return;
+        }
+        if (const auto v = m_ui ? m_ui->value(e, id) : std::nullopt) {
+            call.push(*v);
+        } else {
+            call.pushNil();
+        }
+    });
+    m_scripts->bind("ui", "pointerOver", [this](ScriptCall& call) {
+        call.push(m_ui != nullptr && m_ui->pointerOverUi());
+    });
+}
+
+void Game::dispatchUiEvents() {
+    if (!m_ui) {
+        return;
+    }
+    for (const UiEvent& event : m_ui->takeEvents()) {
+        if (m_world.alive(event.entity)) {
+            m_scripts->send(event.entity, "onUi",
+                            {{"type", event.type}, {"id", event.id}, {"value", event.value}});
+        }
+    }
 }
 
 } // namespace splitter

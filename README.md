@@ -136,14 +136,15 @@ the pad are short Lua scripts in `scripts/`.
 ```
 
 Arrow keys or A/D to run, Space to jump (shove the brick crates around; they run
-on 2D physics), R to restart, Escape to quit. A
+on 2D physics), R to restart, Escape for the pause menu. A
 gamepad works too. The sample is almost entirely data, all under
 `apps/platformer/assets/`, and every file hot-reloads while the game runs:
 
 | File | What to change |
 |------|----------------|
 | `scenes/level1.json` | The level layout (the `rows` strings are the tile map), coin positions, jump height, run speed, gravity |
-| `scripts/*.lua` | Game rules: coins, the coin counter (`hud.lua`), the goal flag, the camera, falling off the world |
+| `scripts/*.lua` | Game rules: coins, the coin counter (`hud.lua`), the pause menu (`menu.lua`), the goal flag, the camera, falling off the world |
+| `ui/menu.rml`, `ui/menu.rcss` | The pause menu's layout and look (HTML/CSS-like; see "Game UI" in docs/ARCHITECTURE.md) |
 | `config/input.json` | Key and gamepad bindings |
 | `textures/*.png`, `sounds/*` | Art and audio (regenerate the placeholders with `tools/make_placeholder_assets.py`) |
 | `game.json` | Window title and size, start scene |

@@ -45,6 +45,9 @@ add_library(splitter_engine
     src/script/LuaBindings.cpp
     # scene
     src/scene/Scene.cpp
+    # ui
+    src/ui/UiBackend.cpp
+    src/ui/UiSystem.cpp
     # runtime
     src/runtime/Game.cpp
     # kits
@@ -68,7 +71,7 @@ target_include_directories(splitter_engine
 target_link_libraries(splitter_engine
     PUBLIC  SDL3::SDL3
     PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf Jolt box2d
-            Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf)
+            Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf RmlUi::Core)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)
 

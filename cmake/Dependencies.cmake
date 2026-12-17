@@ -35,6 +35,23 @@ FetchContent_Declare(SDL3_ttf
     GIT_SUBMODULES external/freetype external/harfbuzz external/plutosvg external/plutovg
     SYSTEM)
 FetchContent_MakeAvailable(SDL3_ttf)
+
+# RmlUi: game UI from HTML/CSS-like documents. Its font engine uses the
+# FreeType that SDL_ttf just built (target Freetype::Freetype), so the system
+# FreeType is never searched for.
+set(RMLUI_FONT_ENGINE "freetype" CACHE STRING "" FORCE)
+set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
+set(RMLUI_LUA_BINDINGS OFF CACHE BOOL "" FORCE)
+set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
+set(RMLUI_COMPILER_OPTIONS OFF CACHE BOOL "" FORCE)
+set(CMAKE_DISABLE_FIND_PACKAGE_Freetype ON)
+FetchContent_Declare(RmlUi
+    GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
+    GIT_TAG        6.3
+    GIT_SHALLOW    TRUE
+    SYSTEM)
+FetchContent_MakeAvailable(RmlUi)
+unset(CMAKE_DISABLE_FIND_PACKAGE_Freetype)
 set(BUILD_SHARED_LIBS ${SPLITTER_SAVED_BUILD_SHARED_LIBS})
 
 # --- doctest: unit testing ---------------------------------------------------
