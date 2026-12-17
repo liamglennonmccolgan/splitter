@@ -1,0 +1,268 @@
+#include <splitter/ecs/Reflection.hpp>
+#include <splitter/ecs/Transform.hpp>
+#include <splitter/ecs/World.hpp>
+#include <splitter/nav/Navigation.hpp>
+#include <splitter/physics/Physics.hpp>
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+
+using namespace splitter;
+
+namespace {
+
+constexpr float kDt = 1.0f / 60.0f;
+
+void setUp(World& world) {
+    registerPhysicsComponents(world.registry());
+    registerNavComponents(world.registry());
+}
+
+Entity box(World& world, Vec3 center, Vec3 size, const char* name = "box") {
+    const Entity e = world.create(name);
+    Transform3D t;
+    t.position = center;
+    world.add<Transform3D>(e, t);
+    Collider c;
+    c.size = size;
+    world.add<Collider>(e, c);
+    return e;
+}
+
+/// A 20 x 20 m floor with its top at y = 0.
+Entity floor(World& world) {
+    return box(world, {0.0f, -0.5f, 0.0f}, {20.0f, 1.0f, 20.0f}, "floor");
+}
+
+float pathLength(const std::vector<Vec3>& path) {
+    float total = 0.0f;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        total += distance(path[i - 1], path[i]);
+    }
+    return total;
+}
+
+float flatDistance(Vec3 a, Vec3 b) {
+    return std::hypot(a.x - b.x, a.z - b.z);
+}
+
+Entity agentAt(World& world, Vec3 position, const char* name = "agent") {
+    const Entity e = world.create(name);
+    Transform3D t;
+    t.position = position;
+    world.add<Transform3D>(e, t);
+    world.add<NavAgent>(e);
+    return e;
+}
+
+void run(NavWorld& nav, World& world, int steps, PhysicsWorld* physics = nullptr) {
+    for (int i = 0; i < steps; ++i) {
+        nav.step(world, kDt);
+        if (physics != nullptr) {
+            physics->step(world, kDt);
+        }
+    }
+}
+
+} // namespace
+
+TEST_CASE("nav components are registered for scene files and scripts") {
+    World world;
+    setUp(world);
+    CHECK(world.registry().find("NavAgent") != nullptr);
+    CHECK(world.registry().find("NavArea") != nullptr);
+    const auto* settings = world.registry().find("NavMeshSettings");
+    REQUIRE(settings != nullptr);
+    REQUIRE(settings->field("maxSlope") != nullptr);
+    CHECK(settings->field("maxSlope")->type == FieldType::Angle);
+}
+
+TEST_CASE("a navmesh is built from static colliders and finds a straight path") {
+    World world;
+    setUp(world);
+    floor(world);
+    NavWorld nav;
+    CHECK_FALSE(nav.ready());
+    nav.update(world);
+    REQUIRE(nav.ready());
+    CHECK(nav.tileCount() > 0);
+    const auto path = nav.findPath({-8.0f, 0.0f, 0.0f}, {8.0f, 0.0f, 0.0f});
+    REQUIRE(path);
+    REQUIRE(path->size() == 2);
+    CHECK(path->back().x == doctest::Approx(8.0f).epsilon(0.01));
+    CHECK(std::abs(path->back().y) < 0.3f);
+
+    const auto snapped = nav.nearestPoint({3.0f, 1.0f, 3.0f});
+    REQUIRE(snapped);
+    CHECK(std::abs(snapped->y) < 0.3f);
+    CHECK_FALSE(nav.nearestPoint({0.0f, 50.0f, 0.0f}));
+
+    const auto random = nav.randomPoint({0.0f, 0.0f, 0.0f}, 3.0f);
+    REQUIRE(random);
+    CHECK(flatDistance(*random, {}) < 3.5f);
+    const auto anywhere = nav.randomPoint({}, 0.0f);
+    REQUIRE(anywhere);
+    CHECK(std::abs(anywhere->x) < 10.0f);
+}
+
+TEST_CASE("paths go around walls, and moving a wall rebuilds only nearby tiles") {
+    World world;
+    setUp(world);
+    floor(world);
+    // A wall across the middle with a gap at z > 6.
+    const Entity wall = box(world, {0.0f, 1.0f, -2.0f}, {0.5f, 2.0f, 16.0f}, "wall");
+    NavMeshSettings settings;
+    settings.tileSize = 16; // small tiles, so a local change leaves most of them alone
+    world.add<NavMeshSettings>(world.create("settings"), settings);
+    NavWorld nav;
+    nav.update(world);
+    const int fullBuild = nav.tileBuilds();
+    const auto around = nav.findPath({-5.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f});
+    REQUIRE(around);
+    CHECK(around->size() > 2);
+    CHECK(pathLength(*around) > 14.0f);
+
+    // Nothing changed: nothing rebuilds.
+    nav.update(world);
+    CHECK(nav.tileBuilds() == fullBuild);
+
+    // Slide the wall out of the way: the path is straight again.
+    world.get<Transform3D>(wall)->position.x = 8.0f;
+    nav.update(world);
+    CHECK(nav.tileBuilds() > fullBuild);
+    CHECK(nav.tileBuilds() - fullBuild < fullBuild);
+    const auto straight = nav.findPath({-5.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f});
+    REQUIRE(straight);
+    CHECK(pathLength(*straight) == doctest::Approx(10.0f).epsilon(0.05));
+}
+
+TEST_CASE("costly nav areas are avoided and blocked ones cut the path") {
+    World world;
+    setUp(world);
+    floor(world);
+    // Mud across the direct route, a detour around it, and the wall from before.
+    const Entity mud = world.create("mud");
+    Transform3D t;
+    t.position = {0.0f, 0.0f, 0.0f};
+    world.add<Transform3D>(mud, t);
+    NavArea area;
+    area.size = {4.0f, 1.0f, 8.0f};
+    area.cost = 10.0f;
+    world.add<NavArea>(mud, area);
+
+    NavWorld nav;
+    nav.update(world);
+    const auto detour = nav.findPath({-6.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f});
+    REQUIRE(detour);
+    bool leftTheLine = false;
+    for (const Vec3& p : *detour) {
+        leftTheLine = leftTheLine || std::abs(p.z) > 3.9f;
+    }
+    CHECK(leftTheLine);
+
+    // Make it a blocker that spans the whole floor: no way across.
+    world.get<NavArea>(mud)->blocked = true;
+    world.get<NavArea>(mud)->size = {2.0f, 1.0f, 30.0f};
+    nav.update(world);
+    const auto blocked = nav.findPath({-6.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f});
+    REQUIRE(blocked); // a partial path, ending as close as it can
+    CHECK(blocked->back().x < -0.9f);
+}
+
+TEST_CASE("an agent walks to its destination and reports arrival") {
+    World world;
+    setUp(world);
+    floor(world);
+    box(world, {0.0f, 1.0f, -2.0f}, {0.5f, 2.0f, 16.0f}, "wall");
+    const Entity agent = agentAt(world, {-5.0f, 0.0f, 0.0f});
+    auto* a = world.get<NavAgent>(agent);
+    a->destination = {5.0f, 0.0f, 0.0f};
+    a->moving = true;
+    NavWorld nav;
+    run(nav, world, 10);
+    CHECK(world.get<NavAgent>(agent)->state == "moving");
+    CHECK(length(world.get<NavAgent>(agent)->velocity) > 0.5f);
+    run(nav, world, 60 * 10);
+    const auto& done = *world.get<NavAgent>(agent);
+    CHECK(done.state == "arrived");
+    CHECK_FALSE(done.moving);
+    CHECK(flatDistance(world.get<Transform3D>(agent)->position, {5.0f, 0.0f, 0.0f}) < 0.3f);
+
+    // Somewhere off the navmesh entirely.
+    world.get<NavAgent>(agent)->destination = {0.0f, 0.0f, 80.0f};
+    world.get<NavAgent>(agent)->moving = true;
+    run(nav, world, 2);
+    CHECK(world.get<NavAgent>(agent)->state == "unreachable");
+    CHECK_FALSE(world.get<NavAgent>(agent)->moving);
+}
+
+TEST_CASE("an agent stops as close as it can to a destination it cannot reach") {
+    World world;
+    setUp(world);
+    floor(world);
+    // A raised island nobody can climb onto.
+    box(world, {7.0f, 1.5f, 0.0f}, {4.0f, 3.0f, 4.0f}, "island");
+    const Entity agent = agentAt(world, {-5.0f, 0.0f, 0.0f});
+    world.get<NavAgent>(agent)->destination = {7.0f, 3.0f, 0.0f};
+    world.get<NavAgent>(agent)->moving = true;
+    NavWorld nav;
+    run(nav, world, 60 * 8);
+    CHECK(world.get<NavAgent>(agent)->state == "unreachable");
+    CHECK(world.get<Transform3D>(agent)->position.x > 3.0f);
+}
+
+TEST_CASE("agents crossing paths steer around each other") {
+    World world;
+    setUp(world);
+    floor(world);
+    const Entity a = agentAt(world, {-5.0f, 0.0f, 0.0f}, "a");
+    const Entity b = agentAt(world, {5.0f, 0.0f, 0.0f}, "b");
+    world.get<NavAgent>(a)->destination = {5.0f, 0.0f, 0.0f};
+    world.get<NavAgent>(a)->moving = true;
+    world.get<NavAgent>(b)->destination = {-5.0f, 0.0f, 0.0f};
+    world.get<NavAgent>(b)->moving = true;
+    NavWorld nav;
+    float closest = 100.0f;
+    for (int i = 0; i < 60 * 8; ++i) {
+        nav.step(world, kDt);
+        closest = std::min(closest, flatDistance(world.get<Transform3D>(a)->position,
+                                                 world.get<Transform3D>(b)->position));
+    }
+    CHECK(closest > 0.5f); // two radii of 0.4 would be 0.8; allow a little squeeze
+    CHECK(world.get<NavAgent>(a)->state == "arrived");
+    CHECK(world.get<NavAgent>(b)->state == "arrived");
+}
+
+TEST_CASE("an agent with a character controller walks by driving it") {
+    World world;
+    setUp(world);
+    floor(world);
+    box(world, {0.0f, 1.0f, -2.0f}, {0.5f, 2.0f, 16.0f}, "wall");
+    const Entity agent = agentAt(world, {-5.0f, 0.0f, 0.0f});
+    world.add<CharacterController>(agent);
+    world.get<NavAgent>(agent)->destination = {5.0f, 0.0f, 0.0f};
+    world.get<NavAgent>(agent)->moving = true;
+    NavWorld nav;
+    PhysicsWorld physics;
+    run(nav, world, 30, &physics);
+    CHECK(length(world.get<CharacterController>(agent)->move) > 0.5f);
+    run(nav, world, 60 * 12, &physics);
+    CHECK(world.get<NavAgent>(agent)->state == "arrived");
+    CHECK(flatDistance(world.get<Transform3D>(agent)->position, {5.0f, 0.0f, 0.0f}) < 0.4f);
+    CHECK(length(world.get<CharacterController>(agent)->move) < 0.01f);
+}
+
+TEST_CASE("the navmesh debug mesh faces up") {
+    World world;
+    setUp(world);
+    floor(world);
+    NavWorld nav;
+    nav.update(world);
+    const MeshData mesh = nav.debugMesh();
+    REQUIRE(mesh.triangleCount() > 0);
+    const Vec3 p0 = mesh.vertices[mesh.indices[0]].position;
+    const Vec3 p1 = mesh.vertices[mesh.indices[1]].position;
+    const Vec3 p2 = mesh.vertices[mesh.indices[2]].position;
+    CHECK(cross(p1 - p0, p2 - p0).y > 0.0f);
+}

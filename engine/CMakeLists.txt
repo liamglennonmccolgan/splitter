@@ -32,6 +32,10 @@ add_library(splitter_engine
     # physics
     src/physics/Physics.cpp
     src/physics/Physics2D.cpp
+    # nav
+    src/nav/NavMesh.cpp
+    src/nav/Navigation.cpp
+    src/nav/GridNav.cpp
     # audio
     src/audio/Audio.cpp
     # script
@@ -55,6 +59,7 @@ target_include_directories(splitter_engine
 # Public headers never include any of them.
 target_link_libraries(splitter_engine
     PUBLIC  SDL3::SDL3
-    PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf Jolt box2d)
+    PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf Jolt box2d
+            Recast Detour DetourCrowd)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)

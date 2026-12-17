@@ -13,14 +13,18 @@ add_executable(splitter_tests
     camera/test_camera_rigs.cpp
     physics/test_physics.cpp
     physics/test_physics2d.cpp
+    nav/test_navigation.cpp
+    nav/test_gridnav.cpp
     runtime/test_game3d.cpp
     runtime/test_game_physics.cpp
+    runtime/test_game_nav.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp
     kits/test_platformer.cpp
     apps/test_platformer_sample.cpp
     apps/test_fps_sample.cpp
+    apps/test_crpg_sample.cpp
 )
 target_link_libraries(splitter_tests PRIVATE Splitter::Engine doctest::doctest nlohmann_json::nlohmann_json)
 # Tests may use the engine's private helpers (engine/src) and the sample game.
@@ -49,4 +53,6 @@ if(SPLITTER_BUILD_APPS)
              COMMAND splitter_platformer --headless --frames 120)
     add_test(NAME fps_headless_smoke
              COMMAND splitter_fps --headless --frames 120)
+    add_test(NAME crpg_headless_smoke
+             COMMAND splitter_crpg --headless --frames 120)
 endif()

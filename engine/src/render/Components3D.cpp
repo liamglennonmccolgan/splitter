@@ -13,7 +13,8 @@ void registerRender3DComponents(ComponentRegistry& registry) {
         .field("castShadows", &MeshRenderer::castShadows)
         .field("unlit", &MeshRenderer::unlit)
         .field("specular", &MeshRenderer::specular)
-        .field("visible", &MeshRenderer::visible);
+        .field("visible", &MeshRenderer::visible)
+        .field("offset", &MeshRenderer::offset);
     registry.add<Camera3D>("Camera3D")
         .field("orthographic", &Camera3D::orthographic)
         .angle("fieldOfView", &Camera3D::fieldOfView)

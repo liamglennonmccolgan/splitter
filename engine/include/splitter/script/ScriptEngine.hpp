@@ -68,6 +68,9 @@ public:
     void push(Quat value);
     /// An array of entities.
     void push(const std::vector<Entity>& entities);
+    /// A list of {x, y} or {x, y, z} tables (paths, polygons).
+    void push(const std::vector<Vec2>& points);
+    void push(const std::vector<Vec3>& points);
     void pushNil();
 
     /// Raises a Lua error with this message after the native function returns.

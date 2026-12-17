@@ -26,6 +26,10 @@ struct MeshRenderer {
     /// Strength of highlights, 0 to 1.
     float specular = 0.25f;
     bool visible = true;
+    /// Moves the mesh in the entity's own space, before scaling. For example,
+    /// {0, 1, 0} stands the 2 m "capsule" on the entity's position, for
+    /// characters whose position is at their feet.
+    Vec3 offset;
 };
 
 /// Makes the entity a 3D camera, looking along its forward (-Z) axis.
