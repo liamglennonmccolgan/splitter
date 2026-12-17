@@ -24,7 +24,7 @@ View3D testView(float aspect = 16.0f / 9.0f) {
 
 /// Writes an image as a binary PPM when SPLITTER_SAVE_RENDERS names a folder.
 void maybeSave(const ImageData& image, const char* name) {
-    const char* dir = std::getenv("SPLITTER_SAVE_RENDERS");
+    const char* dir = SDL_getenv("SPLITTER_SAVE_RENDERS");
     if (dir == nullptr) {
         return;
     }
