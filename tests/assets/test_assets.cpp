@@ -58,3 +58,10 @@ TEST_CASE("a missing asset loads once its file appears") {
     REQUIRE(cache.get(handle) != nullptr);
     CHECK(*cache.get(handle) == "here now");
 }
+
+TEST_CASE("asset paths resolve under the root, or as given with an empty root") {
+    CHECK(AssetManager("game/assets/").resolve("scenes/a.json") == "game/assets/scenes/a.json");
+    // An empty root leaves paths relative to the platform's asset location
+    // (on Android, the APK's assets folder).
+    CHECK(AssetManager("").resolve("scenes/a.json") == "scenes/a.json");
+}

@@ -12,7 +12,7 @@ be easy to work on for both humans and LLM coding assistants.
 > first-person room, an isometric village, and a 240-unit RTS field run on
 > them. A Dear ImGui editor (scene view with gizmos, hierarchy, inspector,
 > assets, console, undo, play mode) attaches to any of them, and the samples
-> also run in a web browser. Android and iOS ports are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> also run in a web browser and on Android. An iOS port is next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
@@ -47,6 +47,23 @@ those four to any web host to publish it. CI builds them on every push and
 uploads them as the `splitter-web` artifact. On the web, 3D uses the software
 renderer for now and the editor is not included (see the "Web" section of
 docs/ARCHITECTURE.md).
+
+## Running on Android
+
+Install the Android SDK (Android Studio does this), then open `android/` in
+Android Studio, or:
+
+```sh
+cd android
+./gradlew assembleDebug        # one APK per sample, in app/build/outputs/apk/
+./gradlew installRtsDebug      # or installPlatformerDebug, installFpsDebug, installCrpgDebug
+adb shell am start -n org.splitter.rts/org.splitter.engine.SplitterActivity --es args "--frames 600"
+```
+
+Gradle downloads the NDK and CMake versions it needs on first build. Engine
+logs appear in `adb logcat -s splitter`. Touches act as mouse clicks; the
+platformer and FPS need a gamepad until on-screen controls exist. CI builds
+the APKs and uploads them as the `splitter-android` artifact.
 
 ## The editor
 

@@ -34,6 +34,7 @@ in the same commit as any code that changes a decision recorded here.
 | Image and audio decoding | stb_image (PNG), stb_vorbis (Ogg), SDL (WAV) | Single-file, public-domain decoders with no system dependencies. |
 | Tests             | doctest + CTest                            | Header-only, fast to compile, runs headless in CI. |
 | Web               | Emscripten, single-threaded, WebGL through `SDL_Renderer` | The same code and data run in a browser. No threads by default, because they need the page served with special headers (COOP/COEP) that many hosts cannot set. 3D uses the software path on the web for now, because SDL 3.4's GPU API has no WebGPU backend yet. See "Web" below. |
+| Android           | Gradle project in `android/`, one app per sample, SDL's Java activity | Android Studio and CI build it the standard way. Gradle runs the repository's own `CMakeLists.txt` through the NDK, so there is no second native build to keep in step. 3D uses Vulkan through the SDL GPU API where the device has it. See "Android" below. |
 | Editor            | Dear ImGui (docking branch) + ImGuizmo, as a `GameTool` | Immediate-mode UI is quick to extend and well known to people and LLMs. The editor attaches to a running `Game` instead of being a separate program, so a game's own C++ components and systems work in it. It is its own library (`Splitter::Editor`), so shipped games never link ImGui. See "Editor" below. |
 
 ## Coordinate systems and units
@@ -414,6 +415,42 @@ and open the page; flags go after `?`, as in `splitter_rts.html?--frames&600`.
   `tools/web_smoke.js` opens every sample in headless Chromium and checks
   that it starts and draws.
 
+## Android
+
+`android/` is an ordinary Gradle project (open it in Android Studio, or run
+`./gradlew assembleDebug` with the Android SDK installed). Each sample is a
+product flavor (`platformer`, `fps`, `crpg`, `rts`) with its own app id
+(`org.splitter.<name>`), name, and assets; add a game by adding a flavor.
+
+- **Native code**: Gradle runs the repository's root `CMakeLists.txt` with
+  the NDK, building only the flavor's game target. `splitter_add_game`
+  (`cmake/Android.cmake`) makes a game a shared library there, named
+  `libmain.so` for the game being packaged, and an executable everywhere else.
+  The editor and tests are off.
+- **SDL is a shared library on Android** (`libSDL3.so`). Its Java side calls
+  into it through JNI, and a static SDL would lose those symbols.
+- **Java**: SDL's activity and helpers are copied into
+  `android/app/src/main/java/org/libsdl/app/` from SDL release-3.4.22 (SDL's
+  documented way to use it). Update them whenever SDL's tag changes.
+  `org.splitter.engine.SplitterActivity` only names the libraries, calls the
+  game's plain `main()`, and passes the launch intent's `args` extra as
+  command-line flags.
+- **Assets** are packed into the APK's assets. Games read them with an empty
+  asset root, which SDL's file functions resolve inside the APK.
+- **Logging** goes to logcat with the tag `splitter`.
+- **Rendering**: 2D through `SDL_Renderer` (OpenGL ES); 3D through the SDL GPU
+  API on Vulkan, falling back to the software path on devices without it.
+- **Input**: gamepads and keyboards work as on desktop. Touches arrive as mouse
+  events (SDL's default), which suits click-to-move and RTS selection. There
+  are no on-screen buttons yet, so the platformer and FPS need a gamepad.
+- **Tests**: unit tests run on desktop and web, not on Android. CI builds
+  every APK and runs each one on an x86_64 emulator until it quits after a set
+  number of frames (`tools/android_smoke.sh`), which checks the native code,
+  asset loading, and rendering start on a real Android system.
+- Versions: Android Gradle Plugin 8.9.1, Gradle 8.14.3 (wrapper), NDK
+  28.2.13676358, CMake 3.31.6 from the SDK, compile and target SDK 35,
+  minimum SDK 24 (Android 7.0, the first with Vulkan).
+
 ## Module layout
 
 Each module is a folder under `engine/include/splitter/<module>/` and
@@ -450,6 +487,7 @@ All pinned in `cmake/Dependencies.cmake`.
 | Recast & Detour | v1.6.0          | Navmesh building (Recast), path queries (Detour), crowds with local avoidance (DetourCrowd). zlib license. Built with 64-bit polygon references so very large tiled worlds fit. Its CMake file predates CMake 4, so `CMAKE_POLICY_VERSION_MINIMUM` is set around it. |
 | Dear ImGui     | v1.93.1-docking  | The editor's UI. The docking branch's tagged releases, for dockable panels. Only `Splitter::Editor` links it. |
 | ImGuizmo       | commit 5b473bc   | The editor's move, rotate, and scale gizmos. No release tag since 2021, so it is pinned to a commit (November 2026). |
+| SDL Android Java files | release-3.4.22 | Copied into `android/app/src/main/java/org/libsdl/app/`; must match the SDL tag above. |
 | Emscripten     | 7.0.5 (CI only)  | Compiler for the web build. Not a fetched dependency: install emsdk and `source emsdk_env.sh` before `cmake --preset web`. |
 | Jolt Physics   | v5.7.0           | 3D rigid bodies, character controller, ray casts. Built with RTTI on (engine classes derive from Jolt interfaces), SIMD extensions beyond SSE4.2 off (so one binary runs on any x64 CPU), and its debug renderer and profiler off. |
 
@@ -471,4 +509,4 @@ All pinned in `cmake/Dependencies.cmake`.
 1. **Foundation** *(done)*: this document, build skeleton, CI on three desktop OSes, window and loop.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
-4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; then Android, iOS.
+4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android *(done)*; then iOS.

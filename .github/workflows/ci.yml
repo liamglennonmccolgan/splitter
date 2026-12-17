@@ -131,3 +131,56 @@ jobs:
             build/web/apps/*/*.data
             web-screenshots/
           if-no-files-found: ignore
+
+  # Android: Gradle builds one APK per sample (arm64 and x86_64) with the NDK,
+  # then each one runs on an x86_64 emulator until it quits after a set number
+  # of frames (tools/android_smoke.sh). APKs and screenshots are uploaded.
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Cache Gradle and fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Build the APKs
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      # The emulator needs hardware virtualization.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run every sample on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: tools/android_smoke.sh android-screenshots
+
+      - name: Upload the APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: splitter-android
+          path: |
+            android/app/build/outputs/apk/*/debug/*.apk
+            android-screenshots/
+          if-no-files-found: ignore

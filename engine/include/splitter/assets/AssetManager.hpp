@@ -21,6 +21,8 @@ public:
 
     [[nodiscard]] const std::string& root() const { return m_root; }
     /// Full path for an asset path ("sprites/hero.png" -> "<root>/sprites/hero.png").
+    /// An empty root returns the asset path unchanged, which on Android reads
+    /// from the APK's assets.
     [[nodiscard]] std::string resolve(std::string_view assetPath) const;
 
     /// Reads an asset as text or bytes. Logs and returns nullopt on failure.

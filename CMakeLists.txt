@@ -18,6 +18,7 @@ option(SPLITTER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
 include(Web)
+include(Android)
 include(Dependencies)
 
 add_subdirectory(engine)

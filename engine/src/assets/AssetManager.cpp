@@ -14,6 +14,10 @@ AssetManager::AssetManager(std::string root) : m_root(std::move(root)) {
 }
 
 std::string AssetManager::resolve(std::string_view assetPath) const {
+    if (m_root.empty()) {
+        // Relative to the platform's own asset location (an Android APK's assets).
+        return std::string(assetPath);
+    }
     return m_root + "/" + std::string(assetPath);
 }
 

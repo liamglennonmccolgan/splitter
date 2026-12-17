@@ -5,3 +5,5 @@
 *.wav binary
 *.ogg binary
 engine/src/render/shaders/generated/** linguist-generated=true
+*.bat text eol=crlf
+*.jar binary

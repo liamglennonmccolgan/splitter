@@ -62,6 +62,9 @@ target_link_libraries(splitter_engine
     PUBLIC  SDL3::SDL3
     PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf Jolt box2d
             Recast Detour DetourCrowd)
+if(ANDROID)
+    target_link_libraries(splitter_engine PRIVATE log)
+endif()
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)
 
