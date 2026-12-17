@@ -146,6 +146,13 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # Eight native builds (four samples, two ABIs) plus an emulator image
+      # do not fit in a runner's free disk, so drop toolchains this job never uses.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
       - name: Cache Gradle and fetched dependencies
         uses: actions/cache@v4
         with:
@@ -162,7 +169,11 @@ jobs:
 
       - name: Build the APKs
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          ./gradlew --no-daemon assembleDebug
+          # Keep the APKs; the native build folders are several gigabytes.
+          rm -rf app/.cxx app/build/intermediates
+          df -h /
 
       # The emulator needs hardware virtualization.
       - name: Enable KVM
