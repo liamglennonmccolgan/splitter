@@ -92,26 +92,23 @@ void ScriptCall::fail(std::string message) {
 
 namespace {
 
-/// Runs the native function with every C++ object scoped inside, so they are
-/// destroyed before lua_error (a longjmp) runs. Returns -1 after pushing an
-/// error message.
-int runNative(lua_State* L) {
+/// Calls a NativeFunction and returns `true, results...` or `false, message`.
+/// It never raises a Lua error itself: lua_error is a longjmp, and jumping
+/// over C++ frames corrupts the heap on MSVC. The Lua wrapper made in
+/// pushNative raises the error instead, from Lua code.
+int nativeTrampoline(lua_State* L) {
     auto* fn = static_cast<NativeFunction*>(lua_touserdata(L, lua_upvalueindex(1)));
     ScriptCall call(L);
     (*fn)(call);
     if (call.failed()) {
+        lua_pushboolean(L, 0);
         lua_pushlstring(L, call.errorMessage().data(), call.errorMessage().size());
-        return -1;
+        return 2;
     }
-    return call.resultCount();
-}
-
-int nativeTrampoline(lua_State* L) {
-    const int results = runNative(L);
-    if (results < 0) {
-        return lua_error(L);
-    }
-    return results;
+    const int results = call.resultCount();
+    lua_pushboolean(L, 1);
+    lua_insert(L, -(results + 1));
+    return results + 1;
 }
 
 int traceback(lua_State* L) {
@@ -123,8 +120,10 @@ int traceback(lua_State* L) {
 } // namespace
 
 void pushNative(lua_State* L, NativeFunction* fn) {
+    lua_getfield(L, LUA_REGISTRYINDEX, kWrapNativeKey);
     lua_pushlightuserdata(L, fn);
     lua_pushcclosure(L, &nativeTrampoline, 1);
+    lua_call(L, 1, 1); // the wrapper never raises here, it only builds a closure
 }
 
 // --- Impl -------------------------------------------------------------------------

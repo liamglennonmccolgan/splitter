@@ -56,7 +56,11 @@ struct ScriptEngine::Impl {
 /// Installs the `world`, `input`, `log`, and `require` globals.
 void openEngineApi(ScriptEngine::Impl& impl);
 
-/// Pushes a value that the native-function trampoline will call with `fn`.
+/// Registry key of the Lua function that wraps raw native functions.
+inline constexpr const char* kWrapNativeKey = "splitter.wrapNative";
+
+/// Pushes a Lua function that calls `fn`. Errors from `fn` (ScriptCall::fail)
+/// are raised by Lua code in the wrapper, never by lua_error from C++.
 void pushNative(lua_State* L, NativeFunction* fn);
 
 } // namespace splitter

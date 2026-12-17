@@ -365,36 +365,57 @@ int logMessage(lua_State* L) {
     return 0;
 }
 
-/// Loads a module from the assets folder; the result is cached per path.
-int requireAsset(lua_State* L) {
-    const char* path = luaL_checkstring(L, 1);
-    lua_getfield(L, LUA_REGISTRYINDEX, "splitter.modules");
-    if (lua_getfield(L, -1, path) != LUA_TNIL) {
-        return 1;
+/// Loads an asset file as a Lua chunk. Returns the chunk, or nil and a message;
+/// it never raises, so no longjmp crosses the C++ objects here. `require` is
+/// written in Lua on top of it (see kPrelude).
+int loadAsset(lua_State* L) {
+    const char* path = lua_tostring(L, 1);
+    if (path == nullptr) {
+        lua_pushnil(L);
+        lua_pushliteral(L, "require: path must be a string");
+        return 2;
     }
-    lua_pop(L, 1);
-    bool loaded = false;
-    {
-        const auto source = impl(L).assets.readText(path);
-        if (source) {
-            const std::string chunk = std::string("@") + path;
-            loaded = luaL_loadbuffer(L, source->data(), source->size(), chunk.c_str()) == LUA_OK;
-        } else {
-            lua_pushfstring(L, "require: cannot read '%s'", path);
-        }
+    const auto source = impl(L).assets.readText(path);
+    if (!source) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "require: cannot read '%s'", path);
+        return 2;
     }
-    if (!loaded) {
-        return lua_error(L);
+    const std::string chunkName = std::string("@") + path;
+    if (luaL_loadbuffer(L, source->data(), source->size(), chunkName.c_str()) != LUA_OK) {
+        lua_pushnil(L);
+        lua_insert(L, -2); // nil, message
+        return 2;
     }
-    lua_call(L, 0, 1);
-    if (lua_isnil(L, -1)) {
-        lua_pop(L, 1);
-        lua_pushboolean(L, 1);
-    }
-    lua_pushvalue(L, -1);
-    lua_setfield(L, -3, path);
     return 1;
 }
+
+/// Engine helpers written in Lua. Runs with (loadAsset, wrapper key) as arguments.
+constexpr const char* kPrelude = R"lua(
+local loadAsset = ...
+
+local modules = {}
+function require(path)
+  local module = modules[path]
+  if module == nil then
+    local chunk, err = loadAsset(path)
+    if not chunk then error(err, 2) end
+    module = chunk()
+    if module == nil then module = true end
+    modules[path] = module
+  end
+  return module
+end
+
+-- Turns a raw native (returning ok, ...) into a function that raises on failure.
+local function check(ok, ...)
+  if not ok then error((...), 3) end
+  return ...
+end
+return function(raw)
+  return function(...) return check(raw(...)) end
+end
+)lua";
 
 void setFunctions(lua_State* L, ScriptEngine::Impl& engine, const luaL_Reg* functions) {
     lua_pushlightuserdata(L, &engine);
@@ -427,15 +448,26 @@ void openEngineApi(ScriptEngine::Impl& engine) {
     static const luaL_Reg kGlobals[] = {
         {"log", logMessage},
         {"print", logMessage},
-        {"require", requireAsset},
         {nullptr, nullptr},
     };
     lua_pushglobaltable(L);
     setFunctions(L, engine, kGlobals);
     lua_pop(L, 1);
 
-    lua_newtable(L);
-    lua_setfield(L, LUA_REGISTRYINDEX, "splitter.modules");
+    // The prelude defines `require` and returns the native-function wrapper factory.
+    if (luaL_loadstring(L, kPrelude) != LUA_OK) {
+        log::error("Lua prelude failed to compile: {}", lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return;
+    }
+    lua_pushlightuserdata(L, &engine);
+    lua_pushcclosure(L, &loadAsset, 1);
+    if (lua_pcall(L, 1, 1, 0) != LUA_OK) {
+        log::error("Lua prelude failed: {}", lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return;
+    }
+    lua_setfield(L, LUA_REGISTRYINDEX, kWrapNativeKey);
 }
 
 } // namespace splitter

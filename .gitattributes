@@ -1,0 +1,6 @@
+# Text files use LF everywhere. Scene files must match the canonical writer
+# byte for byte, so Windows checkouts must not convert them to CRLF.
+* text=auto eol=lf
+*.png binary
+*.wav binary
+*.ogg binary
