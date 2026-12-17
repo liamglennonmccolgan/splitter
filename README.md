@@ -60,7 +60,9 @@ cd android
 adb shell am start -n org.splitter.rts/org.splitter.engine.SplitterActivity --es args "--frames 600"
 ```
 
-Gradle downloads the NDK and CMake versions it needs on first build. Engine
+Gradle downloads the NDK it needs on first build, but not CMake: install
+CMake 3.31.6 once with `sdkmanager "cmake;3.31.6"` (or Android Studio's SDK
+Manager, under SDK Tools). Engine
 logs appear in `adb logcat -s splitter`. Touches act as mouse clicks; the
 platformer and FPS need a gamepad until on-screen controls exist. CI builds
 the APKs and uploads them as the `splitter-android` artifact.

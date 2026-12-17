@@ -154,6 +154,12 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
 
+      # Gradle fetches a missing NDK but not CMake, so install both up front.
+      - name: Install the NDK and CMake versions android/app/build.gradle asks for
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
+
       - name: Build the APKs
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
