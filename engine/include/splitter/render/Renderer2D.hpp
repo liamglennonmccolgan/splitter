@@ -62,8 +62,18 @@ public:
     /// Called every frame after clearing and before 2D commands, so 3D can
     /// draw underneath sprites and UI.
     void setUnderlay(std::function<void()> underlay) { m_underlay = std::move(underlay); }
+    /// Called every frame after the 2D commands, with the viewport reset to the
+    /// whole window, right before the screenshot and present. Tools (the editor)
+    /// draw their UI here, so screenshots include it.
+    void setOverlay(std::function<void()> overlay) { m_overlay = std::move(overlay); }
     /// Output size used when headless (default 1280x720).
     void setHeadlessSize(int width, int height);
+    /// Draws the world (2D and 3D) into this rectangle of the window, in pixels,
+    /// instead of the whole window. outputSize(), screen rectangles, and the
+    /// 3D renderer then measure from the rectangle's top-left corner. The
+    /// editor uses this for its scene view. nullopt restores the whole window.
+    void setViewport(std::optional<Rect> pixels) { m_viewport = pixels; }
+    [[nodiscard]] const std::optional<Rect>& viewport() const { return m_viewport; }
 
     /// Decodes a PNG and uploads it. Works headless (no GPU texture is made).
     [[nodiscard]] std::optional<Texture> loadTexture(std::string_view pngBytes) const;
@@ -103,6 +113,8 @@ private:
     SDL_Renderer* m_renderer = nullptr;
     SDL_GPUDevice* m_device = nullptr;
     std::function<void()> m_underlay;
+    std::function<void()> m_overlay;
+    std::optional<Rect> m_viewport;
     std::string m_screenshotPath;
     CameraView m_camera;
     Vec2 m_output{1280.0f, 720.0f};

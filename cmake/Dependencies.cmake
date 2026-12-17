@@ -154,3 +154,40 @@ FetchContent_Declare(recastnavigation
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(recastnavigation)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
+
+# --- Dear ImGui + ImGuizmo: the editor's UI and transform gizmos ---------------------
+# Only the editor (engine/src/editor, target Splitter::Editor) uses them, so
+# games that do not link the editor never carry them. The docking branch's
+# tagged releases add dockable panels, which an editor layout needs.
+# ImGuizmo has had no release tag since 2021, so it is pinned to a commit.
+if(SPLITTER_BUILD_EDITOR)
+    FetchContent_Declare(imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG        v1.93.1-docking
+        GIT_SHALLOW    TRUE)
+    FetchContent_Declare(imguizmo
+        GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+        GIT_TAG        5b473bc30438dc128520b90b688745bca85c4a91
+        # Only fetch it: its own CMake build (examples, extra widgets) is not wanted.
+        SOURCE_SUBDIR  no-cmake-build)
+    FetchContent_MakeAvailable(imgui imguizmo)
+
+    add_library(splitter_imgui STATIC
+        "${imgui_SOURCE_DIR}/imgui.cpp"
+        "${imgui_SOURCE_DIR}/imgui_demo.cpp"
+        "${imgui_SOURCE_DIR}/imgui_draw.cpp"
+        "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+        "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_null.cpp"
+        "${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp"
+        "${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp")
+    target_include_directories(splitter_imgui SYSTEM PUBLIC
+        "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends" "${imgui_SOURCE_DIR}/misc/cpp"
+        "${imguizmo_SOURCE_DIR}/src")
+    # 32-bit draw indices: big scenes overflow ImGui's default 16-bit ones in one window.
+    target_compile_definitions(splitter_imgui PUBLIC "ImDrawIdx=unsigned int")
+    target_link_libraries(splitter_imgui PUBLIC SDL3::SDL3)
+    set_target_properties(splitter_imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()

@@ -10,12 +10,14 @@ be easy to work on for both humans and LLM coding assistants.
 > navmesh pathfinding with crowds (Recast & Detour) and tilemap pathfinding,
 > audio, Lua scripting, and JSON scenes work, and a small platformer, a
 > first-person room, an isometric village, and a 240-unit RTS field run on
-> them. The editor and more platforms are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> them. A Dear ImGui editor (scene view with gizmos, hierarchy, inspector,
+> assets, console, undo, play mode) attaches to any of them. Web, Android, and
+> iOS ports are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
 Requirements: CMake 3.24+, Ninja, and a C++20 compiler (MSVC 2022, Clang 16+, or GCC 13+).
-Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, Jolt Physics, Box2D, Recast & Detour, doctest) are fetched automatically on first configure.
+Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, Jolt Physics, Box2D, Recast & Detour, Dear ImGui, ImGuizmo, doctest) are fetched automatically on first configure.
 
 ```sh
 cmake --preset debug
@@ -26,6 +28,44 @@ ctest --preset debug
 
 On Windows, run these from a "Developer PowerShell for VS 2022" so Ninja finds MSVC.
 On Linux, install SDL3's system dependencies first (see `.github/workflows/ci.yml`).
+
+## The editor
+
+```sh
+./build/debug/apps/editor/splitter_editor                     # the isometric RPG sample
+./build/debug/apps/editor/splitter_editor --assets path/to/my/game/assets
+./build/debug/apps/platformer/splitter_platformer --editor    # any sample, with its own C++
+```
+
+The editor is a tool that attaches to a running game, so it edits the game's
+real scenes with the game's own components. `splitter_editor` opens games
+that are only data; a game with its own C++ (the platformer, FPS, and RTS
+samples) opens its editor with `--editor`.
+
+- **Scene view**: the game drawn from an editor camera. 2D: middle or right
+  drag pans, the wheel zooms. 3D: right drag orbits (add WASD/QE to fly),
+  middle drag pans, the wheel zooms. Click to select; W, E, R switch the gizmo
+  between move, rotate, and scale (hold Ctrl or tick Snap to snap); F frames
+  the selection. Drop an image (2D) or a glTF model (3D) from Assets to place
+  it, or a Lua script onto the selection to attach it.
+- **Hierarchy**: every entity, filterable by name or component.
+- **Inspector**: every registered component and field of the selection,
+  including a game's own; Add Component, and the x on a header removes one.
+  Drop an asset onto a text field to fill in its path.
+- **Assets**: the game's folder. Double-click a scene to open it, any other
+  file to open it in its usual program; hover an image to preview it.
+- **Console**: the log, filterable by level.
+- **Play / Pause / Step / Stop** (Ctrl+P) run the game on a copy of the scene;
+  Stop puts the edited scene back. Click the scene to give the game the
+  keyboard; Shift+Esc frees a captured mouse.
+- **Undo / Redo** (Ctrl+Z, Ctrl+Y) cover every change, including changes made
+  to the scene file by another program while the editor is open.
+- **Save** (Ctrl+S) writes canonical scene JSON, the same format a person or
+  an LLM edits by hand.
+
+`--select NAME` and `--play` open the editor in a known state, which with
+`--screenshot` lets a person or a coding assistant see a view of the editor
+without clicking: `splitter_editor --select hero --frames 60 --screenshot shot.png`.
 
 ## The RTS sample
 
@@ -100,14 +140,15 @@ Every Splitter app understands:
 | `--headless` | Run without a window (CI, tests, tooling)      |
 | `--frames N` | Exit after N frames                            |
 | `--screenshot FILE` | Save the last frame as a PNG (use with `--frames`) |
+| `--editor`   | Open the game in the editor (samples; see above) |
 
 ## Layout
 
 ```
-engine/      The engine library (Splitter::Engine)
+engine/      The engine library (Splitter::Engine) and the editor (Splitter::Editor)
   include/splitter/<module>/   Public headers
   src/<module>/                Implementation
-apps/        Sample programs (sandbox, platformer)
+apps/        Sample programs (sandbox, platformer, fps, crpg, rts) and the editor
 tests/       Unit and smoke tests (doctest), mirroring engine/ layout
 cmake/       Build helpers and pinned dependencies
 docs/        Design documents

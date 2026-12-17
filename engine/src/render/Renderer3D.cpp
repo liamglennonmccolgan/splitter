@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <tuple>
@@ -175,6 +176,12 @@ void Renderer3D::releaseTexture(std::uint32_t id) {
 }
 
 Vec2 Renderer3D::outputSize() const {
+    // Between frames SDL's viewport is the whole window, so ask Renderer2D
+    // whether it draws into a smaller rectangle (the editor's scene view).
+    if (m_output != nullptr && m_output->viewport() && m_output->viewport()->w >= 1.0f &&
+        m_output->viewport()->h >= 1.0f) {
+        return {std::floor(m_output->viewport()->w), std::floor(m_output->viewport()->h)};
+    }
     if (m_backend) {
         return m_backend->outputSize();
     }

@@ -94,6 +94,8 @@ inline constexpr Vec3 kRight{1.0f, 0.0f, 0.0f};
 inline constexpr Vec3 kUp{0.0f, 1.0f, 0.0f};
 inline constexpr Vec3 kForward{0.0f, 0.0f, -1.0f};
 
+struct Mat4;
+
 /// A rotation. Always unit length when built with the functions below.
 struct Quat {
     float x = 0.0f;
@@ -111,6 +113,8 @@ struct Quat {
     static Quat fromEuler(Vec3 pitchYawRoll);
     /// Rotation that turns -Z (forward) toward `forward` with +Y as close to `up` as possible.
     static Quat lookRotation(Vec3 forward, Vec3 up = kUp);
+    /// The rotation part of a transform matrix (scale is ignored).
+    static Quat fromMatrix(const Mat4& m);
 };
 
 /// Hamilton product: applying `b` first, then `a`.
@@ -158,6 +162,8 @@ Vec3 transformDirection(const Mat4& m, Vec3 d);
 Mat4 transpose(const Mat4& m);
 /// General inverse. Returns identity for a singular matrix.
 Mat4 inverse(const Mat4& m);
+/// Splits a translation-rotation-scale matrix (Mat4::trs) back into its parts.
+void decompose(const Mat4& m, Vec3& position, Quat& rotation, Vec3& scale);
 
 /// Axis-aligned bounding box. Empty (min > max) until a point is added.
 struct Aabb {

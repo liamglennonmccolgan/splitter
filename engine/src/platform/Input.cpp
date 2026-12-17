@@ -394,6 +394,7 @@ bool Input::handleEvent(const SDL_Event& event) {
         setMousePosition({event.button.x, event.button.y});
         return true;
     case SDL_EVENT_MOUSE_MOTION:
+        m_pointerInside = true;
         setMousePosition({event.motion.x, event.motion.y});
         addMouseMotion({event.motion.xrel, event.motion.yrel});
         return true;
@@ -406,6 +407,12 @@ bool Input::handleEvent(const SDL_Event& event) {
         return true;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         releaseAll();
+        return false;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+        m_pointerInside = true;
+        return false;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        m_pointerInside = false;
         return false;
     default:
         return false;

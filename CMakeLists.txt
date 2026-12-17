@@ -12,6 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(SPLITTER_BUILD_TESTS "Build the Splitter unit tests" ON)
 option(SPLITTER_BUILD_APPS  "Build sample applications"   ON)
+option(SPLITTER_BUILD_EDITOR "Build the editor (Dear ImGui) and --editor in the samples" ON)
 option(SPLITTER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -26,6 +27,9 @@ if(SPLITTER_BUILD_APPS)
     add_subdirectory(apps/fps)
     add_subdirectory(apps/crpg)
     add_subdirectory(apps/rts)
+    if(SPLITTER_BUILD_EDITOR)
+        add_subdirectory(apps/editor)
+    endif()
 endif()
 
 if(SPLITTER_BUILD_TESTS)

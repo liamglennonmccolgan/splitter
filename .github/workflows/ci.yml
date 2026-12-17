@@ -57,10 +57,16 @@ jobs:
       - name: Windowed smoke test
         shell: bash
         run: |
-          for app in build/ci/apps/sandbox/splitter_sandbox build/ci/apps/platformer/splitter_platformer build/ci/apps/fps/splitter_fps build/ci/apps/crpg/splitter_crpg build/ci/apps/rts/splitter_rts; do
+          run() {
             if [ "$RUNNER_OS" = "Linux" ]; then
-              xvfb-run -a "$app" --frames 120
+              xvfb-run -a "$@"
             else
-              "$app" --frames 120
+              "$@"
             fi
+          }
+          for app in build/ci/apps/sandbox/splitter_sandbox build/ci/apps/platformer/splitter_platformer build/ci/apps/fps/splitter_fps build/ci/apps/crpg/splitter_crpg build/ci/apps/rts/splitter_rts; do
+            run "$app" --frames 120
           done
+          # The editor UI on a real window, in edit and in play mode.
+          run build/ci/apps/editor/splitter_editor --frames 120 --select hero
+          run build/ci/apps/fps/splitter_fps --editor --play --frames 120

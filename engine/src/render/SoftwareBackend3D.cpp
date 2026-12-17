@@ -77,10 +77,10 @@ public:
     }
 
     [[nodiscard]] Vec2 outputSize() const override {
-        int w = 0;
-        int h = 0;
-        if (SDL_GetCurrentRenderOutputSize(m_renderer, &w, &h) && w > 0 && h > 0) {
-            return {static_cast<float>(w), static_cast<float>(h)};
+        // The viewport, which is the whole output unless Renderer2D narrowed it.
+        SDL_Rect area{};
+        if (SDL_GetRenderViewport(m_renderer, &area) && area.w > 0 && area.h > 0) {
+            return {static_cast<float>(area.w), static_cast<float>(area.h)};
         }
         return {1280.0f, 720.0f};
     }
