@@ -1,0 +1,84 @@
+// One app per sample, as product flavors: assemblePlatformerDebug,
+// assembleRtsRelease, and so on. Each flavor builds the engine and its sample
+// from the repository's CMakeLists.txt with the NDK, and packs the sample's
+// assets/ folder into the APK's assets.
+plugins {
+    id 'com.android.application'
+}
+
+def samples = [
+    platformer: 'Splitter Platformer',
+    fps       : 'Splitter FPS Room',
+    crpg      : 'Splitter Village',
+    rts       : 'Splitter RTS',
+]
+
+android {
+    namespace = 'org.splitter.engine'
+    compileSdk = 35
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        // Android 7.0: the first version with Vulkan, which 3D uses when present.
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = '0.1.0'
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static',
+                          '-DSPLITTER_BUILD_TESTS=OFF',
+                          '-DSPLITTER_BUILD_EDITOR=OFF',
+                          '-DSPLITTER_WARNINGS_AS_ERRORS=ON'
+            }
+        }
+        ndk {
+            // Phones and tablets, plus x86_64 for the emulator.
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    flavorDimensions = ['sample']
+    productFlavors {
+        samples.each { name, title ->
+            create(name) {
+                dimension = 'sample'
+                applicationId = "org.splitter.${name}"
+                resValue 'string', 'app_name', title
+                externalNativeBuild {
+                    cmake {
+                        targets "splitter_${name}"
+                        arguments "-DSPLITTER_ANDROID_GAME=splitter_${name}"
+                    }
+                }
+            }
+        }
+    }
+    sourceSets {
+        samples.each { name, title ->
+            getByName(name).assets.srcDirs = ["../../apps/${name}/assets"]
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.31.6'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            // Unsigned unless you add a signingConfig; debug builds use the debug key.
+        }
+    }
+    lint {
+        abortOnError = false
+    }
+}

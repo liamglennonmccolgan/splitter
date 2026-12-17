@@ -17,6 +17,8 @@ python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 # Web build (needs emsdk: source emsdk_env.sh first), tests under Node, samples in Chromium:
 cmake --preset web && cmake --build --preset web && ctest --preset web
 node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save playwright`
+# Android (needs the Android SDK; set ANDROID_HOME or android/local.properties):
+(cd android && ./gradlew assembleDebug)   # tools/android_smoke.sh runs them on an emulator
 ```
 
 CI uses the `ci` preset, which turns warnings into errors. Build with it before pushing.
@@ -34,6 +36,9 @@ CI uses the `ci` preset, which turns warnings into errors. Build with it before 
 - Shaders are GLSL in `engine/src/render/shaders/`; never edit `generated/`.
   Re-run `tools/compile_shaders.py` (needs glslangValidator and spirv-cross)
   and commit the shader and its generated file together.
+- Define a game's target with `splitter_add_game` (not `add_executable`), so it
+  also builds as an Android library. A new sample needs a flavor in
+  `android/app/build.gradle`.
 - Start a game from `main()` with `splitter::runApp(std::make_unique<...>(...))`,
   never `game.run()` on a stack object: the web build needs the game on the heap.
 - If you change a sample scene by hand, keep it canonical: the
