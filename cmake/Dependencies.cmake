@@ -92,3 +92,35 @@ file(WRITE "${SPLITTER_CGLTF_IMPL}.in" [=[
 configure_file("${SPLITTER_CGLTF_IMPL}.in" "${SPLITTER_CGLTF_IMPL}" COPYONLY)
 add_library(splitter_cgltf STATIC "${SPLITTER_CGLTF_IMPL}")
 target_include_directories(splitter_cgltf SYSTEM PUBLIC "${cgltf_SOURCE_DIR}")
+
+# --- Jolt Physics: 3D rigid bodies, characters, ray casts ---------------------------
+# Used only inside engine/src/physics; public headers never include it.
+# Built for broadly compatible CPUs (SSE4.2, no AVX) so binaries run on any
+# x86-64 machine from the last decade; ARM builds ignore these switches.
+set(JOLT_OPTIONS
+    USE_STATIC_MSVC_RUNTIME_LIBRARY=OFF  # match the rest of the build (/MD)
+    CPP_RTTI_ENABLED=ON                  # our sources derive from Jolt interfaces with RTTI on
+    ENABLE_ALL_WARNINGS=OFF
+    INTERPROCEDURAL_OPTIMIZATION=OFF
+    OVERRIDE_CXX_FLAGS=OFF
+    FLOATING_POINT_EXCEPTIONS_ENABLED=OFF
+    ENABLE_INSTALL=OFF
+    ENABLE_OBJECT_STREAM=OFF
+    DEBUG_RENDERER_IN_DEBUG_AND_RELEASE=OFF
+    PROFILER_IN_DEBUG_AND_RELEASE=OFF
+    GENERATE_DEBUG_SYMBOLS=OFF
+    JPH_USE_DX12=OFF JPH_USE_VK=OFF JPH_USE_MTL=OFF JPH_USE_CPU_COMPUTE=OFF
+    USE_AVX=OFF USE_AVX2=OFF USE_LZCNT=OFF USE_TZCNT=OFF USE_F16C=OFF USE_FMADD=OFF)
+foreach(option IN LISTS JOLT_OPTIONS)
+    string(REPLACE "=" ";" pair "${option}")
+    list(GET pair 0 name)
+    list(GET pair 1 value)
+    set(${name} ${value} CACHE BOOL "" FORCE)
+endforeach()
+FetchContent_Declare(JoltPhysics
+    GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+    GIT_TAG        v5.7.0
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  Build
+    SYSTEM)
+FetchContent_MakeAvailable(JoltPhysics)

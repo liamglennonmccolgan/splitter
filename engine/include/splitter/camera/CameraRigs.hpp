@@ -34,6 +34,11 @@ struct FirstPersonCamera {
     bool invertY = false;
     /// Meters per second when flying; 0 leaves movement to other systems.
     float flySpeed = 0.0f;
+    /// Name of an entity (usually the player's body) to stay attached to.
+    /// Empty leaves the camera where it is (or flying).
+    std::string follow;
+    /// Added to the followed entity's position: the eye height.
+    Vec3 offset{0.0f, 1.6f, 0.0f};
 };
 
 /// Circles a target at a fixed angle, the classic isometric or third-person view.

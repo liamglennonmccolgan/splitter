@@ -1,0 +1,40 @@
+// First-person sample: walk around a room, climb stairs, ride a moving
+// platform, and knock crates over by shooting them. Edit anything under
+// assets/ while it runs and the change appears within a moment: the room
+// (scenes/room.json), the rules (scripts/*.lua), and the controls
+// (config/input.json).
+//
+//   splitter_fps [--assets DIR] [--headless] [--frames N] [--screenshot FILE]
+#include "FpsGame.hpp"
+
+#include <splitter/core/Log.hpp>
+
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
+
+#include <string>
+#include <string_view>
+
+int main(int argc, char** argv) {
+    SDL_SetMainReady();
+
+    // Defaults to the source tree's assets so edits hot-reload during development.
+    std::string assetRoot = SPLITTER_FPS_ASSETS;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string_view(argv[i]) == "--assets") {
+            assetRoot = argv[i + 1];
+        }
+    }
+
+    std::string error;
+    const auto settings = splitter::GameSettings::load(assetRoot, &error);
+    if (!settings) {
+        splitter::log::error("Cannot start: {}", error);
+        return 1;
+    }
+    splitter::AppConfig config = settings->appConfig();
+    splitter::parseCommandLine(argc, argv, config);
+
+    sample::FpsGame game(config, *settings);
+    return game.run();
+}

@@ -60,6 +60,8 @@ void pushQuat(lua_State* L, Quat q);
 /// Reads a (possibly partial) table into `out`. False on a wrong type.
 bool readVec3(lua_State* L, int index, Vec3& out);
 bool readQuat(lua_State* L, int index, Quat& out);
+/// A table {r, g, b, a}; missing keys keep their value in `out`.
+bool readColor(lua_State* L, int index, Color& out);
 
 /// Installs the `world`, `input`, `log`, and `require` globals.
 void openEngineApi(ScriptEngine::Impl& impl);

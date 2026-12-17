@@ -101,6 +101,15 @@ bool readQuat(lua_State* L, int index, Quat& out) {
     return true;
 }
 
+bool readColor(lua_State* L, int index, Color& out) {
+    index = lua_absindex(L, index);
+    if (!lua_istable(L, index)) {
+        return false;
+    }
+    return readNumberKey(L, index, "r", out.r) && readNumberKey(L, index, "g", out.g) &&
+           readNumberKey(L, index, "b", out.b) && readNumberKey(L, index, "a", out.a);
+}
+
 namespace {
 
 void pushField(lua_State* L, const FieldInfo& field, void* component) {

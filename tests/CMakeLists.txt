@@ -11,19 +11,22 @@ add_executable(splitter_tests
     render/test_mesh.cpp
     render/test_renderer3d.cpp
     camera/test_camera_rigs.cpp
+    physics/test_physics.cpp
     runtime/test_game3d.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp
     kits/test_platformer.cpp
     apps/test_platformer_sample.cpp
+    apps/test_fps_sample.cpp
 )
 target_link_libraries(splitter_tests PRIVATE Splitter::Engine doctest::doctest nlohmann_json::nlohmann_json)
 # Tests may use the engine's private helpers (engine/src) and the sample game.
 target_include_directories(splitter_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/engine/src
-    ${PROJECT_SOURCE_DIR}/apps/platformer)
+    ${PROJECT_SOURCE_DIR}/apps/platformer
+    ${PROJECT_SOURCE_DIR}/apps/fps)
 # DOCTEST_CONFIG_USE_STD_HEADERS makes doctest include <ostream>, which MSVC needs
 # to print std::string_view values in failed checks.
 target_compile_definitions(splitter_tests PRIVATE
@@ -42,4 +45,6 @@ if(SPLITTER_BUILD_APPS)
              COMMAND splitter_sandbox --headless --frames 60)
     add_test(NAME platformer_headless_smoke
              COMMAND splitter_platformer --headless --frames 120)
+    add_test(NAME fps_headless_smoke
+             COMMAND splitter_fps --headless --frames 120)
 endif()

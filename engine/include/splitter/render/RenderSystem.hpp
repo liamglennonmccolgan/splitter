@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "splitter/assets/AssetCache.hpp"
 #include "splitter/core/Math.hpp"
 #include "splitter/render/Texture.hpp"
@@ -24,6 +26,8 @@ void snapshotTransforms(World& world);
 /// Render extraction: reads cameras, tilemaps, and sprites from the world and
 /// submits one frame to the renderer. `alpha` blends from the previous step
 /// (0) to the current one (1).
-void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha);
+/// `overlay`, if given, draws extra things (such as a HUD) into the same frame.
+void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
+                 const std::function<void(Renderer2D&)>& overlay = {});
 
 } // namespace splitter
