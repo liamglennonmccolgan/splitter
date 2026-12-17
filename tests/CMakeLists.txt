@@ -2,11 +2,16 @@
 add_executable(splitter_tests
     test_main.cpp
     core/test_application.cpp
+    core/test_math3d.cpp
     json/test_json.cpp
     platform/test_input.cpp
     ecs/test_world.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp
+    render/test_mesh.cpp
+    render/test_renderer3d.cpp
+    camera/test_camera_rigs.cpp
+    runtime/test_game3d.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp

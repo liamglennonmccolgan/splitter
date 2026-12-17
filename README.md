@@ -4,14 +4,16 @@ A versatile, cross-platform C++20 game engine, built to support many genres
 (isometric CRPGs, real-time strategy, first-person, platformers, and more) and to
 be easy to work on for both humans and LLM coding assistants.
 
-> Status: 2D core runtime. Input, ECS, hot-reloading assets, a 2D renderer,
-> audio, Lua scripting, and JSON scenes work, and a small platformer runs on
-> them. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> Status: 2D core runtime and the 3D renderer. Input, ECS, hot-reloading
+> assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a software
+> fallback), camera rigs, audio, Lua scripting, and JSON scenes work, and a
+> small platformer runs on them. Physics, navigation, and the FPS, CRPG, and
+> RTS samples are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
 Requirements: CMake 3.24+, Ninja, and a C++20 compiler (MSVC 2022, Clang 16+, or GCC 13+).
-Dependencies (SDL3, Lua, nlohmann/json, stb, doctest) are fetched automatically on first configure.
+Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, doctest) are fetched automatically on first configure.
 
 ```sh
 cmake --preset debug
@@ -51,6 +53,7 @@ Every Splitter app understands:
 |--------------|------------------------------------------------|
 | `--headless` | Run without a window (CI, tests, tooling)      |
 | `--frames N` | Exit after N frames                            |
+| `--screenshot FILE` | Save the last frame as a PNG (use with `--frames`) |
 
 ## Layout
 

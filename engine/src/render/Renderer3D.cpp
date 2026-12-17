@@ -1,0 +1,383 @@
+#include "splitter/render/Renderer3D.hpp"
+
+#include "render/Backend3D.hpp"
+#include "splitter/core/Log.hpp"
+#include "splitter/render/Renderer2D.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <tuple>
+
+namespace splitter {
+
+// --- Mesh and Texture3D handles ---------------------------------------------------------
+
+Mesh::~Mesh() {
+    release();
+}
+
+Mesh::Mesh(Mesh&& other) noexcept
+    : m_owner(std::exchange(other.m_owner, nullptr)), m_id(std::exchange(other.m_id, 0)),
+      m_data(std::move(other.m_data)) {
+    other.m_data = std::make_shared<MeshData>();
+}
+
+Mesh& Mesh::operator=(Mesh&& other) noexcept {
+    if (this != &other) {
+        release();
+        m_owner = std::exchange(other.m_owner, nullptr);
+        m_id = std::exchange(other.m_id, 0);
+        m_data = std::move(other.m_data);
+        other.m_data = std::make_shared<MeshData>();
+    }
+    return *this;
+}
+
+void Mesh::release() {
+    if (m_owner != nullptr && m_id != 0) {
+        m_owner->releaseMesh(m_id);
+    }
+    m_owner = nullptr;
+    m_id = 0;
+}
+
+Texture3D::~Texture3D() {
+    release();
+}
+
+Texture3D::Texture3D(Texture3D&& other) noexcept
+    : m_owner(std::exchange(other.m_owner, nullptr)), m_id(std::exchange(other.m_id, 0)),
+      m_width(other.m_width), m_height(other.m_height) {}
+
+Texture3D& Texture3D::operator=(Texture3D&& other) noexcept {
+    if (this != &other) {
+        release();
+        m_owner = std::exchange(other.m_owner, nullptr);
+        m_id = std::exchange(other.m_id, 0);
+        m_width = other.m_width;
+        m_height = other.m_height;
+    }
+    return *this;
+}
+
+void Texture3D::release() {
+    if (m_owner != nullptr && m_id != 0) {
+        m_owner->releaseTexture(m_id);
+    }
+    m_owner = nullptr;
+    m_id = 0;
+}
+
+// --- Renderer3D ------------------------------------------------------------------------
+
+Renderer3D::Renderer3D() = default;
+
+Renderer3D::~Renderer3D() {
+    shutdown();
+}
+
+bool Renderer3D::init(Renderer2D& output) {
+    shutdown();
+    m_output = &output;
+    if (output.gpuDevice() != nullptr) {
+        m_backend = detail::createGpuBackend(output.gpuDevice(), false, output.sdlRenderer(), 0, 0);
+        if (m_backend) {
+            m_backendKind = Backend::Gpu;
+        }
+    }
+    if (!m_backend && output.sdlRenderer() != nullptr) {
+        m_backend = detail::createSoftwareBackend(output.sdlRenderer());
+        m_backendKind = Backend::Software;
+    }
+    log::info("Renderer3D using '{}'", backendName());
+    return true;
+}
+
+bool Renderer3D::initOffscreen(int width, int height) {
+    shutdown();
+    m_offscreenSize = {static_cast<float>(width), static_cast<float>(height)};
+    SDL_GPUDevice* device = SDL_CreateGPUDevice(
+        SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC | SDL_GPU_SHADERFORMAT_MSL, false,
+        nullptr);
+    if (device == nullptr) {
+        log::info("No GPU device for off-screen rendering: {}", SDL_GetError());
+        return false;
+    }
+    m_backend = detail::createGpuBackend(device, true, nullptr, width, height);
+    if (!m_backend) {
+        return false;
+    }
+    m_backendKind = Backend::Gpu;
+    return true;
+}
+
+void Renderer3D::shutdown() {
+    m_backend.reset();
+    m_backendKind = Backend::None;
+    m_output = nullptr;
+}
+
+std::string Renderer3D::backendName() const {
+    return m_backend ? m_backend->name() : "none";
+}
+
+Mesh Renderer3D::createMesh(MeshData data) {
+    if (data.bounds.empty()) {
+        data.computeBounds();
+    }
+    Mesh mesh;
+    mesh.m_owner = this;
+    mesh.m_id = m_nextId++;
+    mesh.m_data = std::make_shared<const MeshData>(std::move(data));
+    if (m_backend && !m_backend->createMesh(mesh.m_id, mesh.m_data)) {
+        log::error("Cannot upload mesh ({} vertices)", mesh.m_data->vertices.size());
+    }
+    return mesh;
+}
+
+Texture3D Renderer3D::createTexture(const ImageData& image) {
+    Texture3D texture;
+    texture.m_owner = this;
+    texture.m_id = m_nextId++;
+    texture.m_width = image.width;
+    texture.m_height = image.height;
+    if (m_backend && !m_backend->createTexture(texture.m_id, image)) {
+        log::error("Cannot upload texture ({}x{})", image.width, image.height);
+    }
+    return texture;
+}
+
+Model Renderer3D::createModel(const ModelData& data) {
+    Model model;
+    model.bounds = data.bounds;
+    for (const ImageData& image : data.images) {
+        model.textures.push_back(createTexture(image));
+    }
+    for (const ModelPart& part : data.parts) {
+        model.parts.push_back({createMesh(part.mesh), part.color, part.image});
+    }
+    return model;
+}
+
+void Renderer3D::releaseMesh(std::uint32_t id) {
+    if (m_backend) {
+        m_backend->destroyMesh(id);
+    }
+}
+
+void Renderer3D::releaseTexture(std::uint32_t id) {
+    if (m_backend) {
+        m_backend->destroyTexture(id);
+    }
+}
+
+Vec2 Renderer3D::outputSize() const {
+    if (m_backend) {
+        return m_backend->outputSize();
+    }
+    return m_output != nullptr ? m_output->outputSize() : m_offscreenSize;
+}
+
+void Renderer3D::beginFrame(const View3D& view) {
+    m_frame.view = view;
+    m_frame.sun = SunLight{};
+    m_frame.sun.intensity = 0.0f; // no sun unless the scene has one
+    m_frame.sun.shadows = false;
+    m_frame.pointLights.clear();
+    m_draws.clear();
+}
+
+void Renderer3D::setSun(const SunLight& sun) {
+    m_frame.sun = sun;
+    m_frame.sun.direction = normalize(sun.direction);
+    if (lengthSquared(m_frame.sun.direction) == 0.0f) {
+        m_frame.sun.direction = -kUp;
+    }
+}
+
+void Renderer3D::addPointLight(const PointLight3D& light) {
+    m_frame.pointLights.push_back(light);
+}
+
+void Renderer3D::draw(const Mesh& mesh, const Mat4& world, const Material3D& material) {
+    if (!mesh.valid()) {
+        return;
+    }
+    addDraw(mesh.id(), mesh.bounds(), mesh.data().triangleCount(), world, material, Color{},
+            material.texture != nullptr ? material.texture->id() : 0);
+}
+
+void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& material) {
+    for (const Model::Part& part : model.parts) {
+        std::uint32_t texture = 0;
+        if (material.texture != nullptr) {
+            texture = material.texture->id();
+        } else if (part.texture >= 0 &&
+                   static_cast<std::size_t>(part.texture) < model.textures.size()) {
+            texture = model.textures[static_cast<std::size_t>(part.texture)].id();
+        }
+        addDraw(part.mesh.id(), part.mesh.bounds(), part.mesh.data().triangleCount(), world,
+                material, part.color, texture);
+    }
+}
+
+void Renderer3D::addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles,
+                         const Mat4& world, const Material3D& material, Color tint,
+                         std::uint32_t texture) {
+    Draw d;
+    d.mesh = mesh;
+    d.texture = texture;
+    d.worldBounds = transformAabb(world, bounds);
+    d.triangles = triangles;
+    d.instance.world = world;
+    d.instance.color = {material.color.r * tint.r, material.color.g * tint.g,
+                        material.color.b * tint.b, material.color.a * tint.a};
+    d.unlit = material.unlit;
+    d.castShadows = material.castShadows;
+    d.specular = material.specular;
+    m_draws.push_back(d);
+}
+
+Mat4 Renderer3D::viewProjection() const {
+    return m_frame.view.projection * m_frame.view.view;
+}
+
+Ray Renderer3D::screenRay(Vec2 pixel) const {
+    return splitter::screenRay(inverse(viewProjection()), pixel, outputSize());
+}
+
+Mat4 Renderer3D::fitSunShadow() const {
+    const View3D& v = m_frame.view;
+    const Mat4 viewProj = v.projection * v.view;
+    const Mat4 invViewProj = inverse(viewProj);
+    // Depth (in NDC) of the point `shadowDistance` in front of the camera.
+    const Mat4 invView = inverse(v.view);
+    const Vec3 forward = normalize(transformDirection(invView, kForward));
+    const Vec3 farPoint = v.eye + forward * m_frame.sun.shadowDistance;
+    const Vec4 clip = viewProj * Vec4{farPoint.x, farPoint.y, farPoint.z, 1.0f};
+    const float farNdc = clamp(clip.w != 0.0f ? clip.z / clip.w : 1.0f, 0.0f, 1.0f);
+
+    // Bounding sphere of the visible slice: stable as the camera turns.
+    Vec3 corners[8];
+    Vec3 center;
+    int i = 0;
+    for (const float z : {0.0f, farNdc}) {
+        for (const float y : {-1.0f, 1.0f}) {
+            for (const float x : {-1.0f, 1.0f}) {
+                corners[i] = transformPoint(invViewProj, {x, y, z});
+                center += corners[i];
+                ++i;
+            }
+        }
+    }
+    center = center / 8.0f;
+    float radius = 1.0f;
+    for (const Vec3& c : corners) {
+        radius = std::max(radius, distance(c, center));
+    }
+    radius = std::ceil(radius);
+
+    const Vec3 dir = m_frame.sun.direction;
+    const Vec3 up = std::abs(dir.y) > 0.99f ? kRight : kUp;
+    const Mat4 lightView = Mat4::lookAt({}, dir, up);
+    Vec3 c = transformPoint(lightView, center);
+    // Snap to whole shadow texels so shadows do not shimmer as the camera moves.
+    const float texel = 2.0f * radius / static_cast<float>(detail::kShadowMapSize);
+    c.x = std::floor(c.x / texel) * texel;
+    c.y = std::floor(c.y / texel) * texel;
+    // Reach well toward the sun so tall casters outside the view still cast.
+    const float behind = radius + 100.0f;
+    const Mat4 projection = Mat4::orthographic(c.x - radius, c.x + radius, c.y - radius,
+                                               c.y + radius, -c.z - behind, -c.z + radius);
+    return projection * lightView;
+}
+
+void Renderer3D::endFrame() {
+    m_stats = {};
+    m_stats.submitted = m_draws.size();
+    m_frame.batches.clear();
+    m_frame.shadowBatches.clear();
+
+    const Frustum view = Frustum::fromMatrix(viewProjection());
+
+    // Point lights: cull by their sphere, keep the nearest to the camera.
+    auto& lights = m_frame.pointLights;
+    std::erase_if(lights, [&](const PointLight3D& l) {
+        const Vec3 r{l.range, l.range, l.range};
+        return l.range <= 0.0f || !view.intersects({l.position - r, l.position + r});
+    });
+    std::sort(lights.begin(), lights.end(), [&](const PointLight3D& a, const PointLight3D& b) {
+        return lengthSquared(a.position - m_frame.view.eye) <
+               lengthSquared(b.position - m_frame.view.eye);
+    });
+    if (lights.size() > kMaxPointLights) {
+        lights.resize(kMaxPointLights);
+    }
+    m_stats.pointLights = lights.size();
+
+    // Main pass: visible draws grouped by mesh and material.
+    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, bool, float>;
+    std::map<Key, std::size_t> batchIndex;
+    for (const Draw& d : m_draws) {
+        if (!view.intersects(d.worldBounds)) {
+            continue;
+        }
+        ++m_stats.visible;
+        m_stats.triangles += d.triangles;
+        const bool transparent = d.instance.color.a < 0.999f;
+        const Key key{transparent, d.mesh, d.texture, d.unlit, d.specular};
+        auto [it, added] = batchIndex.try_emplace(key, m_frame.batches.size());
+        if (added) {
+            Batch3D batch;
+            batch.mesh = d.mesh;
+            batch.texture = d.texture;
+            batch.unlit = d.unlit;
+            batch.transparent = transparent;
+            batch.specular = d.specular;
+            m_frame.batches.push_back(std::move(batch));
+        }
+        m_frame.batches[it->second].instances.push_back(d.instance);
+    }
+    // std::map orders opaque (false) before transparent (true), but batches were
+    // appended in first-seen order; put opaque ones first.
+    std::stable_partition(m_frame.batches.begin(), m_frame.batches.end(),
+                          [](const Batch3D& b) { return !b.transparent; });
+    m_stats.batches = m_frame.batches.size();
+
+    // Shadow pass: casters inside the sun's view, whether or not the camera sees them.
+    if (m_frame.sun.shadows && m_frame.sun.intensity > 0.0f) {
+        m_frame.lightViewProjection = fitSunShadow();
+        const Frustum light = Frustum::fromMatrix(m_frame.lightViewProjection);
+        std::map<std::uint32_t, std::size_t> shadowIndex;
+        for (const Draw& d : m_draws) {
+            if (!d.castShadows || d.instance.color.a < 0.999f || !light.intersects(d.worldBounds)) {
+                continue;
+            }
+            ++m_stats.shadowCasters;
+            auto [it, added] = shadowIndex.try_emplace(d.mesh, m_frame.shadowBatches.size());
+            if (added) {
+                Batch3D batch;
+                batch.mesh = d.mesh;
+                m_frame.shadowBatches.push_back(std::move(batch));
+            }
+            m_frame.shadowBatches[it->second].instances.push_back(d.instance);
+        }
+    } else {
+        m_frame.lightViewProjection = Mat4::identity();
+    }
+}
+
+void Renderer3D::render() {
+    if (m_backend) {
+        m_backend->render(m_frame);
+    }
+}
+
+std::optional<ImageData> Renderer3D::readPixels() {
+    return m_backend ? m_backend->readPixels() : std::nullopt;
+}
+
+} // namespace splitter

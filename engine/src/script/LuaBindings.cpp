@@ -49,6 +49,60 @@ void setNumber(lua_State* L, const char* key, float value) {
     lua_setfield(L, -2, key);
 }
 
+/// Reads `t[key]` as a number into `out` if present. Returns false on a wrong type.
+bool readNumberKey(lua_State* L, int table, const char* key, float& out) {
+    const int type = lua_getfield(L, table, key);
+    bool ok = true;
+    if (type == LUA_TNUMBER) {
+        out = static_cast<float>(lua_tonumber(L, -1));
+    } else if (type != LUA_TNIL) {
+        ok = false;
+    }
+    lua_pop(L, 1);
+    return ok;
+}
+
+} // namespace
+
+void pushVec3(lua_State* L, Vec3 v) {
+    lua_createtable(L, 0, 3);
+    setNumber(L, "x", v.x);
+    setNumber(L, "y", v.y);
+    setNumber(L, "z", v.z);
+}
+
+void pushQuat(lua_State* L, Quat q) {
+    lua_createtable(L, 0, 4);
+    setNumber(L, "x", q.x);
+    setNumber(L, "y", q.y);
+    setNumber(L, "z", q.z);
+    setNumber(L, "w", q.w);
+}
+
+bool readVec3(lua_State* L, int index, Vec3& out) {
+    index = lua_absindex(L, index);
+    if (!lua_istable(L, index)) {
+        return false;
+    }
+    return readNumberKey(L, index, "x", out.x) && readNumberKey(L, index, "y", out.y) &&
+           readNumberKey(L, index, "z", out.z);
+}
+
+bool readQuat(lua_State* L, int index, Quat& out) {
+    index = lua_absindex(L, index);
+    if (!lua_istable(L, index)) {
+        return false;
+    }
+    if (!readNumberKey(L, index, "x", out.x) || !readNumberKey(L, index, "y", out.y) ||
+        !readNumberKey(L, index, "z", out.z) || !readNumberKey(L, index, "w", out.w)) {
+        return false;
+    }
+    out = normalize(out);
+    return true;
+}
+
+namespace {
+
 void pushField(lua_State* L, const FieldInfo& field, void* component) {
     switch (field.type) {
     case FieldType::Bool:
@@ -82,6 +136,12 @@ void pushField(lua_State* L, const FieldInfo& field, void* component) {
         setNumber(L, "y", v.y);
         break;
     }
+    case FieldType::Vec3:
+        pushVec3(L, field.get<Vec3>(component));
+        break;
+    case FieldType::Rotation:
+        pushQuat(L, field.get<Quat>(component));
+        break;
     case FieldType::Color: {
         const auto& c = field.get<Color>(component);
         lua_createtable(L, 0, 4);
@@ -109,19 +169,6 @@ void pushComponent(lua_State* L, const ComponentInfo& info, void* component) {
         pushField(L, field, component);
         lua_setfield(L, -2, field.name.c_str());
     }
-}
-
-/// Reads `t[key]` as a number into `out` if present. Returns false on a wrong type.
-bool readNumberKey(lua_State* L, int table, const char* key, float& out) {
-    const int type = lua_getfield(L, table, key);
-    bool ok = true;
-    if (type == LUA_TNUMBER) {
-        out = static_cast<float>(lua_tonumber(L, -1));
-    } else if (type != LUA_TNIL) {
-        ok = false;
-    }
-    lua_pop(L, 1);
-    return ok;
 }
 
 /// Writes the Lua value at `index` into a field. Tables may be partial
@@ -181,6 +228,10 @@ bool readField(lua_State* L, int index, const FieldInfo& field, void* component)
         auto& v = field.get<Vec2>(component);
         return readNumberKey(L, index, "x", v.x) && readNumberKey(L, index, "y", v.y);
     }
+    case FieldType::Vec3:
+        return readVec3(L, index, field.get<Vec3>(component));
+    case FieldType::Rotation:
+        return readQuat(L, index, field.get<Quat>(component));
     case FieldType::Color: {
         if (!lua_istable(L, index))
             return false;
@@ -347,6 +398,25 @@ int inputAxis(lua_State* L) {
     return 1;
 }
 
+int inputMouse(lua_State* L) {
+    const Vec2 p = impl(L).input.mousePosition();
+    lua_pushnumber(L, static_cast<lua_Number>(p.x));
+    lua_pushnumber(L, static_cast<lua_Number>(p.y));
+    return 2;
+}
+
+int inputMouseDelta(lua_State* L) {
+    const Vec2 d = impl(L).input.mouseDelta();
+    lua_pushnumber(L, static_cast<lua_Number>(d.x));
+    lua_pushnumber(L, static_cast<lua_Number>(d.y));
+    return 2;
+}
+
+int inputWheel(lua_State* L) {
+    lua_pushnumber(L, static_cast<lua_Number>(impl(L).input.wheel()));
+    return 1;
+}
+
 // --- globals --------------------------------------------------------------------------
 
 int logMessage(lua_State* L) {
@@ -438,8 +508,9 @@ void openEngineApi(ScriptEngine::Impl& engine) {
     lua_setglobal(L, "world");
 
     static const luaL_Reg kInput[] = {
-        {"down", inputDown}, {"pressed", inputPressed}, {"released", inputReleased},
-        {"axis", inputAxis}, {nullptr, nullptr},
+        {"down", inputDown},   {"pressed", inputPressed}, {"released", inputReleased},
+        {"axis", inputAxis},   {"mouse", inputMouse},     {"mouseDelta", inputMouseDelta},
+        {"wheel", inputWheel}, {nullptr, nullptr},
     };
     lua_newtable(L);
     setFunctions(L, engine, kInput);

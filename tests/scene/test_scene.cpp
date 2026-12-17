@@ -71,3 +71,34 @@ TEST_CASE("bad scenes are rejected without touching the world") {
 
     CHECK(world.size() == 1);
 }
+
+TEST_CASE("3D transforms save rotations as Euler degrees and round-trip byte for byte") {
+    constexpr const char* scene3d = R"({
+  "entities": [
+    {
+      "name": "camera",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 12.5, "z": -3.0},
+        "rotation": {"x": -35.264, "y": 45.0, "z": 0.0}
+      }
+    },
+    {"Transform3D": {"rotation": {"x": 0.0, "y": -90.0, "z": 10.0}, "scale": {"x": 2.0, "y": 2.0, "z": 2.0}}}
+  ]
+}
+)";
+    World world;
+    REQUIRE(scene::load(world, scene3d));
+    const auto* t = world.get<Transform3D>(world.findByName("camera"));
+    REQUIRE(t != nullptr);
+    // Yaw 45 then pitch down: looking toward -X -Z and below the horizon.
+    CHECK(t->forward().x < 0.0f);
+    CHECK(t->forward().z < 0.0f);
+    CHECK(t->forward().y < 0.0f);
+
+    const std::string saved = scene::save(world);
+    World again;
+    REQUIRE(scene::load(again, saved));
+    CHECK(scene::save(again) == saved);
+    CHECK(saved.find("\"y\": -90.0") != std::string::npos);
+    CHECK(saved.find("-35.264") != std::string::npos);
+}

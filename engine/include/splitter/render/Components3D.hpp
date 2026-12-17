@@ -1,0 +1,80 @@
+#pragma once
+// Components that put an entity into the 3D scene. Each reads the entity's
+// Transform3D. All are registered, so they work in scene files and Lua.
+
+#include "splitter/core/Math3D.hpp"
+
+#include <string>
+
+namespace splitter {
+
+class ComponentRegistry;
+struct Transform3D;
+
+/// Draws a mesh at the entity's Transform3D.
+struct MeshRenderer {
+    /// A built-in shape ("cube", "plane", "sphere", "cylinder", "capsule",
+    /// "cone"; each about 1 m across) or a model file ("models/tree.glb").
+    std::string mesh = "cube";
+    /// Optional PNG that replaces the model's own texture.
+    std::string texture;
+    /// Multiplies the model's colors. Alpha below 1 makes it see-through.
+    Color color;
+    bool castShadows = true;
+    /// Ignore lights: draw in flat color (markers, effects, UI in the world).
+    bool unlit = false;
+    /// Strength of highlights, 0 to 1.
+    float specular = 0.25f;
+    bool visible = true;
+};
+
+/// Makes the entity a 3D camera, looking along its forward (-Z) axis.
+/// The first camera found is used.
+struct Camera3D {
+    /// Orthographic cameras have no perspective: the usual choice for
+    /// isometric games and some strategy games.
+    bool orthographic = false;
+    /// Vertical field of view for perspective cameras. Degrees in data files.
+    float fieldOfView = degreesToRadians(60.0f);
+    /// World units visible vertically for orthographic cameras.
+    float viewHeight = 20.0f;
+    float nearPlane = 0.1f;
+    float farPlane = 1000.0f;
+    Color clearColor{0.45f, 0.58f, 0.75f, 1.0f};
+};
+
+/// Light from very far away (the sun or moon), shining along the entity's
+/// forward (-Z) axis. Only the first one is used.
+struct DirectionalLight {
+    Color color{1.0f, 0.96f, 0.9f, 1.0f};
+    float intensity = 1.0f;
+    bool shadows = true;
+    /// How far from the camera shadows reach, in meters. Smaller is sharper.
+    float shadowDistance = 40.0f;
+};
+
+/// Light from a point (a torch, a lamp) at the entity's position.
+struct PointLight {
+    Color color{1.0f, 0.8f, 0.6f, 1.0f};
+    float intensity = 1.0f;
+    float range = 8.0f;
+};
+
+/// Scene-wide lighting and fog. Only the first one is used.
+struct Environment {
+    /// Sky light that reaches everything, including shadowed areas.
+    Color ambient{0.35f, 0.38f, 0.45f, 1.0f};
+    Color fogColor{0.45f, 0.58f, 0.75f, 1.0f};
+    /// 0 for no fog. About 0.02 hides things beyond 150 m.
+    float fogDensity = 0.0f;
+};
+
+/// Registers MeshRenderer, Camera3D, DirectionalLight, PointLight, and Environment.
+void registerRender3DComponents(ComponentRegistry& registry);
+
+/// World-to-camera matrix for a camera at `transform` (scale is ignored).
+Mat4 viewMatrix(const Transform3D& transform);
+/// Projection for `camera` at the given width / height ratio.
+Mat4 projectionMatrix(const Camera3D& camera, float aspect);
+
+} // namespace splitter

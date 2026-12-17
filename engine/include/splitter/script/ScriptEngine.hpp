@@ -1,5 +1,6 @@
 #pragma once
 
+#include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/Entity.hpp"
 
 #include <cstddef>
@@ -47,12 +48,18 @@ public:
     double number(int index);
     bool boolean(int index);
     Entity entity(int index);
+    /// A table {x, y, z}; missing keys are 0.
+    Vec3 vec3(int index);
+    /// A table {x, y, z, w}, normalized.
+    Quat quat(int index);
     [[nodiscard]] bool isNil(int index) const;
 
     void push(double value);
     void push(bool value);
     void push(std::string_view value);
     void push(Entity entity);
+    void push(Vec3 value);
+    void push(Quat value);
     void pushNil();
 
     /// Raises a Lua error with this message after the native function returns.
@@ -75,9 +82,11 @@ using NativeFunction = std::function<void(ScriptCall&)>;
 ///
 /// Scripts see a small, sandboxed API (no file or OS access):
 /// - `world`: find, name, alive, spawn, destroy, get, set, has, remove, each
-/// - `input`: down, pressed, released, axis
+/// - `input`: down, pressed, released, axis, mouse, mouseDelta, wheel
 /// - `log(...)` and `print(...)` write to the engine log
 /// - `require("scripts/util.lua")` loads another script from the assets folder
+/// - `math3d`: euler, toEuler, rotate, lookAt, forward (vectors are {x, y, z}
+///   tables, rotations are quaternions {x, y, z, w}, angles are radians)
 /// Games and modules add more with bind(), e.g. `audio.play`.
 /// Scripts reload automatically when their files change, keeping each
 /// instance's `self` state.
@@ -111,6 +120,8 @@ public:
     struct Impl;
 
 private:
+    void bindMath();
+
     std::unique_ptr<Impl> m_impl;
 };
 

@@ -66,6 +66,7 @@ set(SPLITTER_STB_IMPL "${CMAKE_BINARY_DIR}/generated/stb_impl.c")
 file(WRITE "${SPLITTER_STB_IMPL}.in" [=[
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #include <stb_image.h>
 #include <stb_vorbis.c>
@@ -74,3 +75,20 @@ configure_file("${SPLITTER_STB_IMPL}.in" "${SPLITTER_STB_IMPL}" COPYONLY)
 add_library(splitter_stb STATIC "${SPLITTER_STB_IMPL}")
 target_include_directories(splitter_stb SYSTEM PUBLIC "${stb_SOURCE_DIR}")
 target_compile_definitions(splitter_stb PUBLIC STB_VORBIS_NO_STDIO)
+
+# --- cgltf: glTF 2.0 model loading ------------------------------------------------
+# Single-header C parser. Compiled once here; used only inside engine sources.
+FetchContent_Declare(cgltf
+    GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+    GIT_TAG        v1.15
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable(cgltf)
+
+set(SPLITTER_CGLTF_IMPL "${CMAKE_BINARY_DIR}/generated/cgltf_impl.c")
+file(WRITE "${SPLITTER_CGLTF_IMPL}.in" [=[
+#define CGLTF_IMPLEMENTATION
+#include <cgltf.h>
+]=])
+configure_file("${SPLITTER_CGLTF_IMPL}.in" "${SPLITTER_CGLTF_IMPL}" COPYONLY)
+add_library(splitter_cgltf STATIC "${SPLITTER_CGLTF_IMPL}")
+target_include_directories(splitter_cgltf SYSTEM PUBLIC "${cgltf_SOURCE_DIR}")

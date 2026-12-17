@@ -4,12 +4,15 @@
 #include "splitter/render/Texture.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 struct SDL_Window;
 struct SDL_Renderer;
+struct SDL_GPUDevice;
 
 namespace splitter {
 
@@ -29,6 +32,8 @@ struct DrawCommand {
     Color color;
     bool flipX = false;
     int layer = 0;
+    /// Draw only the rectangle's outline (solid rectangles only).
+    bool outline = false;
 };
 
 /// Batches 2D quads and draws them with SDL's renderer.
@@ -43,9 +48,20 @@ public:
     Renderer2D& operator=(const Renderer2D&) = delete;
 
     /// Attaches to a window. Pass nullptr to run headless (records only).
-    bool init(SDL_Window* window, bool vsync = true);
+    /// With `useGpu`, it first tries the SDL GPU API (Vulkan, Direct3D 12,
+    /// Metal), which 3D needs; if that fails it falls back to SDL's usual renderer.
+    bool init(SDL_Window* window, bool vsync = true, bool useGpu = false);
     void shutdown();
     [[nodiscard]] bool hasDevice() const { return m_renderer != nullptr; }
+    /// The SDL renderer, or nullptr when headless. For engine modules only.
+    [[nodiscard]] SDL_Renderer* sdlRenderer() const { return m_renderer; }
+    /// The GPU device under the SDL renderer, if init() was asked to use one
+    /// and it worked. For engine modules (Renderer3D) only.
+    [[nodiscard]] SDL_GPUDevice* gpuDevice() const { return m_device; }
+
+    /// Called every frame after clearing and before 2D commands, so 3D can
+    /// draw underneath sprites and UI.
+    void setUnderlay(std::function<void()> underlay) { m_underlay = std::move(underlay); }
     /// Output size used when headless (default 1280x720).
     void setHeadlessSize(int width, int height);
 
@@ -59,6 +75,12 @@ public:
     /// Draws a quad whose `pivot` point sits at `position` (all in world units).
     void drawQuad(const Texture* texture, Rect source, Vec2 position, Vec2 size, Vec2 pivot,
                   float rotation, Color color, bool flipX, int layer);
+    /// Draws a rectangle in screen pixels (origin top-left), unaffected by the
+    /// camera: for UI, HUDs, and selection boxes. Use a high layer to draw on top.
+    void drawScreenRect(Rect pixels, Color color, int layer = 1000, bool outline = false);
+    /// Saves the next presented frame (3D and 2D together) to a PNG file.
+    /// Does nothing when headless.
+    void requestScreenshot(std::string path) { m_screenshotPath = std::move(path); }
     /// Sorts by layer, draws, and presents.
     void endFrame();
 
@@ -79,6 +101,9 @@ private:
     void submit();
 
     SDL_Renderer* m_renderer = nullptr;
+    SDL_GPUDevice* m_device = nullptr;
+    std::function<void()> m_underlay;
+    std::string m_screenshotPath;
     CameraView m_camera;
     Vec2 m_output{1280.0f, 720.0f};
     std::vector<DrawCommand> m_frame;

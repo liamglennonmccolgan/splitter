@@ -17,6 +17,17 @@ Value vec2(Vec2 v) {
     return Value{{"x", json::cleanFloat(v.x)}, {"y", json::cleanFloat(v.y)}};
 }
 
+Value vec3(Vec3 v) {
+    return Value{
+        {"x", json::cleanFloat(v.x)}, {"y", json::cleanFloat(v.y)}, {"z", json::cleanFloat(v.z)}};
+}
+
+/// Degrees for data files, rounded so 90 stays 90 after a trip through radians.
+float cleanDegrees(float radians) {
+    const float degrees = std::round(radiansToDegrees(radians) * 10000.0f) / 10000.0f;
+    return degrees == 0.0f ? 0.0f : degrees; // no "-0.0" in files
+}
+
 Value writeField(const FieldInfo& field, void* c) {
     switch (field.type) {
     case FieldType::Bool:
@@ -25,17 +36,22 @@ Value writeField(const FieldInfo& field, void* c) {
         return field.get<int>(c);
     case FieldType::Float:
         return json::cleanFloat(field.get<float>(c));
-    case FieldType::Angle: {
-        // Degrees go through radians and back; round so 90 stays 90, not 90.00001.
-        const float degrees = radiansToDegrees(field.get<float>(c));
-        return json::cleanFloat(std::round(degrees * 10000.0f) / 10000.0f);
-    }
+    case FieldType::Angle:
+        return json::cleanFloat(cleanDegrees(field.get<float>(c)));
     case FieldType::String:
         return field.get<std::string>(c);
     case FieldType::StringList:
         return field.get<std::vector<std::string>>(c);
     case FieldType::Vec2:
         return vec2(field.get<Vec2>(c));
+    case FieldType::Vec3:
+        return vec3(field.get<Vec3>(c));
+    case FieldType::Rotation: {
+        const Vec3 e = toEuler(field.get<Quat>(c));
+        return Value{{"x", json::cleanFloat(cleanDegrees(e.x))},
+                     {"y", json::cleanFloat(cleanDegrees(e.y))},
+                     {"z", json::cleanFloat(cleanDegrees(e.z))}};
+    }
     case FieldType::Color: {
         const auto& col = field.get<Color>(c);
         return Value{{"r", json::cleanFloat(col.r)},
@@ -116,6 +132,22 @@ bool readField(const FieldInfo& field, const Value& v, void* c) {
     case FieldType::Vec2: {
         auto& p = field.get<Vec2>(c);
         return readMembers(v, {{"x", &p.x}, {"y", &p.y}});
+    }
+    case FieldType::Vec3: {
+        auto& p = field.get<Vec3>(c);
+        return readMembers(v, {{"x", &p.x}, {"y", &p.y}, {"z", &p.z}});
+    }
+    case FieldType::Rotation: {
+        auto& q = field.get<Quat>(c);
+        const Vec3 current = toEuler(q);
+        Vec3 degrees{radiansToDegrees(current.x), radiansToDegrees(current.y),
+                     radiansToDegrees(current.z)};
+        if (!readMembers(v, {{"x", &degrees.x}, {"y", &degrees.y}, {"z", &degrees.z}})) {
+            return false;
+        }
+        q = Quat::fromEuler({degreesToRadians(degrees.x), degreesToRadians(degrees.y),
+                             degreesToRadians(degrees.z)});
+        return true;
     }
     case FieldType::Color: {
         auto& col = field.get<Color>(c);

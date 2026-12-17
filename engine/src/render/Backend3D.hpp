@@ -1,0 +1,44 @@
+#pragma once
+// Private: the interface between Renderer3D and its drawing backends.
+
+#include "splitter/render/Renderer3D.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+struct SDL_GPUDevice;
+struct SDL_Renderer;
+
+namespace splitter::detail {
+
+class Backend3D {
+public:
+    virtual ~Backend3D() = default;
+    [[nodiscard]] virtual std::string name() const = 0;
+    virtual bool createMesh(std::uint32_t id, std::shared_ptr<const MeshData> data) = 0;
+    virtual void destroyMesh(std::uint32_t id) = 0;
+    virtual bool createTexture(std::uint32_t id, const ImageData& image) = 0;
+    virtual void destroyTexture(std::uint32_t id) = 0;
+    [[nodiscard]] virtual Vec2 outputSize() const = 0;
+    virtual void render(const Frame3D& frame) = 0;
+    virtual std::optional<ImageData> readPixels() { return std::nullopt; }
+};
+
+/// Renders with the SDL GPU API. With `presentTo`, each frame is drawn into
+/// that (GPU-backed) 2D renderer's current target; otherwise it renders off
+/// screen at the given size. Takes ownership of `device` when `ownsDevice`.
+/// Returns nullptr if pipelines cannot be created.
+std::unique_ptr<Backend3D> createGpuBackend(SDL_GPUDevice* device, bool ownsDevice,
+                                            SDL_Renderer* presentTo, int width, int height);
+
+/// Renders with SDL_Renderer geometry (any SDL renderer, including software).
+std::unique_ptr<Backend3D> createSoftwareBackend(SDL_Renderer* renderer);
+
+} // namespace splitter::detail
+
+namespace splitter::detail {
+/// Width and height of the sun's shadow map in texels.
+inline constexpr int kShadowMapSize = 2048;
+} // namespace splitter::detail

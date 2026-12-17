@@ -36,6 +36,10 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(GamepadAxis::Cou
 };
 // clang-format on
 
+constexpr std::array<std::string_view, static_cast<std::size_t>(MouseButton::Count)> kMouseNames = {
+    "Left", "Right", "Middle", "X1", "X2",
+};
+
 template <typename Enum, std::size_t N>
 std::optional<Enum> lookup(const std::array<std::string_view, N>& names, std::string_view name) {
     for (std::size_t i = 0; i < N; ++i) {
@@ -174,6 +178,12 @@ std::string_view gamepadAxisName(GamepadAxis a) {
 std::optional<GamepadAxis> gamepadAxisFromName(std::string_view name) {
     return lookup<GamepadAxis>(kAxisNames, name);
 }
+std::string_view mouseButtonName(MouseButton b) {
+    return kMouseNames[idx(b)];
+}
+std::optional<MouseButton> mouseButtonFromName(std::string_view name) {
+    return lookup<MouseButton>(kMouseNames, name);
+}
 
 // --- InputBinding ------------------------------------------------------------
 
@@ -203,6 +213,15 @@ std::optional<InputBinding> InputBinding::parse(std::string_view text) {
         binding.button = *button;
         return binding;
     }
+    if (device == "Mouse") {
+        const auto button = mouseButtonFromName(name);
+        if (!button) {
+            return std::nullopt;
+        }
+        binding.kind = Kind::Mouse;
+        binding.mouse = *button;
+        return binding;
+    }
     if (device == "Axis" && !name.empty()) {
         const char sign = name.back();
         if (sign != '+' && sign != '-') {
@@ -229,6 +248,8 @@ std::string InputBinding::toString() const {
         return "Pad:" + std::string(gamepadButtonName(button));
     case Kind::Axis:
         return "Axis:" + std::string(gamepadAxisName(axis)) + (direction > 0 ? "+" : "-");
+    case Kind::Mouse:
+        return "Mouse:" + std::string(mouseButtonName(mouse));
     }
     return {};
 }
@@ -300,6 +321,24 @@ void Input::setAxis(GamepadAxis axis, float value) {
     }
 }
 
+void Input::setMouseButton(MouseButton button, bool down) {
+    if (button != MouseButton::Count) {
+        apply(m_mouse[idx(button)], down);
+    }
+}
+
+void Input::setMousePosition(Vec2 pixels) {
+    m_mousePosition = pixels;
+}
+
+void Input::addMouseMotion(Vec2 pixels) {
+    m_mouseDelta += pixels;
+}
+
+void Input::addWheel(float amount) {
+    m_wheel += amount;
+}
+
 void Input::endStep() {
     for (auto& state : m_keys) {
         state.pressed = state.released = false;
@@ -307,6 +346,11 @@ void Input::endStep() {
     for (auto& state : m_buttons) {
         state.pressed = state.released = false;
     }
+    for (auto& state : m_mouse) {
+        state.pressed = state.released = false;
+    }
+    m_mouseDelta = {};
+    m_wheel = 0.0f;
 }
 
 void Input::releaseAll() {
@@ -314,6 +358,9 @@ void Input::releaseAll() {
         apply(state, false);
     }
     for (auto& state : m_buttons) {
+        apply(state, false);
+    }
+    for (auto& state : m_mouse) {
         apply(state, false);
     }
     m_axes.fill(0.0f);
@@ -337,6 +384,21 @@ bool Input::handleEvent(const SDL_Event& event) {
         if (const auto axis = axisFromSdl(event.gaxis.axis)) {
             setAxis(*axis, static_cast<float>(event.gaxis.value) / 32767.0f);
         }
+        return true;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (event.button.button >= 1 && event.button.button <= 5) {
+            setMouseButton(static_cast<MouseButton>(event.button.button - 1),
+                           event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+        }
+        setMousePosition({event.button.x, event.button.y});
+        return true;
+    case SDL_EVENT_MOUSE_MOTION:
+        setMousePosition({event.motion.x, event.motion.y});
+        addMouseMotion({event.motion.xrel, event.motion.yrel});
+        return true;
+    case SDL_EVENT_MOUSE_WHEEL:
+        addWheel(event.wheel.y);
         return true;
     case SDL_EVENT_GAMEPAD_ADDED:
         // Opening the gamepad is what makes SDL send its button and axis events.
@@ -362,6 +424,15 @@ bool Input::buttonDown(GamepadButton button) const {
 float Input::axis(GamepadAxis a) const {
     return m_axes[idx(a)];
 }
+bool Input::mouseDown(MouseButton button) const {
+    return m_mouse[idx(button)].down;
+}
+bool Input::mousePressed(MouseButton button) const {
+    return m_mouse[idx(button)].pressed;
+}
+bool Input::mouseReleased(MouseButton button) const {
+    return m_mouse[idx(button)].released;
+}
 
 const std::vector<InputBinding>* Input::bindings(std::string_view action) const {
     const auto it = m_map.actions.find(action);
@@ -374,6 +445,8 @@ float Input::bindingValue(const InputBinding& binding) const {
         return keyDown(binding.key) ? 1.0f : 0.0f;
     case InputBinding::Kind::Button:
         return buttonDown(binding.button) ? 1.0f : 0.0f;
+    case InputBinding::Kind::Mouse:
+        return mouseDown(binding.mouse) ? 1.0f : 0.0f;
     case InputBinding::Kind::Axis: {
         const float v = axis(binding.axis) * binding.direction;
         if (v < deadZone) {
@@ -401,7 +474,8 @@ bool Input::actionPressed(std::string_view action) const {
     }
     return std::any_of(list->begin(), list->end(), [&](const InputBinding& b) {
         return (b.kind == InputBinding::Kind::Key && m_keys[idx(b.key)].pressed) ||
-               (b.kind == InputBinding::Kind::Button && m_buttons[idx(b.button)].pressed);
+               (b.kind == InputBinding::Kind::Button && m_buttons[idx(b.button)].pressed) ||
+               (b.kind == InputBinding::Kind::Mouse && m_mouse[idx(b.mouse)].pressed);
     });
 }
 
@@ -412,7 +486,8 @@ bool Input::actionReleased(std::string_view action) const {
     }
     return std::any_of(list->begin(), list->end(), [&](const InputBinding& b) {
         return (b.kind == InputBinding::Kind::Key && m_keys[idx(b.key)].released) ||
-               (b.kind == InputBinding::Kind::Button && m_buttons[idx(b.button)].released);
+               (b.kind == InputBinding::Kind::Button && m_buttons[idx(b.button)].released) ||
+               (b.kind == InputBinding::Kind::Mouse && m_mouse[idx(b.mouse)].released);
     });
 }
 

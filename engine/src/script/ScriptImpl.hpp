@@ -2,6 +2,7 @@
 // Private: shared between ScriptEngine.cpp and LuaBindings.cpp.
 
 #include "splitter/assets/AssetManager.hpp"
+#include "splitter/core/Math3D.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
 // Lua is compiled as C, so its headers need C linkage.
@@ -52,6 +53,13 @@ struct ScriptEngine::Impl {
     bool loadClass(const std::string& path);
     void reportError(const std::string& what, const char* message);
 };
+
+/// Vec3 is the Lua table {x, y, z}; Quat is {x, y, z, w}.
+void pushVec3(lua_State* L, Vec3 v);
+void pushQuat(lua_State* L, Quat q);
+/// Reads a (possibly partial) table into `out`. False on a wrong type.
+bool readVec3(lua_State* L, int index, Vec3& out);
+bool readQuat(lua_State* L, int index, Quat& out);
 
 /// Installs the `world`, `input`, `log`, and `require` globals.
 void openEngineApi(ScriptEngine::Impl& impl);

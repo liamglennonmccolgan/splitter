@@ -70,3 +70,35 @@ TEST_CASE("action axes combine keys and sticks with a dead zone") {
     input.setAxis(GamepadAxis::LeftX, -1.0f);
     CHECK(input.actionAxis("left", "right") == doctest::Approx(-1.0f));
 }
+
+TEST_CASE("mouse buttons bind to actions; motion and wheel last one step") {
+    Input input;
+    std::string error;
+    auto map = ActionMap::fromJson(
+        R"({"actions": {"select": ["Mouse:Left"], "order": ["Mouse:Right"]}})", &error);
+    REQUIRE_MESSAGE(map.has_value(), error);
+    CHECK(map->actions["select"][0].toString() == "Mouse:Left");
+    input.setActionMap(std::move(*map));
+
+    input.setMouseButton(MouseButton::Left, true);
+    input.setMousePosition({100.0f, 50.0f});
+    input.addMouseMotion({3.0f, -2.0f});
+    input.addMouseMotion({1.0f, 0.0f});
+    input.addWheel(1.0f);
+    CHECK(input.actionPressed("select"));
+    CHECK(input.actionDown("select"));
+    CHECK_FALSE(input.actionDown("order"));
+    CHECK(input.mouseDelta() == Vec2{4.0f, -2.0f});
+    CHECK(input.wheel() == 1.0f);
+
+    input.endStep();
+    CHECK_FALSE(input.actionPressed("select"));
+    CHECK(input.actionDown("select"));
+    CHECK(input.mouseDelta() == Vec2{});
+    CHECK(input.wheel() == 0.0f);
+    CHECK(input.mousePosition() == Vec2{100.0f, 50.0f});
+
+    input.setMouseButton(MouseButton::Left, false);
+    CHECK(input.actionReleased("select"));
+    CHECK_FALSE(InputBinding::parse("Mouse:Thumb").has_value());
+}
