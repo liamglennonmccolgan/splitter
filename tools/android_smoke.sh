@@ -45,7 +45,7 @@ for sample in platformer fps crpg rts; do
     else
         echo "FAIL $sample"
         echo "$log" | tail -20
-        adb logcat -d | grep -E "AndroidRuntime|ActivityTaskManager|WindowManager|SDL|DEBUG|libc" | tail -60 || true
+        adb logcat -d -s SDL:V SDL/APP:V splitter:V ActivityTaskManager:I AndroidRuntime:E DEBUG:V libc:V | tail -150 || true
         failed=1
     fi
     echo "$log" | grep -E "error|warn" | sed 's/^/     /' || true

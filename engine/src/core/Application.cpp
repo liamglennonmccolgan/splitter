@@ -84,7 +84,10 @@ void Application::pumpEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         onPlatformEvent(event);
-        if (event.type == SDL_EVENT_QUIT) {
+        if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_TERMINATING) {
+            // Logged because on mobile the system, not the player, often asks.
+            log::info("Quit requested by the platform ({})",
+                      event.type == SDL_EVENT_QUIT ? "quit" : "terminating");
             requestQuit();
         }
     }
