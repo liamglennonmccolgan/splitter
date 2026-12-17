@@ -168,6 +168,12 @@ registry, so a newly registered component is scriptable with no extra code.
 There is no `io`, `os`, or `debug` library, which keeps scripts deterministic
 and safe to share.
 
+**Binding rule:** never raise a Lua error (`lua_error`, `luaL_check*`) while a
+C++ object with a destructor is alive in the current function. Lua is compiled
+as C and raises errors with `longjmp`, which skips destructors and corrupts the
+heap under MSVC. Native functions bound with `ScriptEngine::bind` report errors
+through `ScriptCall::fail`, and a Lua-side wrapper raises them.
+
 ## Input
 
 Games read named actions (`input.actionDown("jump")`), never raw keys. Action
