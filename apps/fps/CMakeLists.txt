@@ -1,0 +1,6 @@
+add_executable(splitter_fps main.cpp FpsGame.hpp)
+target_link_libraries(splitter_fps PRIVATE Splitter::Engine)
+target_include_directories(splitter_fps PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(splitter_fps PRIVATE
+    SPLITTER_FPS_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+splitter_set_warnings(splitter_fps)

@@ -1,0 +1,8 @@
+{
+  "title": "Splitter FPS Room",
+  "window": {"width": 1280, "height": 720},
+  "graphics": "3d",
+  "startScene": "scenes/room.json",
+  "input": "config/input.json",
+  "hotReload": true
+}

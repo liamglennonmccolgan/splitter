@@ -1,0 +1,384 @@
+{
+  "entities": [
+    {
+      "name": "camera",
+      "Transform3D": {},
+      "Camera3D": {
+        "fieldOfView": 75.0,
+        "clearColor": {"r": 0.55, "g": 0.7, "b": 0.9, "a": 1.0}
+      },
+      "FirstPersonCamera": {"follow": "player"}
+    },
+    {
+      "name": "player",
+      "Transform3D": {"position": {"x": 0.0, "y": 0.0, "z": 8.0}},
+      "CharacterController": {},
+      "Script": {"path": "scripts/player.lua"},
+      "FpsController": {"camera": "camera"}
+    },
+    {
+      "name": "sun",
+      "Transform3D": {"rotation": {"x": -55.0, "y": -35.0, "z": 0.0}},
+      "DirectionalLight": {}
+    },
+    {
+      "name": "environment",
+      "Environment": {
+        "fogColor": {"r": 0.55, "g": 0.7, "b": 0.9, "a": 1.0},
+        "fogDensity": 0.01
+      }
+    },
+    {
+      "name": "floor",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -0.5, "z": 0.0},
+        "scale": {"x": 24.0, "y": 1.0, "z": 24.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.42, "g": 0.45, "b": 0.4, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "wall",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 2.0, "z": -12.25},
+        "scale": {"x": 25.0, "y": 4.0, "z": 0.5}
+      },
+      "MeshRenderer": {"color": {"r": 0.78, "g": 0.76, "b": 0.72, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "wall",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 2.0, "z": 12.25},
+        "scale": {"x": 25.0, "y": 4.0, "z": 0.5}
+      },
+      "MeshRenderer": {"color": {"r": 0.78, "g": 0.76, "b": 0.72, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "wall",
+      "Transform3D": {
+        "position": {"x": 12.25, "y": 2.0, "z": 0.0},
+        "scale": {"x": 0.5, "y": 4.0, "z": 24.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.78, "g": 0.76, "b": 0.72, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "wall",
+      "Transform3D": {
+        "position": {"x": -12.25, "y": 2.0, "z": 0.0},
+        "scale": {"x": 0.5, "y": 4.0, "z": 24.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.78, "g": 0.76, "b": 0.72, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "step",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 0.125, "z": -1.6},
+        "scale": {"x": 3.0, "y": 0.25, "z": 0.6}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "step",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 0.25, "z": -2.2},
+        "scale": {"x": 3.0, "y": 0.5, "z": 0.6}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "step",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 0.375, "z": -2.8},
+        "scale": {"x": 3.0, "y": 0.75, "z": 0.6}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "step",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 0.5, "z": -3.4},
+        "scale": {"x": 3.0, "y": 1.0, "z": 0.6}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "step",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 0.625, "z": -4.0},
+        "scale": {"x": 3.0, "y": 1.25, "z": 0.6}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "ledge",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 0.625, "z": -6.3},
+        "scale": {"x": 3.0, "y": 1.25, "z": 3.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "ramp",
+      "Transform3D": {
+        "position": {"x": 8.0, "y": 0.85, "z": -3.0},
+        "rotation": {"x": 20.0, "y": 0.0, "z": 0.0},
+        "scale": {"x": 3.0, "y": 0.3, "z": 6.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "ramp top",
+      "Transform3D": {
+        "position": {"x": 8.0, "y": 0.9, "z": -7.5},
+        "scale": {"x": 3.0, "y": 1.8, "z": 3.2}
+      },
+      "MeshRenderer": {"color": {"r": 0.45, "g": 0.47, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "pillar",
+      "Transform3D": {
+        "position": {"x": -11.0, "y": 2.0, "z": -11.0},
+        "scale": {"x": 1.0, "y": 4.0, "z": 1.0}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0}
+    },
+    {
+      "name": "pillar",
+      "Transform3D": {
+        "position": {"x": 11.0, "y": 2.0, "z": -11.0},
+        "scale": {"x": 1.0, "y": 4.0, "z": 1.0}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0}
+    },
+    {
+      "name": "pillar",
+      "Transform3D": {
+        "position": {"x": -11.0, "y": 2.0, "z": 11.0},
+        "scale": {"x": 1.0, "y": 4.0, "z": 1.0}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0}
+    },
+    {
+      "name": "pillar",
+      "Transform3D": {
+        "position": {"x": 11.0, "y": 2.0, "z": 11.0},
+        "scale": {"x": 1.0, "y": 4.0, "z": 1.0}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0}
+    },
+    {
+      "name": "lift",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 0.15, "z": -8.0},
+        "scale": {"x": 2.5, "y": 0.3, "z": 2.5}
+      },
+      "MeshRenderer": {"color": {"r": 0.85, "g": 0.55, "b": 0.2, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"motion": "kinematic"},
+      "Script": {"path": "scripts/mover.lua"}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": 2.1, "y": 0.4, "z": -2.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": 3.0, "y": 0.4, "z": -2.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": 3.9, "y": 0.4, "z": -2.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": 2.55, "y": 1.2, "z": -2.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": 3.45, "y": 1.2, "z": -2.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": 3.0, "y": 2.0, "z": -2.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": -3.0, "y": 0.4, "z": -4.0},
+        "rotation": {"x": 0.0, "y": 25.0, "z": 0.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": -4.0, "y": 0.4, "z": 2.0},
+        "rotation": {"x": 0.0, "y": 25.0, "z": 0.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": 5.0, "y": 0.4, "z": 4.0},
+        "rotation": {"x": 0.0, "y": 25.0, "z": 0.0},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": -8.0, "y": 1.65, "z": -6.3},
+        "scale": {"x": 0.8, "y": 0.8, "z": 0.8}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 10.0}
+    },
+    {
+      "name": "ball",
+      "Transform3D": {
+        "position": {"x": -2.0, "y": 0.35, "z": 4.0},
+        "scale": {"x": 0.7, "y": 0.7, "z": 0.7}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.85, "g": 0.2, "b": 0.2, "a": 1.0},
+        "specular": 0.8
+      },
+      "Collider": {"shape": "sphere"},
+      "RigidBody": {"mass": 3.0}
+    },
+    {
+      "name": "ball",
+      "Transform3D": {
+        "position": {"x": 1.5, "y": 0.35, "z": 3.0},
+        "scale": {"x": 0.7, "y": 0.7, "z": 0.7}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.2, "g": 0.45, "b": 0.9, "a": 1.0},
+        "specular": 0.8
+      },
+      "Collider": {"shape": "sphere"},
+      "RigidBody": {"mass": 3.0}
+    },
+    {
+      "name": "ball",
+      "Transform3D": {
+        "position": {"x": 6.0, "y": 0.35, "z": 0.0},
+        "scale": {"x": 0.7, "y": 0.7, "z": 0.7}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.95, "g": 0.8, "b": 0.2, "a": 1.0},
+        "specular": 0.8
+      },
+      "Collider": {"shape": "sphere"},
+      "RigidBody": {"mass": 3.0}
+    },
+    {
+      "name": "pad",
+      "Transform3D": {
+        "position": {"x": 8.0, "y": 0.05, "z": 8.0},
+        "scale": {"x": 2.0, "y": 0.1, "z": 2.0}
+      },
+      "MeshRenderer": {
+        "color": {"r": 0.3, "g": 0.6, "b": 1.0, "a": 0.6},
+        "castShadows": false
+      },
+      "Collider": {"size": {"x": 1.0, "y": 20.0, "z": 1.0}, "trigger": true},
+      "Script": {"path": "scripts/pad.lua"}
+    },
+    {
+      "name": "lamp",
+      "Transform3D": {"position": {"x": -8.0, "y": 3.0, "z": -6.0}},
+      "PointLight": {
+        "color": {"r": 1.0, "g": 0.7, "b": 0.4, "a": 1.0},
+        "intensity": 3.0
+      }
+    },
+    {
+      "name": "lamp",
+      "Transform3D": {"position": {"x": 8.0, "y": 2.5, "z": 8.0}},
+      "PointLight": {
+        "color": {"r": 0.4, "g": 0.7, "b": 1.0, "a": 1.0},
+        "intensity": 2.5,
+        "range": 6.0
+      }
+    }
+  ]
+}

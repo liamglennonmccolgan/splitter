@@ -18,7 +18,9 @@ void registerCameraComponents(ComponentRegistry& registry) {
         .field("stickSpeed", &FirstPersonCamera::stickSpeed)
         .angle("pitchLimit", &FirstPersonCamera::pitchLimit)
         .field("invertY", &FirstPersonCamera::invertY)
-        .field("flySpeed", &FirstPersonCamera::flySpeed);
+        .field("flySpeed", &FirstPersonCamera::flySpeed)
+        .field("follow", &FirstPersonCamera::follow)
+        .field("offset", &FirstPersonCamera::offset);
     registry.add<OrbitCamera>("OrbitCamera")
         .field("target", &OrbitCamera::target)
         .field("focus", &OrbitCamera::focus)
@@ -81,6 +83,13 @@ void updateFirstPerson(World& world, const Input& input, float dt) {
         rig.yaw = std::remainder(rig.yaw, 2.0f * kPi);
         t.rotation = Quat::fromEuler({rig.pitch, rig.yaw, 0.0f});
 
+        if (!rig.follow.empty()) {
+            const Entity target = world.findByName(rig.follow);
+            if (const auto* followed = world.get<Transform3D>(target)) {
+                t.position = followed->position + rig.offset;
+                return;
+            }
+        }
         if (rig.flySpeed > 0.0f) {
             const Vec3 move = t.forward() * input.actionAxis("moveBack", "moveForward") +
                               t.right() * input.actionAxis("moveLeft", "moveRight") +

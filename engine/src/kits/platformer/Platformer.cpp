@@ -3,6 +3,7 @@
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/physics/Physics2D.hpp"
 #include "splitter/platform/Input.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/script/ScriptEngine.hpp"
@@ -20,11 +21,11 @@ constexpr float kSkin = 0.001f;
 } // namespace
 
 void registerComponents(ComponentRegistry& registry) {
-    registry.add<Collider2D>("Collider2D").field("size", &Collider2D::size);
-    registry.add<Body2D>("Body2D")
-        .field("velocity", &Body2D::velocity)
-        .field("grounded", &Body2D::grounded)
-        .field("onWall", &Body2D::onWall);
+    registry.add<TileCollider>("TileCollider").field("size", &TileCollider::size);
+    registry.add<TileBody>("TileBody")
+        .field("velocity", &TileBody::velocity)
+        .field("grounded", &TileBody::grounded)
+        .field("onWall", &TileBody::onWall);
     registry.add<PlatformerController>("PlatformerController")
         .field("moveSpeed", &PlatformerController::moveSpeed)
         .field("groundAcceleration", &PlatformerController::groundAcceleration)
@@ -55,7 +56,7 @@ bool isSolid(const Tilemap& map, int column, int row) {
 
 Rect boundsOf(World& world, Entity entity) {
     const auto* t = world.get<Transform2D>(entity);
-    const auto* c = world.get<Collider2D>(entity);
+    const auto* c = world.get<TileCollider>(entity);
     if (t == nullptr || c == nullptr) {
         return {};
     }
@@ -68,38 +69,64 @@ bool overlaps(Rect a, Rect b) {
            b.y < a.y + a.h;
 }
 
+namespace {
+
+/// Input, jumping, and gravity for one controller, on whichever body moves it.
+void control(World& world, Entity e, const Input& input, float dt, PlatformerController& pc,
+             Vec2& velocity, bool grounded) {
+    pc.jumped = false;
+
+    // Horizontal: accelerate toward the target speed.
+    const float move = input.actionAxis(pc.leftAction, pc.rightAction);
+    const float accel = grounded ? pc.groundAcceleration : pc.airAcceleration;
+    velocity.x = approach(velocity.x, move * pc.moveSpeed, accel * dt);
+    if (auto* sprite = world.get<Sprite>(e); sprite != nullptr && move != 0.0f) {
+        sprite->flipX = move < 0.0f;
+    }
+
+    // Jump with coyote time and input buffering, so it feels fair.
+    pc.coyoteTimer = grounded ? pc.coyoteTime : std::max(0.0f, pc.coyoteTimer - dt);
+    pc.jumpBufferTimer = input.actionPressed(pc.jumpAction)
+                             ? pc.jumpBufferTime
+                             : std::max(0.0f, pc.jumpBufferTimer - dt);
+    if (pc.jumpBufferTimer > 0.0f && pc.coyoteTimer > 0.0f) {
+        velocity.y = pc.jumpSpeed;
+        pc.jumped = true;
+        pc.jumpBufferTimer = 0.0f;
+        pc.coyoteTimer = 0.0f;
+    }
+    // Releasing jump early cuts the jump short.
+    if (velocity.y > 0.0f && !input.actionDown(pc.jumpAction) && !pc.jumped) {
+        velocity.y *= pc.jumpCutScale;
+    }
+
+    if (!grounded || pc.jumped) {
+        const float gravity = pc.gravity * (velocity.y < 0.0f ? pc.fallGravityScale : 1.0f);
+        velocity.y = std::max(velocity.y - gravity * dt, -pc.maxFallSpeed);
+    } else if (velocity.y < 0.0f) {
+        velocity.y = 0.0f;
+    }
+}
+
+} // namespace
+
 void updateControllers(World& world, const Input& input, float dt) {
-    world.each<PlatformerController, Body2D>([&](Entity e, PlatformerController& pc, Body2D& body) {
-        pc.jumped = false;
-
-        // Horizontal: accelerate toward the target speed.
-        const float move = input.actionAxis(pc.leftAction, pc.rightAction);
-        const float accel = body.grounded ? pc.groundAcceleration : pc.airAcceleration;
-        body.velocity.x = approach(body.velocity.x, move * pc.moveSpeed, accel * dt);
-        if (auto* sprite = world.get<Sprite>(e); sprite != nullptr && move != 0.0f) {
-            sprite->flipX = move < 0.0f;
-        }
-
-        // Jump with coyote time and input buffering, so it feels fair.
-        pc.coyoteTimer = body.grounded ? pc.coyoteTime : std::max(0.0f, pc.coyoteTimer - dt);
-        pc.jumpBufferTimer = input.actionPressed(pc.jumpAction)
-                                 ? pc.jumpBufferTime
-                                 : std::max(0.0f, pc.jumpBufferTimer - dt);
-        if (pc.jumpBufferTimer > 0.0f && pc.coyoteTimer > 0.0f) {
-            body.velocity.y = pc.jumpSpeed;
-            body.grounded = false;
-            pc.jumped = true;
-            pc.jumpBufferTimer = 0.0f;
-            pc.coyoteTimer = 0.0f;
-        }
-        // Releasing jump early cuts the jump short.
-        if (body.velocity.y > 0.0f && !input.actionDown(pc.jumpAction) && !pc.jumped) {
-            body.velocity.y *= pc.jumpCutScale;
-        }
-
-        const float gravity = pc.gravity * (body.velocity.y < 0.0f ? pc.fallGravityScale : 1.0f);
-        body.velocity.y = std::max(body.velocity.y - gravity * dt, -pc.maxFallSpeed);
-    });
+    world.each<PlatformerController, TileBody>(
+        [&](Entity e, PlatformerController& pc, TileBody& body) {
+            control(world, e, input, dt, pc, body.velocity, body.grounded);
+            if (pc.jumped) {
+                body.grounded = false;
+            } else if (body.grounded) {
+                // Keep pressing into the floor so moveBodies still detects it.
+                const float gravity = pc.gravity;
+                body.velocity.y = std::max(body.velocity.y - gravity * dt, -pc.maxFallSpeed);
+            }
+        });
+    world.each<PlatformerController, CharacterController2D>(
+        [&](Entity e, PlatformerController& pc, CharacterController2D& cc) {
+            cc.gravityScale = 0.0f; // the controller's own gravity applies instead
+            control(world, e, input, dt, pc, cc.velocity, cc.onGround);
+        });
 }
 
 namespace {
@@ -163,8 +190,8 @@ void moveBodies(World& world, float dt) {
         }
     });
 
-    world.each<Body2D, Transform2D>([&](Entity e, Body2D& body, Transform2D& t) {
-        const auto* collider = world.get<Collider2D>(e);
+    world.each<TileBody, Transform2D>([&](Entity e, TileBody& body, Transform2D& t) {
+        const auto* collider = world.get<TileCollider>(e);
         const Vec2 half = collider != nullptr ? collider->size * 0.5f : Vec2{0.5f, 0.5f};
         body.onWall = sweepAxis(maps, t.position, half, body.velocity.x * dt, true);
         if (body.onWall) {

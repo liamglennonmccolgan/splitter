@@ -29,6 +29,9 @@ add_library(splitter_engine
     src/render/RenderSystem3D.cpp
     # camera
     src/camera/CameraRigs.cpp
+    # physics
+    src/physics/Physics.cpp
+    src/physics/Physics2D.cpp
     # audio
     src/audio/Audio.cpp
     # script
@@ -40,6 +43,7 @@ add_library(splitter_engine
     src/runtime/Game.cpp
     # kits
     src/kits/platformer/Platformer.cpp
+    src/kits/fps/Fps.cpp
 )
 add_library(Splitter::Engine ALIAS splitter_engine)
 
@@ -51,6 +55,6 @@ target_include_directories(splitter_engine
 # Public headers never include any of them.
 target_link_libraries(splitter_engine
     PUBLIC  SDL3::SDL3
-    PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf)
+    PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf Jolt box2d)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)

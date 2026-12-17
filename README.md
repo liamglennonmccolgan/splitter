@@ -4,16 +4,17 @@ A versatile, cross-platform C++20 game engine, built to support many genres
 (isometric CRPGs, real-time strategy, first-person, platformers, and more) and to
 be easy to work on for both humans and LLM coding assistants.
 
-> Status: 2D core runtime and the 3D renderer. Input, ECS, hot-reloading
-> assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a software
-> fallback), camera rigs, audio, Lua scripting, and JSON scenes work, and a
-> small platformer runs on them. Physics, navigation, and the FPS, CRPG, and
-> RTS samples are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> Status: 2D core runtime, the 3D renderer, and physics. Input, ECS,
+> hot-reloading assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a
+> software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, each with a character controller),
+> audio, Lua scripting, and JSON scenes work, and a small platformer and a
+> first-person room run on them. Navigation and the CRPG and RTS samples are
+> next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
 Requirements: CMake 3.24+, Ninja, and a C++20 compiler (MSVC 2022, Clang 16+, or GCC 13+).
-Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, doctest) are fetched automatically on first configure.
+Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, Jolt Physics, Box2D, doctest) are fetched automatically on first configure.
 
 ```sh
 cmake --preset debug
@@ -25,13 +26,27 @@ ctest --preset debug
 On Windows, run these from a "Developer PowerShell for VS 2022" so Ninja finds MSVC.
 On Linux, install SDL3's system dependencies first (see `.github/workflows/ci.yml`).
 
+## The FPS sample
+
+```sh
+./build/debug/apps/fps/splitter_fps
+```
+
+WASD to move, mouse to look, Shift to sprint, Space to jump, left click to
+shoot (shots shove crates and balls), Escape to free the mouse, R to restart,
+Q to quit. Climb the stairs and ramp, ride the orange platform, and step on the
+blue pad. Like the platformer, it is data under `apps/fps/assets/`: the room
+is `scenes/room.json`, and shooting, the crosshair, the moving platform, and
+the pad are short Lua scripts in `scripts/`.
+
 ## The platformer sample
 
 ```sh
 ./build/debug/apps/platformer/splitter_platformer
 ```
 
-Arrow keys or A/D to run, Space to jump, R to restart, Escape to quit. A
+Arrow keys or A/D to run, Space to jump (shove the brick crates around; they run
+on 2D physics), R to restart, Escape to quit. A
 gamepad works too. The sample is almost entirely data, all under
 `apps/platformer/assets/`, and every file hot-reloads while the game runs:
 

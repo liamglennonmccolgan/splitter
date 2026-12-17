@@ -56,12 +56,28 @@ Entity ScriptCall::entity(int index) {
     return Entity::fromBits(static_cast<std::uint64_t>(bits));
 }
 
+Vec2 ScriptCall::vec2(int index) {
+    Vec2 v;
+    if (!readVec2(m_state, index, v)) {
+        fail("argument " + std::to_string(index) + " must be a vector {x, y}");
+    }
+    return v;
+}
+
 Vec3 ScriptCall::vec3(int index) {
     Vec3 v;
     if (!readVec3(m_state, index, v)) {
         fail("argument " + std::to_string(index) + " must be a vector {x, y, z}");
     }
     return v;
+}
+
+Color ScriptCall::color(int index) {
+    Color c;
+    if (!readColor(m_state, index, c)) {
+        fail("argument " + std::to_string(index) + " must be a color {r, g, b, a}");
+    }
+    return c;
 }
 
 Quat ScriptCall::quat(int index) {
@@ -72,6 +88,10 @@ Quat ScriptCall::quat(int index) {
     return q;
 }
 
+void ScriptCall::push(Vec2 value) {
+    pushVec2(m_state, value);
+    ++m_results;
+}
 void ScriptCall::push(Vec3 value) {
     pushVec3(m_state, value);
     ++m_results;
@@ -98,6 +118,15 @@ void ScriptCall::push(Entity entity) {
         lua_pushinteger(m_state, static_cast<lua_Integer>(entity.toBits()));
     } else {
         lua_pushnil(m_state);
+    }
+    ++m_results;
+}
+void ScriptCall::push(const std::vector<Entity>& entities) {
+    lua_createtable(m_state, static_cast<int>(entities.size()), 0);
+    lua_Integer i = 1;
+    for (const Entity e : entities) {
+        lua_pushinteger(m_state, static_cast<lua_Integer>(e.toBits()));
+        lua_rawseti(m_state, -2, i++);
     }
     ++m_results;
 }
@@ -325,6 +354,28 @@ bool ScriptEngine::run(std::string_view code, std::string_view chunkName) {
         return false;
     }
     return m_impl->call(0, 0, std::string(chunkName));
+}
+
+void ScriptEngine::send(Entity target, std::string_view method, Entity other) {
+    Impl& impl = *m_impl;
+    const auto it = impl.instances.find(target.toBits());
+    if (it == impl.instances.end() || !it->second.started || it->second.failed) {
+        return;
+    }
+    Impl::Instance& instance = it->second;
+    lua_State* L = impl.L;
+    const std::string name(method);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, instance.ref);
+    lua_getfield(L, -1, name.c_str());
+    if (!lua_isfunction(L, -1)) {
+        lua_pop(L, 2);
+        return;
+    }
+    lua_insert(L, -2); // function, self
+    lua_pushinteger(L, static_cast<lua_Integer>(other.toBits()));
+    if (!impl.call(2, 0, instance.path + ":" + name)) {
+        instance.failed = true;
+    }
 }
 
 void ScriptEngine::reset() {

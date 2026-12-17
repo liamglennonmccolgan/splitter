@@ -18,13 +18,13 @@ struct Tilemap;
 namespace platformer {
 
 /// An axis-aligned box centered on the entity's Transform2D position.
-struct Collider2D {
+struct TileCollider {
     Vec2 size{1.0f, 1.0f};
 };
 
 /// Moves by `velocity` each step and stops against solid tiles (see
-/// Tilemap::solid). Uses the entity's Collider2D as its shape.
-struct Body2D {
+/// Tilemap::solid). Uses the entity's TileCollider as its shape.
+struct TileBody {
     Vec2 velocity;
     /// Set by moveBodies: standing on a solid tile after this step.
     bool grounded = false;
@@ -32,7 +32,7 @@ struct Body2D {
     bool onWall = false;
 };
 
-/// Run-and-jump movement for a Body2D, driven by input actions. All speeds
+/// Run-and-jump movement for a TileBody, driven by input actions. All speeds
 /// are in units per second, accelerations in units per second squared.
 struct PlatformerController {
     float moveSpeed = 7.0f;
@@ -63,20 +63,21 @@ struct PlatformerController {
 void registerComponents(ComponentRegistry& registry);
 
 /// Adds `platformer.overlaps(a, b)` to Lua: true if the two entities'
-/// Collider2D boxes overlap.
+/// TileCollider boxes overlap.
 void bindScripts(ScriptEngine& scripts, World& world);
 
-/// Applies input, gravity, and jumping to every PlatformerController's Body2D.
+/// Applies input, gravity, and jumping to every PlatformerController, moving
+/// its TileBody (tile collision) or its CharacterController2D (Box2D physics).
 void updateControllers(World& world, const Input& input, float dt);
 
-/// Moves every Body2D and resolves collisions with solid tilemap tiles.
+/// Moves every TileBody and resolves collisions with solid tilemap tiles.
 void moveBodies(World& world, float dt);
 
 /// True if the tile at (column, row) exists and its character is in `solid`.
 bool isSolid(const Tilemap& map, int column, int row);
 
-/// World-space box of an entity's Collider2D (x, y = bottom-left).
-/// Returns a zero rect if the entity has no Collider2D or Transform2D.
+/// World-space box of an entity's TileCollider (x, y = bottom-left).
+/// Returns a zero rect if the entity has no TileCollider or Transform2D.
 Rect boundsOf(World& world, Entity entity);
 
 bool overlaps(Rect a, Rect b);

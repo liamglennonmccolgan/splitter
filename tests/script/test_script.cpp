@@ -139,3 +139,44 @@ TEST_CASE("scripts read and write 3D transforms and use math3d") {
     CHECK(t->forward().x == doctest::Approx(-1.0f));
     CHECK_FALSE(f.scripts.run("math3d.rotate(1, 2)"));
 }
+
+TEST_CASE("send calls an event method such as onContact on a started script") {
+    Fixture f("script-send");
+    f.dir.write("scripts/touchy.lua", R"(
+        local Touchy = {}
+        function Touchy:onContact(other)
+            world.set(self.entity, "Transform2D", {position = {x = world.name(other) == "rock" and 1 or -1}})
+        end
+        return Touchy)");
+    const Entity e = f.world.create();
+    f.world.add<Transform2D>(e);
+    f.world.add<Script>(e, {"scripts/touchy.lua"});
+    const Entity rock = f.world.create("rock");
+
+    f.scripts.send(e, "onContact", rock); // not started yet: ignored
+    CHECK(f.world.get<Transform2D>(e)->position.x == 0.0f);
+    f.scripts.update(0.1f);
+    f.scripts.send(e, "onContact", rock);
+    CHECK(f.world.get<Transform2D>(e)->position.x == 1.0f);
+    f.scripts.send(e, "onMissing", rock); // no such method: ignored
+    f.scripts.send(rock, "onContact", e); // no script: ignored
+    CHECK(f.scripts.errorCount() == 0);
+}
+
+TEST_CASE("native functions can return lists of entities and read colors") {
+    Fixture f("script-lists");
+    const Entity a = f.world.create("a");
+    const Entity b = f.world.create("b");
+    f.scripts.bind("test", "pair", [&](ScriptCall& call) { call.push(std::vector<Entity>{a, b}); });
+    Color seen;
+    f.scripts.bind("test", "color", [&](ScriptCall& call) { seen = call.color(1); });
+    CHECK(f.scripts.run(R"(
+        local list = test.pair()
+        assert(#list == 2 and world.name(list[1]) == "a" and world.name(list[2]) == "b")
+        test.color({r = 0.5, g = 0.25})
+    )"));
+    CHECK(seen.r == 0.5f);
+    CHECK(seen.g == 0.25f);
+    CHECK(seen.b == 1.0f);
+    CHECK(seen.a == 1.0f);
+}

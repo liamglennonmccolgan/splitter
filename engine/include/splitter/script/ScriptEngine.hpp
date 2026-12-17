@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct lua_State;
 
@@ -48,18 +49,25 @@ public:
     double number(int index);
     bool boolean(int index);
     Entity entity(int index);
+    /// A table {x, y}; missing keys are 0.
+    Vec2 vec2(int index);
     /// A table {x, y, z}; missing keys are 0.
     Vec3 vec3(int index);
     /// A table {x, y, z, w}, normalized.
     Quat quat(int index);
+    /// A table {r, g, b, a} with components 0 to 1; missing keys are 1.
+    Color color(int index);
     [[nodiscard]] bool isNil(int index) const;
 
     void push(double value);
     void push(bool value);
     void push(std::string_view value);
     void push(Entity entity);
+    void push(Vec2 value);
     void push(Vec3 value);
     void push(Quat value);
+    /// An array of entities.
+    void push(const std::vector<Entity>& entities);
     void pushNil();
 
     /// Raises a Lua error with this message after the native function returns.
@@ -106,6 +114,10 @@ public:
     /// Starts new script instances and calls `update(self, dt)` on each.
     /// The runtime calls this once per fixed simulation step.
     void update(float dt);
+
+    /// Calls `method(self, other)` on the entity's script, if it has started
+    /// and defines that method. Used for events such as `onContact`.
+    void send(Entity target, std::string_view method, Entity other);
 
     /// Drops every script instance (their `start` runs again next update).
     /// Call after replacing the world's contents, e.g. on scene reload.

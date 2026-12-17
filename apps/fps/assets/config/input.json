@@ -1,0 +1,18 @@
+{
+  "actions": {
+    "moveForward": ["Key:W", "Key:Up", "Axis:LeftY-"],
+    "moveBack": ["Key:S", "Key:Down", "Axis:LeftY+"],
+    "moveLeft": ["Key:A", "Axis:LeftX-"],
+    "moveRight": ["Key:D", "Axis:LeftX+"],
+    "lookLeft": ["Key:Left", "Axis:RightX-"],
+    "lookRight": ["Key:Right", "Axis:RightX+"],
+    "lookUp": ["Axis:RightY-"],
+    "lookDown": ["Axis:RightY+"],
+    "jump": ["Key:Space", "Pad:South"],
+    "sprint": ["Key:LeftShift", "Pad:LeftStick"],
+    "fire": ["Mouse:Left", "Axis:RightTrigger+", "Pad:RightShoulder"],
+    "restart": ["Key:R", "Pad:Back"],
+    "release": ["Key:Escape"],
+    "quit": ["Key:Q", "Pad:Start"]
+  }
+}

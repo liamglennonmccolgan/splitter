@@ -63,7 +63,8 @@ void snapshotTransforms(World& world) {
     });
 }
 
-void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha) {
+void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
+                 const std::function<void(Renderer2D&)>& overlay) {
     CameraView view;
     bool haveCamera = false;
     world.each<Camera2D, Transform2D>([&](Entity e, Camera2D& cam, Transform2D& t) {
@@ -90,6 +91,9 @@ void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textur
                           sprite.color, sprite.flipX, sprite.layer);
     });
 
+    if (overlay) {
+        overlay(renderer);
+    }
     renderer.endFrame();
 }
 
