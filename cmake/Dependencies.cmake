@@ -124,3 +124,15 @@ FetchContent_Declare(JoltPhysics
     SOURCE_SUBDIR  Build
     SYSTEM)
 FetchContent_MakeAvailable(JoltPhysics)
+
+# --- Box2D: 2D rigid bodies, ray casts, sensors ---------------------------------
+# Used only inside engine/src/physics; public headers never include it. As a
+# FetchContent dependency it builds just the library (no samples or tests).
+# Its wide SIMD solver picks AVX2 at run time, so binaries still run on any x86-64 CPU.
+set(BOX2D_COMPILE_WARNING_AS_ERROR OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(box2d
+    GIT_REPOSITORY https://github.com/erincatto/box2d.git
+    GIT_TAG        v3.2.0
+    GIT_SHALLOW    TRUE
+    SYSTEM)
+FetchContent_MakeAvailable(box2d)

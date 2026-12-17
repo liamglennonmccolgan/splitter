@@ -20,11 +20,11 @@ constexpr float kSkin = 0.001f;
 } // namespace
 
 void registerComponents(ComponentRegistry& registry) {
-    registry.add<Collider2D>("Collider2D").field("size", &Collider2D::size);
-    registry.add<Body2D>("Body2D")
-        .field("velocity", &Body2D::velocity)
-        .field("grounded", &Body2D::grounded)
-        .field("onWall", &Body2D::onWall);
+    registry.add<TileCollider>("TileCollider").field("size", &TileCollider::size);
+    registry.add<TileBody>("TileBody")
+        .field("velocity", &TileBody::velocity)
+        .field("grounded", &TileBody::grounded)
+        .field("onWall", &TileBody::onWall);
     registry.add<PlatformerController>("PlatformerController")
         .field("moveSpeed", &PlatformerController::moveSpeed)
         .field("groundAcceleration", &PlatformerController::groundAcceleration)
@@ -55,7 +55,7 @@ bool isSolid(const Tilemap& map, int column, int row) {
 
 Rect boundsOf(World& world, Entity entity) {
     const auto* t = world.get<Transform2D>(entity);
-    const auto* c = world.get<Collider2D>(entity);
+    const auto* c = world.get<TileCollider>(entity);
     if (t == nullptr || c == nullptr) {
         return {};
     }
@@ -69,7 +69,8 @@ bool overlaps(Rect a, Rect b) {
 }
 
 void updateControllers(World& world, const Input& input, float dt) {
-    world.each<PlatformerController, Body2D>([&](Entity e, PlatformerController& pc, Body2D& body) {
+    world.each<PlatformerController, TileBody>([&](Entity e, PlatformerController& pc,
+                                                   TileBody& body) {
         pc.jumped = false;
 
         // Horizontal: accelerate toward the target speed.
@@ -163,8 +164,8 @@ void moveBodies(World& world, float dt) {
         }
     });
 
-    world.each<Body2D, Transform2D>([&](Entity e, Body2D& body, Transform2D& t) {
-        const auto* collider = world.get<Collider2D>(e);
+    world.each<TileBody, Transform2D>([&](Entity e, TileBody& body, Transform2D& t) {
+        const auto* collider = world.get<TileCollider>(e);
         const Vec2 half = collider != nullptr ? collider->size * 0.5f : Vec2{0.5f, 0.5f};
         body.onWall = sweepAxis(maps, t.position, half, body.velocity.x * dt, true);
         if (body.onWall) {

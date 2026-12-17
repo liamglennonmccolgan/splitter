@@ -56,6 +56,14 @@ Entity ScriptCall::entity(int index) {
     return Entity::fromBits(static_cast<std::uint64_t>(bits));
 }
 
+Vec2 ScriptCall::vec2(int index) {
+    Vec2 v;
+    if (!readVec2(m_state, index, v)) {
+        fail("argument " + std::to_string(index) + " must be a vector {x, y}");
+    }
+    return v;
+}
+
 Vec3 ScriptCall::vec3(int index) {
     Vec3 v;
     if (!readVec3(m_state, index, v)) {
@@ -80,6 +88,10 @@ Quat ScriptCall::quat(int index) {
     return q;
 }
 
+void ScriptCall::push(Vec2 value) {
+    pushVec2(m_state, value);
+    ++m_results;
+}
 void ScriptCall::push(Vec3 value) {
     pushVec3(m_state, value);
     ++m_results;

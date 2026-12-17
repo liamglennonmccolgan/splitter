@@ -279,7 +279,7 @@ TEST_CASE("triggers report characters and bodies entering them") {
     CHECK(world.get<Transform3D>(player)->position.x > 3.5f);
 }
 
-TEST_CASE("mesh colliders are static triangle meshes") {
+TEST_CASE("static mesh colliders use exact triangles") {
     World world;
     PhysicsWorld physics;
     const Entity ground = world.create("ground");
@@ -290,9 +290,6 @@ TEST_CASE("mesh colliders are static triangle meshes") {
     c.shape = "mesh";
     c.mesh = "plane"; // 1 m square, scaled to 4 m
     world.add<Collider>(ground, c);
-    RigidBody rb;
-    rb.motion = "dynamic"; // ignored with a warning
-    world.add<RigidBody>(ground, rb);
     const Entity ball = world.create("ball");
     Transform3D bt;
     bt.position = {1.5f, 3.0f, 0.0f};
@@ -302,6 +299,78 @@ TEST_CASE("mesh colliders are static triangle meshes") {
     world.add<Collider>(ball, sphere);
     world.add<RigidBody>(ball);
     run(physics, world, 120);
-    CHECK(world.get<Transform3D>(ground)->position.y == doctest::Approx(0.0f));
     CHECK(world.get<Transform3D>(ball)->position.y == doctest::Approx(0.5f).epsilon(0.03));
+}
+
+TEST_CASE("dynamic mesh colliders become convex hulls, one per model part") {
+    World world;
+    PhysicsWorld physics;
+    // An L-shaped model in two parts: a long flat slab and a post at one end.
+    physics.setMeshSource([](std::string_view name) -> std::vector<MeshData> {
+        if (name != "models/l.glb") {
+            return {};
+        }
+        MeshData slab = primitives::box({3.0f, 0.5f, 1.0f});
+        MeshData post;
+        post.append(primitives::box({0.5f, 2.0f, 1.0f}), Mat4::translation({1.25f, 1.25f, 0.0f}));
+        return {slab, post};
+    });
+    floorAt(world);
+    const Entity l = world.create("l");
+    Transform3D lt;
+    lt.position = {0.0f, 2.0f, 0.0f};
+    world.add<Transform3D>(l, lt);
+    Collider c;
+    c.shape = "mesh";
+    c.mesh = "models/l.glb";
+    world.add<Collider>(l, c);
+    world.add<RigidBody>(l);
+    run(physics, world, 240);
+    // It lands on its slab. A single hull around both parts would rest the
+    // same way, so also check the hollow under the L's arm is empty.
+    CHECK(world.get<Transform3D>(l)->position.y == doctest::Approx(0.25f).epsilon(0.05));
+    const Vec3 at = world.get<Transform3D>(l)->position;
+    auto probe = physics.raycast(at + Vec3{-1.0f, 3.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 10.0f);
+    REQUIRE(probe);
+    CHECK(probe->entity == l);
+    CHECK(probe->point.y == doctest::Approx(0.5f).epsilon(0.05)); // top of the slab, not a hull
+}
+
+TEST_CASE("convex colliders wrap a mesh, and kinematic meshes carry bodies") {
+    World world;
+    PhysicsWorld physics;
+    floorAt(world);
+    const Entity rock = world.create("rock");
+    Transform3D rt;
+    rt.position = {-3.0f, 2.0f, 0.0f};
+    world.add<Transform3D>(rock, rt);
+    Collider convex;
+    convex.shape = "convex";
+    convex.mesh = "sphere";
+    world.add<Collider>(rock, convex);
+    world.add<RigidBody>(rock);
+
+    const Entity lift = world.create("lift");
+    Transform3D pt;
+    pt.position = {3.0f, 0.5f, 0.0f};
+    pt.scale = {3.0f, 1.0f, 3.0f};
+    world.add<Transform3D>(lift, pt);
+    Collider mesh;
+    mesh.shape = "mesh";
+    mesh.mesh = "plane";
+    world.add<Collider>(lift, mesh);
+    RigidBody kinematic;
+    kinematic.motion = "kinematic";
+    world.add<RigidBody>(lift, kinematic);
+    const Entity crate = crateAt(world, {3.0f, 1.2f, 0.0f});
+
+    run(physics, world, 60);
+    CHECK(world.get<Transform3D>(rock)->position.y == doctest::Approx(0.5f).epsilon(0.05));
+    CHECK(world.get<Transform3D>(crate)->position.y == doctest::Approx(1.0f).epsilon(0.05));
+    // Raise the lift; the crate rides up with it.
+    for (int i = 0; i < 60; ++i) {
+        world.get<Transform3D>(lift)->position.y += 1.0f / 60.0f;
+        physics.step(world, kDt);
+    }
+    CHECK(world.get<Transform3D>(crate)->position.y == doctest::Approx(2.0f).epsilon(0.05));
 }

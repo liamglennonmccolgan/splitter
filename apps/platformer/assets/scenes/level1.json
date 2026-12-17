@@ -43,8 +43,8 @@
         "layer": 10
       },
       "Script": {"path": "scripts/player.lua"},
-      "Collider2D": {"size": {"x": 0.7, "y": 0.85}},
-      "Body2D": {},
+      "TileCollider": {"size": {"x": 0.7, "y": 0.85}},
+      "TileBody": {},
       "PlatformerController": {}
     },
     {
@@ -57,7 +57,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -69,7 +69,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -81,7 +81,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -93,7 +93,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -105,7 +105,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -117,7 +117,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -129,7 +129,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -141,7 +141,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -153,7 +153,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -165,7 +165,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "coin",
@@ -177,7 +177,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/coin.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 0.6}}
+      "TileCollider": {"size": {"x": 0.6, "y": 0.6}}
     },
     {
       "name": "goal",
@@ -188,7 +188,7 @@
         "layer": 5
       },
       "Script": {"path": "scripts/goal.lua"},
-      "Collider2D": {"size": {"x": 0.6, "y": 1.0}}
+      "TileCollider": {"size": {"x": 0.6, "y": 1.0}}
     }
   ]
 }

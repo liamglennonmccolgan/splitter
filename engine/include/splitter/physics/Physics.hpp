@@ -12,6 +12,7 @@
 
 #include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/Entity.hpp"
+#include "splitter/physics/Contacts.hpp"
 #include "splitter/render/Mesh.hpp"
 
 #include <functional>
@@ -29,7 +30,9 @@ class World;
 /// The shape of a solid entity, centered on its Transform3D (plus `offset`)
 /// and scaled by the transform's scale.
 struct Collider {
-    /// "box", "sphere", "capsule" (upright), "cylinder" (upright), or "mesh".
+    /// "box", "sphere", "capsule" (upright), "cylinder" (upright), "mesh", or
+    /// "convex" (the smallest convex shape around a mesh: cheap, and fine for
+    /// rocks, crates, and props).
     std::string shape = "box";
     /// Box size in meters (full width, height, depth).
     Vec3 size{1.0f, 1.0f, 1.0f};
@@ -37,8 +40,11 @@ struct Collider {
     float radius = 0.5f;
     /// Capsule and cylinder total height, including a capsule's rounded ends.
     float height = 2.0f;
-    /// For "mesh": a built-in shape or a .gltf/.glb file. Empty uses the
-    /// entity's MeshRenderer mesh. Mesh colliders are always static.
+    /// For "mesh" and "convex": a built-in shape or a .gltf/.glb file. Empty
+    /// uses the entity's MeshRenderer mesh. A static or kinematic "mesh" uses
+    /// the exact triangles. A dynamic one becomes one convex hull per model
+    /// part, because simulated bodies need convex pieces: split a model into
+    /// parts (meshes in the glTF) to make its collision fit concave shapes.
     std::string mesh;
     Vec3 offset;
     float friction = 0.5f;
@@ -99,17 +105,11 @@ struct RayHit {
     float distance = 0.0f;
 };
 
-/// A pair of entities that started touching (or overlapping, for triggers)
-/// during the last step.
-struct ContactEvent {
-    Entity a;
-    Entity b;
-};
-
 class PhysicsWorld {
 public:
-    /// Turns a "mesh" collider's name into triangles, e.g. by loading the model.
-    using MeshSource = std::function<std::optional<MeshData>(std::string_view name)>;
+    /// Turns a "mesh" collider's name into triangles, one MeshData per model
+    /// part, e.g. by loading the model. Empty if it cannot be loaded.
+    using MeshSource = std::function<std::vector<MeshData>(std::string_view name)>;
 
     PhysicsWorld();
     ~PhysicsWorld();

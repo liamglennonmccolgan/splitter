@@ -5,6 +5,7 @@
 #include "splitter/audio/Audio.hpp"
 #include "splitter/core/Application.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/physics/Contacts.hpp"
 #include "splitter/platform/Input.hpp"
 #include "splitter/render/Renderer2D.hpp"
 #include "splitter/render/Renderer3D.hpp"
@@ -69,15 +70,17 @@ struct GameSettings {
 ///   camera.ray(x, y) -> origin, direction      (through a pixel)
 ///   camera.pickGround(x, y [, height]) -> point (where that ray meets a level plane, or nil)
 ///   camera.toScreen(point) -> x, y              (nil if behind the camera)
+/// and in every game (vectors are {x, y} in 2D games and {x, y, z} in 3D ones):
 ///   physics.raycast(origin, direction [, maxDistance [, ignore]])
 ///       -> entity, point, normal, distance       (nil if nothing is hit)
-///   physics.overlapSphere(center, radius) -> {entities}
+///   physics.overlap(center, radius) -> {entities}  (inside a circle or sphere)
 ///   physics.impulse(entity, impulse [, point])  (push a dynamic body)
 ///   physics.gravity() -> vector, physics.setGravity(vector)
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;
 class PhysicsWorld;
+class PhysicsWorld2D;
 
 class Game : public Application {
 public:
@@ -93,6 +96,8 @@ public:
     [[nodiscard]] RenderAssets3D* renderAssets3D() { return m_renderAssets3D.get(); }
     /// Rigid bodies and characters. Null in 2D games.
     [[nodiscard]] PhysicsWorld* physics() { return m_physics.get(); }
+    /// 2D rigid bodies. Null in 3D games.
+    [[nodiscard]] PhysicsWorld2D* physics2D() { return m_physics2D.get(); }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -133,6 +138,8 @@ private:
     void bindEngineScripts();
     void bind3DScripts();
     void bindPhysicsScripts();
+    void bindPhysics2DScripts();
+    void dispatchContacts(const std::vector<ContactEvent>& contacts);
     bool loadInputMap();
     /// Frees GPU and audio resources while SDL is still running.
     void releaseDevices();
@@ -146,6 +153,7 @@ private:
     Renderer3D m_renderer3D;
     std::unique_ptr<RenderAssets3D> m_renderAssets3D;
     std::unique_ptr<PhysicsWorld> m_physics;
+    std::unique_ptr<PhysicsWorld2D> m_physics2D;
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;

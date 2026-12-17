@@ -32,8 +32,8 @@ Entity makePlayer(World& world, Vec2 position) {
     Transform2D t;
     t.position = position;
     world.add<Transform2D>(e, t);
-    world.add<Collider2D>(e, {{0.8f, 0.8f}});
-    world.add<Body2D>(e);
+    world.add<TileCollider>(e, {{0.8f, 0.8f}});
+    world.add<TileBody>(e);
     world.add<PlatformerController>(e);
     return e;
 }
@@ -63,7 +63,7 @@ TEST_CASE("bodies fall onto solid tiles and stand on them") {
     step(world, input, 120);
     const auto& t = *world.get<Transform2D>(p);
     CHECK(t.position.y == doctest::Approx(1.4f).epsilon(0.01)); // floor top + half height
-    CHECK(world.get<Body2D>(p)->grounded);
+    CHECK(world.get<TileBody>(p)->grounded);
 }
 
 TEST_CASE("walls stop horizontal movement") {
@@ -75,7 +75,7 @@ TEST_CASE("walls stop horizontal movement") {
     step(world, input, 120);
     const float x = world.get<Transform2D>(p)->position.x;
     CHECK(x == doctest::Approx(6.0f - 0.4f).epsilon(0.01)); // wall's left edge minus half width
-    CHECK(world.get<Body2D>(p)->onWall);
+    CHECK(world.get<TileBody>(p)->onWall);
 }
 
 TEST_CASE("a buffered jump fires on landing and reaches the expected height") {
@@ -95,7 +95,7 @@ TEST_CASE("a buffered jump fires on landing and reaches the expected height") {
     }
     // v^2 / 2g with the default tuning, about 2.2 units above the standing height.
     CHECK(peak - 1.4f == doctest::Approx(13.0f * 13.0f / (2.0f * 38.0f)).epsilon(0.05));
-    CHECK(world.get<Body2D>(p)->grounded);
+    CHECK(world.get<TileBody>(p)->grounded);
 }
 
 TEST_CASE("collider boxes overlap only when they touch") {

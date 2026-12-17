@@ -15,7 +15,7 @@ function Coin:update(dt)
   if player and platformer.overlaps(self.entity, player) then
     audio.play("sounds/coin.wav", 0.7)
     world.destroy(self.entity)
-    local left = #world.each("Collider2D") - 2 -- minus the player and the goal
+    local left = #world.each("TileCollider") - 2 -- minus the player and the goal
     log("Coin! " .. left .. " left")
   end
 end

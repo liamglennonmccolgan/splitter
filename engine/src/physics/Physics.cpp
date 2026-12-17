@@ -22,10 +22,12 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -305,8 +307,60 @@ struct PhysicsWorld::Impl {
         bi.DestroyBody(record.id);
     }
 
+    static std::vector<MeshData> loadMeshParts(World& world, Entity entity, const Collider& c,
+                                               const MeshSource& meshSource) {
+        std::string name = c.mesh;
+        if (name.empty()) {
+            if (const auto* renderer = world.get<MeshRenderer>(entity)) {
+                name = renderer->mesh;
+            }
+        }
+        std::vector<MeshData> parts;
+        if (meshSource) {
+            parts = meshSource(name);
+        }
+        if (parts.empty()) {
+            if (auto primitive = primitives::byName(name)) {
+                parts.push_back(std::move(*primitive));
+            }
+        }
+        std::erase_if(parts, [](const MeshData& m) { return m.triangleCount() == 0; });
+        if (parts.empty()) {
+            log::warn("Collider mesh '{}' on '{}' could not be loaded", name, world.nameOf(entity));
+        }
+        return parts;
+    }
+
+    static JPH::ShapeSettings::ShapeResult triangleMesh(const std::vector<MeshData>& parts,
+                                                        Vec3 scale) {
+        JPH::VertexList vertices;
+        JPH::IndexedTriangleList triangles;
+        for (const MeshData& mesh : parts) {
+            const auto base = static_cast<JPH::uint32>(vertices.size());
+            for (const Vertex3D& v : mesh.vertices) {
+                vertices.push_back(JPH::Float3(v.position.x * scale.x, v.position.y * scale.y,
+                                               v.position.z * scale.z));
+            }
+            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+                triangles.push_back(JPH::IndexedTriangle(base + mesh.indices[i],
+                                                         base + mesh.indices[i + 1],
+                                                         base + mesh.indices[i + 2]));
+            }
+        }
+        return JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create();
+    }
+
+    static JPH::ShapeSettings::ShapeResult convexHull(const MeshData& mesh, Vec3 scale) {
+        JPH::Array<JPH::Vec3> points;
+        points.reserve(mesh.vertices.size());
+        for (const Vertex3D& v : mesh.vertices) {
+            points.push_back(toJolt(mul(v.position, scale)));
+        }
+        return JPH::ConvexHullShapeSettings(points).Create();
+    }
+
     JPH::ShapeRefC buildShape(World& world, Entity entity, const Collider& c, Vec3 scale,
-                              const MeshSource& meshSource) {
+                              JPH::EMotionType motion, const MeshSource& meshSource) {
         JPH::ShapeSettings::ShapeResult result;
         const float radialScale = maxAbs(scale.x, scale.z);
         if (c.shape == "box") {
@@ -326,43 +380,49 @@ struct PhysicsWorld::Impl {
             const float r = c.radius * radialScale;
             const float half = c.height * std::abs(scale.y) * 0.5f;
             result = JPH::CylinderShapeSettings(half, r, std::min({0.05f, r, half})).Create();
-        } else if (c.shape == "mesh") {
-            std::string name = c.mesh;
-            if (name.empty()) {
-                if (const auto* renderer = world.get<MeshRenderer>(entity)) {
-                    name = renderer->mesh;
-                }
-            }
-            std::optional<MeshData> mesh;
-            if (meshSource) {
-                mesh = meshSource(name);
-            }
-            if (!mesh) {
-                mesh = primitives::byName(name);
-            }
-            if (!mesh || mesh->triangleCount() == 0) {
-                log::warn("Collider mesh '{}' on '{}' could not be loaded", name,
-                          world.nameOf(entity));
+        } else if (c.shape == "mesh" || c.shape == "convex") {
+            std::vector<MeshData> parts = loadMeshParts(world, entity, c, meshSource);
+            if (parts.empty()) {
                 return nullptr;
             }
-            JPH::VertexList vertices;
-            vertices.reserve(mesh->vertices.size());
-            for (const Vertex3D& v : mesh->vertices) {
-                vertices.push_back(JPH::Float3(v.position.x * scale.x, v.position.y * scale.y,
-                                               v.position.z * scale.z));
+            if (c.shape == "convex") {
+                // One hull around the whole model.
+                MeshData merged;
+                for (const MeshData& part : parts) {
+                    merged.append(part);
+                }
+                return finishShape(world, entity, c, scale, convexHull(merged, scale));
             }
-            JPH::IndexedTriangleList triangles;
-            triangles.reserve(mesh->triangleCount());
-            for (std::size_t i = 0; i + 2 < mesh->indices.size(); i += 3) {
-                triangles.push_back(JPH::IndexedTriangle(mesh->indices[i], mesh->indices[i + 1],
-                                                         mesh->indices[i + 2]));
+            if (motion != JPH::EMotionType::Dynamic) {
+                // Exact triangles. Static or moved by code (kinematic).
+                return finishShape(world, entity, c, scale, triangleMesh(parts, scale));
             }
-            result = JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create();
+            // Simulated bodies need convex pieces: one hull per model part.
+            if (parts.size() == 1) {
+                return finishShape(world, entity, c, scale, convexHull(parts.front(), scale));
+            }
+            JPH::StaticCompoundShapeSettings compound;
+            for (const MeshData& part : parts) {
+                auto hull = convexHull(part, scale);
+                if (hull.HasError()) {
+                    log::warn("Collider mesh part on '{}' skipped: {}", world.nameOf(entity),
+                              hull.GetError().c_str());
+                    continue;
+                }
+                compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), hull.Get());
+            }
+            result = compound.Create();
         } else {
-            log::warn("Collider shape '{}' on '{}' is not box, sphere, capsule, cylinder, or mesh",
+            log::warn("Collider shape '{}' on '{}' is not box, sphere, capsule, cylinder, mesh, "
+                      "or convex",
                       c.shape, world.nameOf(entity));
             return nullptr;
         }
+        return finishShape(world, entity, c, scale, result);
+    }
+
+    static JPH::ShapeRefC finishShape(World& world, Entity entity, const Collider& c, Vec3 scale,
+                                      const JPH::ShapeSettings::ShapeResult& result) {
         if (result.HasError()) {
             log::warn("Collider on '{}': {}", world.nameOf(entity), result.GetError().c_str());
             return nullptr;
@@ -381,7 +441,8 @@ struct PhysicsWorld::Impl {
     bool createBody(World& world, Entity entity, const Transform3D& t, BodyRecord& record,
                     const MeshSource& meshSource, const RigidBody* rb) {
         const BodyKey& key = record.key;
-        JPH::ShapeRefC shape = buildShape(world, entity, key.collider, t.scale, meshSource);
+        JPH::ShapeRefC shape =
+            buildShape(world, entity, key.collider, t.scale, key.motion, meshSource);
         if (shape == nullptr) {
             return false;
         }
@@ -408,7 +469,18 @@ struct PhysicsWorld::Impl {
                                     JPH::EAllowedDOFs::TranslationY |
                                     JPH::EAllowedDOFs::TranslationZ;
         }
-        if (motion == JPH::EMotionType::Dynamic && key.mass > 0.0f) {
+        if (motion != JPH::EMotionType::Static && shape->MustBeStatic()) {
+            // Triangle meshes have no volume to compute mass from; use their bounds.
+            const JPH::AABox bounds = shape->GetLocalBounds();
+            JPH::MassProperties mass;
+            const JPH::Vec3 size = JPH::Vec3::sMax(bounds.GetSize(), JPH::Vec3::sReplicate(0.1f));
+            mass.SetMassAndInertiaOfSolidBox(size, 1000.0f); // density of water
+            if (key.mass > 0.0f) {
+                mass.ScaleToMass(key.mass);
+            }
+            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+            settings.mMassPropertiesOverride = mass;
+        } else if (motion == JPH::EMotionType::Dynamic && key.mass > 0.0f) {
             settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
             settings.mMassPropertiesOverride.mMass = key.mass;
         }
@@ -457,13 +529,6 @@ struct PhysicsWorld::Impl {
                 key.lockRotation = rb->lockRotation;
             }
             auto found = bodies.find(e.toBits());
-            if (key.collider.shape == "mesh" && key.motion != JPH::EMotionType::Static) {
-                if (found == bodies.end()) {
-                    log::warn("Mesh collider on '{}' must be static; ignoring its RigidBody",
-                              world.nameOf(e));
-                }
-                key.motion = JPH::EMotionType::Static;
-            }
             if (found != bodies.end() && !found->second.key.sameAs(key)) {
                 removeBody(found->second);
                 bodies.erase(found);

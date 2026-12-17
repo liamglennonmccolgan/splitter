@@ -19,7 +19,7 @@ function Player:update(dt)
   if pos.y < -4 then
     log("Fell off the world; back to the start")
     world.set(self.entity, "Transform2D", {position = self.spawn})
-    world.set(self.entity, "Body2D", {velocity = {x = 0, y = 0}})
+    world.set(self.entity, "TileBody", {velocity = {x = 0, y = 0}})
   end
 
   if input.pressed("restart") then

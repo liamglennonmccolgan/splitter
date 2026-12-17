@@ -49,6 +49,8 @@ public:
     double number(int index);
     bool boolean(int index);
     Entity entity(int index);
+    /// A table {x, y}; missing keys are 0.
+    Vec2 vec2(int index);
     /// A table {x, y, z}; missing keys are 0.
     Vec3 vec3(int index);
     /// A table {x, y, z, w}, normalized.
@@ -61,6 +63,7 @@ public:
     void push(bool value);
     void push(std::string_view value);
     void push(Entity entity);
+    void push(Vec2 value);
     void push(Vec3 value);
     void push(Quat value);
     /// An array of entities.

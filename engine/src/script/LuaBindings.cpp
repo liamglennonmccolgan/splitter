@@ -64,6 +64,12 @@ bool readNumberKey(lua_State* L, int table, const char* key, float& out) {
 
 } // namespace
 
+void pushVec2(lua_State* L, Vec2 v) {
+    lua_createtable(L, 0, 2);
+    setNumber(L, "x", v.x);
+    setNumber(L, "y", v.y);
+}
+
 void pushVec3(lua_State* L, Vec3 v) {
     lua_createtable(L, 0, 3);
     setNumber(L, "x", v.x);
@@ -77,6 +83,14 @@ void pushQuat(lua_State* L, Quat q) {
     setNumber(L, "y", q.y);
     setNumber(L, "z", q.z);
     setNumber(L, "w", q.w);
+}
+
+bool readVec2(lua_State* L, int index, Vec2& out) {
+    index = lua_absindex(L, index);
+    if (!lua_istable(L, index)) {
+        return false;
+    }
+    return readNumberKey(L, index, "x", out.x) && readNumberKey(L, index, "y", out.y);
 }
 
 bool readVec3(lua_State* L, int index, Vec3& out) {

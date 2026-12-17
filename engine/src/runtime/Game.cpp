@@ -4,6 +4,7 @@
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/physics/Physics.hpp"
+#include "splitter/physics/Physics2D.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/Model.hpp"
@@ -93,6 +94,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerRender3DComponents(registry);
     registerCameraComponents(registry);
     registerPhysicsComponents(registry);
+    registerPhysics2DComponents(registry);
     registerScriptComponents(registry);
     registerComponents(registry);
 }
@@ -115,30 +117,33 @@ bool Game::onStart() {
         m_renderer.setUnderlay([this] { m_renderer3D.render(); });
         bind3DScripts();
         m_physics = std::make_unique<PhysicsWorld>();
-        m_physics->setMeshSource([this](std::string_view name) -> std::optional<MeshData> {
+        m_physics->setMeshSource([this](std::string_view name) -> std::vector<MeshData> {
             if (auto primitive = primitives::byName(name)) {
-                return primitive;
+                return {std::move(*primitive)};
             }
             const std::string path(name);
             const auto bytes = m_assets.readText(path);
             if (!bytes) {
-                return std::nullopt;
+                return {};
             }
             std::string error;
-            const auto model = loadGltf(
+            auto model = loadGltf(
                 *bytes, path, [this](std::string_view p) { return m_assets.readText(p); }, &error);
             if (!model) {
                 log::error("{}: {}", path, error);
-                return std::nullopt;
+                return {};
             }
-            MeshData merged;
-            for (const ModelPart& part : model->parts) {
-                merged.append(part.mesh);
+            std::vector<MeshData> parts;
+            parts.reserve(model->parts.size());
+            for (ModelPart& part : model->parts) {
+                parts.push_back(std::move(part.mesh));
             }
-            merged.computeBounds();
-            return merged;
+            return parts;
         });
         bindPhysicsScripts();
+    } else {
+        m_physics2D = std::make_unique<PhysicsWorld2D>();
+        bindPhysics2DScripts();
     }
     if (!config().headless) {
         m_audioDevice.open(m_mixer);
@@ -196,6 +201,9 @@ bool Game::loadScene(std::string_view assetPath) {
     m_uiRects.clear();
     if (m_physics) {
         m_physics->clear();
+    }
+    if (m_physics2D) {
+        m_physics2D->clear();
     }
     scene::load(m_world, *text);
 
@@ -303,6 +311,64 @@ void Game::bind3DScripts() {
     });
 }
 
+void Game::dispatchContacts(const std::vector<ContactEvent>& contacts) {
+    for (const ContactEvent& c : contacts) {
+        // A handler may destroy either entity.
+        if (m_world.alive(c.a) && m_world.alive(c.b)) {
+            m_scripts->send(c.a, "onContact", c.b);
+        }
+        if (m_world.alive(c.a) && m_world.alive(c.b)) {
+            m_scripts->send(c.b, "onContact", c.a);
+        }
+    }
+}
+
+void Game::bindPhysics2DScripts() {
+    m_scripts->bind("physics", "raycast", [this](ScriptCall& call) {
+        const Vec2 origin = call.vec2(1);
+        const Vec2 direction = call.vec2(2);
+        const float maxDistance = call.isNil(3) ? 1000.0f : static_cast<float>(call.number(3));
+        const Entity ignore = call.isNil(4) ? kNullEntity : call.entity(4);
+        if (call.failed()) {
+            return;
+        }
+        if (const auto hit = m_physics2D->raycast(origin, direction, maxDistance, ignore)) {
+            call.push(hit->entity);
+            call.push(hit->point);
+            call.push(hit->normal);
+            call.push(static_cast<double>(hit->distance));
+        } else {
+            call.pushNil();
+        }
+    });
+    m_scripts->bind("physics", "overlap", [this](ScriptCall& call) {
+        const Vec2 center = call.vec2(1);
+        const auto radius = static_cast<float>(call.number(2));
+        if (!call.failed()) {
+            call.push(m_physics2D->overlapCircle(center, radius));
+        }
+    });
+    m_scripts->bind("physics", "impulse", [this](ScriptCall& call) {
+        const Entity entity = call.entity(1);
+        const Vec2 impulse = call.vec2(2);
+        std::optional<Vec2> point;
+        if (!call.isNil(3)) {
+            point = call.vec2(3);
+        }
+        if (!call.failed()) {
+            m_physics2D->addImpulse(entity, impulse, point);
+        }
+    });
+    m_scripts->bind("physics", "gravity",
+                    [this](ScriptCall& call) { call.push(m_physics2D->gravity()); });
+    m_scripts->bind("physics", "setGravity", [this](ScriptCall& call) {
+        const Vec2 gravity = call.vec2(1);
+        if (!call.failed()) {
+            m_physics2D->setGravity(gravity);
+        }
+    });
+}
+
 void Game::bindPhysicsScripts() {
     m_scripts->bind("physics", "raycast", [this](ScriptCall& call) {
         const Vec3 origin = call.vec3(1);
@@ -321,7 +387,7 @@ void Game::bindPhysicsScripts() {
             call.pushNil();
         }
     });
-    m_scripts->bind("physics", "overlapSphere", [this](ScriptCall& call) {
+    m_scripts->bind("physics", "overlap", [this](ScriptCall& call) {
         const Vec3 center = call.vec3(1);
         const auto radius = static_cast<float>(call.number(2));
         if (!call.failed()) {
@@ -365,15 +431,11 @@ void Game::onFixedUpdate(double step) {
     m_scripts->update(dt);
     if (m_physics) {
         m_physics->step(m_world, dt);
-        for (const ContactEvent& c : m_physics->contacts()) {
-            // A handler may destroy either entity.
-            if (m_world.alive(c.a) && m_world.alive(c.b)) {
-                m_scripts->send(c.a, "onContact", c.b);
-            }
-            if (m_world.alive(c.a) && m_world.alive(c.b)) {
-                m_scripts->send(c.b, "onContact", c.a);
-            }
-        }
+        dispatchContacts(m_physics->contacts());
+    }
+    if (m_physics2D) {
+        m_physics2D->step(m_world, dt);
+        dispatchContacts(m_physics2D->contacts());
     }
     CameraRigContext rigs;
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
@@ -435,6 +497,7 @@ void Game::releaseDevices() {
     m_textures.reset();
     m_renderAssets3D.reset();
     m_physics.reset();
+    m_physics2D.reset();
     m_renderer.setUnderlay(nullptr);
     m_renderer3D.shutdown();
     m_renderer.shutdown();

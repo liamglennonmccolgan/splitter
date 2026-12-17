@@ -12,7 +12,9 @@ add_executable(splitter_tests
     render/test_renderer3d.cpp
     camera/test_camera_rigs.cpp
     physics/test_physics.cpp
+    physics/test_physics2d.cpp
     runtime/test_game3d.cpp
+    runtime/test_game_physics.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp

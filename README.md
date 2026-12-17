@@ -6,7 +6,7 @@ be easy to work on for both humans and LLM coding assistants.
 
 > Status: 2D core runtime, the 3D renderer, and physics. Input, ECS,
 > hot-reloading assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a
-> software fallback), camera rigs, Jolt physics with a character controller,
+> software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, with a 3D character controller),
 > audio, Lua scripting, and JSON scenes work, and a small platformer and a
 > first-person room run on them. Navigation and the CRPG and RTS samples are
 > next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
@@ -14,7 +14,7 @@ be easy to work on for both humans and LLM coding assistants.
 ## Building
 
 Requirements: CMake 3.24+, Ninja, and a C++20 compiler (MSVC 2022, Clang 16+, or GCC 13+).
-Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, Jolt Physics, doctest) are fetched automatically on first configure.
+Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, Jolt Physics, Box2D, doctest) are fetched automatically on first configure.
 
 ```sh
 cmake --preset debug
