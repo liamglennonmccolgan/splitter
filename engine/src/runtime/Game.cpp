@@ -3,6 +3,8 @@
 #include "splitter/camera/CameraRigs.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
+#include "splitter/nav/GridNav.hpp"
+#include "splitter/nav/Navigation.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
 #include "splitter/render/Components.hpp"
@@ -95,6 +97,8 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerCameraComponents(registry);
     registerPhysicsComponents(registry);
     registerPhysics2DComponents(registry);
+    registerNavComponents(registry);
+    registerGridNavComponents(registry);
     registerScriptComponents(registry);
     registerComponents(registry);
 }
@@ -117,33 +121,16 @@ bool Game::onStart() {
         m_renderer.setUnderlay([this] { m_renderer3D.render(); });
         bind3DScripts();
         m_physics = std::make_unique<PhysicsWorld>();
-        m_physics->setMeshSource([this](std::string_view name) -> std::vector<MeshData> {
-            if (auto primitive = primitives::byName(name)) {
-                return {std::move(*primitive)};
-            }
-            const std::string path(name);
-            const auto bytes = m_assets.readText(path);
-            if (!bytes) {
-                return {};
-            }
-            std::string error;
-            auto model = loadGltf(
-                *bytes, path, [this](std::string_view p) { return m_assets.readText(p); }, &error);
-            if (!model) {
-                log::error("{}: {}", path, error);
-                return {};
-            }
-            std::vector<MeshData> parts;
-            parts.reserve(model->parts.size());
-            for (ModelPart& part : model->parts) {
-                parts.push_back(std::move(part.mesh));
-            }
-            return parts;
-        });
+        m_physics->setMeshSource([this](std::string_view name) { return loadMeshParts(name); });
+        m_nav = std::make_unique<NavWorld>();
+        m_nav->setMeshSource([this](std::string_view name) { return loadMeshParts(name); });
         bindPhysicsScripts();
+        bindNavScripts();
     } else {
         m_physics2D = std::make_unique<PhysicsWorld2D>();
+        m_gridNav = std::make_unique<GridNav>();
         bindPhysics2DScripts();
+        bindGridNavScripts();
     }
     if (!config().headless) {
         m_audioDevice.open(m_mixer);
@@ -161,6 +148,30 @@ bool Game::onStart() {
     }
     log::info("Game '{}' started from '{}'", m_settings.title, m_settings.assetRoot);
     return true;
+}
+
+std::vector<MeshData> Game::loadMeshParts(std::string_view name) {
+    if (auto primitive = primitives::byName(name)) {
+        return {std::move(*primitive)};
+    }
+    const std::string path(name);
+    const auto bytes = m_assets.readText(path);
+    if (!bytes) {
+        return {};
+    }
+    std::string error;
+    auto model =
+        loadGltf(*bytes, path, [this](std::string_view p) { return m_assets.readText(p); }, &error);
+    if (!model) {
+        log::error("{}: {}", path, error);
+        return {};
+    }
+    std::vector<MeshData> parts;
+    parts.reserve(model->parts.size());
+    for (ModelPart& part : model->parts) {
+        parts.push_back(std::move(part.mesh));
+    }
+    return parts;
 }
 
 bool Game::loadInputMap() {
@@ -204,6 +215,12 @@ bool Game::loadScene(std::string_view assetPath) {
     }
     if (m_physics2D) {
         m_physics2D->clear();
+    }
+    if (m_nav) {
+        m_nav->clear();
+    }
+    if (m_gridNav) {
+        m_gridNav->clear();
     }
     scene::load(m_world, *text);
 
@@ -415,6 +432,102 @@ void Game::bindPhysicsScripts() {
     });
 }
 
+void Game::bindNavScripts() {
+    m_scripts->bind("nav", "setDestination", [this](ScriptCall& call) {
+        const Entity entity = call.entity(1);
+        const Vec3 point = call.vec3(2);
+        if (call.failed()) {
+            return;
+        }
+        auto* agent = m_world.get<NavAgent>(entity);
+        if (agent != nullptr) {
+            agent->destination = point;
+            agent->moving = true;
+        }
+        call.push(agent != nullptr);
+    });
+    m_scripts->bind("nav", "stop", [this](ScriptCall& call) {
+        const Entity entity = call.entity(1);
+        if (auto* agent = call.failed() ? nullptr : m_world.get<NavAgent>(entity)) {
+            agent->moving = false;
+        }
+    });
+    m_scripts->bind("nav", "findPath", [this](ScriptCall& call) {
+        const Vec3 from = call.vec3(1);
+        const Vec3 to = call.vec3(2);
+        if (call.failed()) {
+            return;
+        }
+        m_nav->update(m_world);
+        if (auto path = m_nav->findPath(from, to)) {
+            call.push(*path);
+        } else {
+            call.pushNil();
+        }
+    });
+    m_scripts->bind("nav", "nearest", [this](ScriptCall& call) {
+        const Vec3 point = call.vec3(1);
+        const float range = call.isNil(2) ? 2.0f : static_cast<float>(call.number(2));
+        if (call.failed()) {
+            return;
+        }
+        m_nav->update(m_world);
+        if (const auto p = m_nav->nearestPoint(point, range)) {
+            call.push(*p);
+        } else {
+            call.pushNil();
+        }
+    });
+    m_scripts->bind("nav", "randomPoint", [this](ScriptCall& call) {
+        const Vec3 center = call.isNil(1) ? Vec3{} : call.vec3(1);
+        const float radius = call.isNil(2) ? 0.0f : static_cast<float>(call.number(2));
+        if (call.failed()) {
+            return;
+        }
+        m_nav->update(m_world);
+        if (const auto p = m_nav->randomPoint(center, radius)) {
+            call.push(*p);
+        } else {
+            call.pushNil();
+        }
+    });
+}
+
+void Game::bindGridNavScripts() {
+    m_scripts->bind("nav", "setDestination", [this](ScriptCall& call) {
+        const Entity entity = call.entity(1);
+        const Vec2 point = call.vec2(2);
+        if (call.failed()) {
+            return;
+        }
+        auto* agent = m_world.get<NavAgent2D>(entity);
+        if (agent != nullptr) {
+            agent->destination = point;
+            agent->moving = true;
+        }
+        call.push(agent != nullptr);
+    });
+    m_scripts->bind("nav", "stop", [this](ScriptCall& call) {
+        const Entity entity = call.entity(1);
+        if (auto* agent = call.failed() ? nullptr : m_world.get<NavAgent2D>(entity)) {
+            agent->moving = false;
+        }
+    });
+    m_scripts->bind("nav", "findPath", [this](ScriptCall& call) {
+        const Vec2 from = call.vec2(1);
+        const Vec2 to = call.vec2(2);
+        const bool diagonal = call.isNil(3) || call.boolean(3);
+        if (call.failed()) {
+            return;
+        }
+        if (auto path = GridNav::findPath(m_world, from, to, diagonal)) {
+            call.push(*path);
+        } else {
+            call.pushNil();
+        }
+    });
+}
+
 void Game::setMouseCaptured(bool captured) {
     if (window() != nullptr) {
         SDL_SetWindowRelativeMouseMode(window(), captured);
@@ -429,6 +542,12 @@ void Game::onFixedUpdate(double step) {
     snapshotTransforms3D(m_world);
     onSimulate(dt);
     m_scripts->update(dt);
+    if (m_nav) {
+        m_nav->step(m_world, dt);
+    }
+    if (m_gridNav) {
+        m_gridNav->step(m_world, dt);
+    }
     if (m_physics) {
         m_physics->step(m_world, dt);
         dispatchContacts(m_physics->contacts());
@@ -498,6 +617,8 @@ void Game::releaseDevices() {
     m_renderAssets3D.reset();
     m_physics.reset();
     m_physics2D.reset();
+    m_nav.reset();
+    m_gridNav.reset();
     m_renderer.setUnderlay(nullptr);
     m_renderer3D.shutdown();
     m_renderer.shutdown();

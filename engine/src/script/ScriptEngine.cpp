@@ -130,6 +130,24 @@ void ScriptCall::push(const std::vector<Entity>& entities) {
     }
     ++m_results;
 }
+void ScriptCall::push(const std::vector<Vec2>& points) {
+    lua_createtable(m_state, static_cast<int>(points.size()), 0);
+    lua_Integer i = 1;
+    for (const Vec2 p : points) {
+        pushVec2(m_state, p);
+        lua_rawseti(m_state, -2, i++);
+    }
+    ++m_results;
+}
+void ScriptCall::push(const std::vector<Vec3>& points) {
+    lua_createtable(m_state, static_cast<int>(points.size()), 0);
+    lua_Integer i = 1;
+    for (const Vec3 p : points) {
+        pushVec3(m_state, p);
+        lua_rawseti(m_state, -2, i++);
+    }
+    ++m_results;
+}
 void ScriptCall::pushNil() {
     lua_pushnil(m_state);
     ++m_results;

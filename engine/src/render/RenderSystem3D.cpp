@@ -152,7 +152,11 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         material.unlit = mr.unlit;
         material.castShadows = mr.castShadows;
         material.specular = mr.specular;
-        renderer.draw(*model, blended(world, e, now, alpha).matrix(), material);
+        Mat4 matrix = blended(world, e, now, alpha).matrix();
+        if (lengthSquared(mr.offset) > 0.0f) {
+            matrix = matrix * Mat4::translation(mr.offset);
+        }
+        renderer.draw(*model, matrix, material);
     });
 
     renderer.endFrame();

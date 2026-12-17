@@ -4,17 +4,18 @@ A versatile, cross-platform C++20 game engine, built to support many genres
 (isometric CRPGs, real-time strategy, first-person, platformers, and more) and to
 be easy to work on for both humans and LLM coding assistants.
 
-> Status: 2D core runtime, the 3D renderer, and physics. Input, ECS,
+> Status: 2D core runtime, the 3D renderer, physics, and navigation. Input, ECS,
 > hot-reloading assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a
 > software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, each with a character controller),
-> audio, Lua scripting, and JSON scenes work, and a small platformer and a
-> first-person room run on them. Navigation and the CRPG and RTS samples are
-> next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> navmesh pathfinding with crowds (Recast & Detour) and tilemap pathfinding,
+> audio, Lua scripting, and JSON scenes work, and a small platformer, a
+> first-person room, and an isometric village run on them. Large unit counts
+> and the RTS sample are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
 Requirements: CMake 3.24+, Ninja, and a C++20 compiler (MSVC 2022, Clang 16+, or GCC 13+).
-Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, Jolt Physics, Box2D, doctest) are fetched automatically on first configure.
+Dependencies (SDL3, Lua, nlohmann/json, stb, cgltf, Jolt Physics, Box2D, Recast & Detour, doctest) are fetched automatically on first configure.
 
 ```sh
 cmake --preset debug
@@ -25,6 +26,21 @@ ctest --preset debug
 
 On Windows, run these from a "Developer PowerShell for VS 2022" so Ninja finds MSVC.
 On Linux, install SDL3's system dependencies first (see `.github/workflows/ci.yml`).
+
+## The isometric RPG sample
+
+```sh
+./build/debug/apps/crpg/splitter_crpg
+```
+
+Left click to walk the hero (the blue figure) anywhere in the village; a dotted
+line shows the way. Q and E turn the camera, the mouse wheel zooms, G opens and
+shuts the gate in the wall, R restarts, Escape quits. The hero walks around
+houses and trees, prefers the long way round the mud, and steers past the
+villagers, who wander on their own. With the gate shut, the far side cannot be
+reached and the hero stops as close as it can; open it and the same click gets
+there. There is no game-specific C++: the village is `scenes/village.json`
+and the hero, villagers, and gate are Lua scripts in `apps/crpg/assets/scripts/`.
 
 ## The FPS sample
 

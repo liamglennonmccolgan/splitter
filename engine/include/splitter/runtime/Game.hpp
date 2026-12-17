@@ -55,8 +55,8 @@ struct GameSettings {
 /// hot reload, the 2D and 3D renderers, audio, Lua scripts, and scene files together.
 ///
 /// Each fixed step runs, in order: onSimulate() (your C++ systems), every
-/// entity's Lua script, then camera rigs. Each frame then renders the world:
-/// 3D first, then 2D sprites and UI on top.
+/// entity's Lua script, navigation agents, physics, then camera rigs. Each frame then renders the
+/// world: 3D first, then 2D sprites and UI on top.
 ///
 /// Scripts get these extra functions on top of ScriptEngine's:
 ///   audio.play(path [, volume [, loop]]) -> voice, audio.playing(voice),
@@ -76,11 +76,19 @@ struct GameSettings {
 ///   physics.overlap(center, radius) -> {entities}  (inside a circle or sphere)
 ///   physics.impulse(entity, impulse [, point])  (push a dynamic body)
 ///   physics.gravity() -> vector, physics.setGravity(vector)
+///   nav.setDestination(entity, point) -> ok      (walk a NavAgent or NavAgent2D there)
+///   nav.stop(entity)
+///   nav.findPath(from, to) -> {points}           (nil if there is no way to start)
+/// and, in 3D games:
+///   nav.nearest(point [, range]) -> point        (closest point on the navmesh, or nil)
+///   nav.randomPoint([center, radius]) -> point   (a random walkable point, or nil)
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;
 class PhysicsWorld;
 class PhysicsWorld2D;
+class NavWorld;
+class GridNav;
 
 class Game : public Application {
 public:
@@ -98,6 +106,10 @@ public:
     [[nodiscard]] PhysicsWorld* physics() { return m_physics.get(); }
     /// 2D rigid bodies. Null in 3D games.
     [[nodiscard]] PhysicsWorld2D* physics2D() { return m_physics2D.get(); }
+    /// Navmesh and NavAgents. Null in 2D games.
+    [[nodiscard]] NavWorld* nav() { return m_nav.get(); }
+    /// Tilemap paths and NavAgent2Ds. Null in 3D games.
+    [[nodiscard]] GridNav* gridNav() { return m_gridNav.get(); }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -139,6 +151,10 @@ private:
     void bind3DScripts();
     void bindPhysicsScripts();
     void bindPhysics2DScripts();
+    void bindNavScripts();
+    void bindGridNavScripts();
+    /// A model's triangles, one MeshData per part, for colliders and the navmesh.
+    std::vector<MeshData> loadMeshParts(std::string_view name);
     void dispatchContacts(const std::vector<ContactEvent>& contacts);
     bool loadInputMap();
     /// Frees GPU and audio resources while SDL is still running.
@@ -154,6 +170,8 @@ private:
     std::unique_ptr<RenderAssets3D> m_renderAssets3D;
     std::unique_ptr<PhysicsWorld> m_physics;
     std::unique_ptr<PhysicsWorld2D> m_physics2D;
+    std::unique_ptr<NavWorld> m_nav;
+    std::unique_ptr<GridNav> m_gridNav;
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;
