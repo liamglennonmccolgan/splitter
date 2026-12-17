@@ -167,6 +167,50 @@ world is left untouched. `tests/apps/test_platformer_sample.cpp` fails if a
 sample scene is not in canonical form, and writes the canonical version for
 you to copy over.
 
+### Prefabs
+
+A prefab is a JSON file holding one entity in the same form as a scene entry
+(`prefabs/coin.json` in the platformer). An entity becomes an instance with a
+`Prefab` component:
+
+```json
+{"Prefab": {"path": "prefabs/coin.json"}, "Transform2D": {"position": {"x": 9.5, "y": 3.5}}}
+```
+
+Loading applies the prefab's name and components first, then the instance's
+own, so an instance overrides any field, adds components, or removes one with
+`"Sprite": null`. A prefab can name another prefab (a variant: a gold coin is
+a coin with another texture), up to 16 deep. Saving writes only what an
+instance changed (field by field), so editing the prefab file changes every
+instance that did not override that field, and the editor keeps the link
+when it saves. Prefab files hot-reload: editing one reloads the scene.
+Scripts spawn instances with `world.spawnPrefab(path [, position])`, C++ with
+`Game::spawnPrefab`. A prefab holds one entity; groups of entities wait for
+entity parenting.
+
+## Save games
+
+`save.game(slot)` writes the whole world (in scene format, with prefab
+instances saved as their changes), the scene path, the time scale, and each
+script's `self:onSave()` table. `save.loadGame(slot)` replaces the world at
+the end of the step; each script runs `start` and then `self:onLoad(state)`
+with what it saved. Script `self` state is not saved automatically, because
+it can hold things that do not survive a reload (entity handles, functions);
+`onSave` says what matters. Store entity names, not handles.
+
+Scripts can also keep any data in slots with `save.write(slot, table)`,
+`save.read(slot)`, `save.exists`, `save.delete`, and `save.list`: settings,
+unlocks, or progress across levels. Tables are stored as JSON.
+
+`SaveStore` (`splitter/runtime/SaveStore.hpp`) keeps one JSON file per slot
+in the platform's per-user data folder (`SDL_GetPrefPath`; override with
+`GameSettings::saveDirectory`). Slot names are letters, digits, `-` and `_`
+only, so a script can never write outside it. Writes go to a temporary file
+first, then replace the slot, so a crash mid-save leaves the old save intact.
+On the web, slots live in the browser's IndexedDB (Emscripten's IDBFS,
+mounted at `/saves`); saves from earlier visits load asynchronously during
+the first frames.
+
 ## Scripting
 
 Lua scripts attach to entities through the `Script` component. A script file
@@ -179,7 +223,8 @@ Scripts see a sandboxed API: `world` (find, spawn, destroy, get, set, has,
 remove, each), `input` (down, pressed, released, axis, mouse, mouseDelta,
 wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `log`, and
 `require` for other files in the assets folder. The runtime adds `audio`,
-`scene`, `game` (quit, setTimeScale, timeScale), `input.captureMouse`, `ui`
+`scene`, `game` (quit, setTimeScale, timeScale), `save` (see "Save games"),
+`world.spawnPrefab`, `input.captureMouse`, `ui`
 (rect, text, measureText, size: screen rectangles and text for a HUD, drawn
 until the next step; and the document functions in "Game UI"), and in 3D games `camera` (ray, pickGround,
 toScreen). Every game gets `physics` (raycast, overlap, impulse, gravity,
@@ -565,4 +610,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; then prefabs and save games, skeletal animation from glTF, animation state machines, PBR materials, lighting and post-processing, particles, networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; then skeletal animation from glTF, animation state machines, PBR materials, lighting and post-processing, particles, networking.

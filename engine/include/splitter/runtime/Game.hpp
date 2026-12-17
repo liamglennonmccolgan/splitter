@@ -11,6 +11,7 @@
 #include "splitter/render/Renderer3D.hpp"
 #include "splitter/render/Text.hpp"
 #include "splitter/render/Texture.hpp"
+#include "splitter/scene/Scene.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
 #include <memory>
@@ -44,6 +45,8 @@ struct GameSettings {
     bool use3D = false;
     /// Watch asset files and reload them when they change on disk.
     bool hotReload = true;
+    /// Folder for save games. Empty uses the platform's per-user data folder.
+    std::string saveDirectory;
 
     /// Reads `<assetRoot>/game.json`. Returns nullopt and fills `error` on failure.
     static std::optional<GameSettings> load(const std::string& assetRoot,
@@ -93,6 +96,7 @@ class NavWorld;
 class GridNav;
 class TextRenderer;
 class UiSystem;
+class SaveStore;
 
 /// An add-on that watches and steers a running Game without the game's code
 /// knowing about it. The editor is one; a profiler, a replay recorder, or a
@@ -160,6 +164,20 @@ public:
     /// scene.load, which waits for the end of the step. On error the current
     /// world is kept.
     bool loadScene(std::string_view assetPath);
+    /// Creates an entity from a prefab file (see scene::Prefab). kNullEntity on error.
+    Entity spawnPrefab(std::string_view assetPath, std::string* error = nullptr);
+    /// Reads prefab files from this game's assets (for scene::load and scene::save).
+    [[nodiscard]] PrefabReader prefabReader();
+
+    /// Save slots for this game (see SaveStore).
+    [[nodiscard]] SaveStore& saves();
+    /// Saves the world, the current scene path, the time scale, and every
+    /// script's `onSave()` table to a slot. Returns false on failure.
+    bool saveGame(std::string_view slot);
+    /// Loads a slot written by saveGame: at the end of the current step (or
+    /// now, outside a step), the world is replaced and each script gets
+    /// `onLoad(state)` after `start`. Returns false if the slot is missing.
+    bool loadGame(std::string_view slot);
     /// Replaces the world with scene JSON that is not (or not yet) a file: an
     /// editor's undo step, a level restored after play-testing, a generated
     /// level. A non-empty `assetPath` becomes currentScene() and is watched for
@@ -226,6 +244,8 @@ private:
     /// Sends clicks and form changes from UI documents to their entities' scripts.
     void dispatchUiEvents();
     void bindUiDocumentScripts();
+    void bindSaveScripts();
+    void applyPendingSave();
     bool loadInputMap();
     /// Frees GPU and audio resources while SDL is still running.
     void releaseDevices();
@@ -257,6 +277,10 @@ private:
     float m_timeScale = 1.0f;
     std::string m_scenePath;
     AssetManager::WatchId m_sceneWatch = 0;
+    std::vector<AssetManager::WatchId> m_prefabWatches;
+    std::unique_ptr<SaveStore> m_saves;
+    std::optional<std::string> m_pendingSave;
+    std::vector<Entity> m_loadedEntities;
     AssetManager::WatchId m_inputWatch = 0;
     std::optional<std::string> m_pendingScene;
     struct UiRect {

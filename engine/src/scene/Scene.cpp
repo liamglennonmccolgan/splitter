@@ -5,6 +5,7 @@
 #include "json/Json.hpp"
 
 #include <cmath>
+#include <map>
 #include <vector>
 
 namespace splitter::scene {
@@ -161,6 +162,44 @@ bool readField(const FieldInfo& field, const Value& v, void* c) {
     return false;
 }
 
+/// Checks one entity object against the registry. `null` for a component
+/// means "remove it" (an instance taking something away from its prefab).
+bool validateEntity(const ComponentRegistry& registry, const Value& entity,
+                    const std::string& where, std::string& error) {
+    if (!entity.is_object()) {
+        error = where + " is not an object";
+        return false;
+    }
+    for (const auto& [key, value] : entity.items()) {
+        if (key == "name") {
+            if (!value.is_string()) {
+                error = where + ": \"name\" must be a string";
+                return false;
+            }
+            continue;
+        }
+        const ComponentInfo* info = registry.find(key);
+        if (info == nullptr || key == "Name") {
+            error = where + ": unknown component \"" + key + "\"";
+            return false;
+        }
+        if (value.is_null() && key != "Prefab") {
+            continue;
+        }
+        if (!value.is_object()) {
+            error = where + ": \"" + key + "\" must be an object";
+            return false;
+        }
+        for (const auto& [fieldName, fieldValue] : value.items()) {
+            if (info->field(fieldName) == nullptr) {
+                error = where + ": " + key + " has no field \"" + fieldName + "\"";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 /// Checks a scene document against the registry before touching the world,
 /// so a typo in a hand-edited file never leaves a half-loaded scene.
 bool validate(const ComponentRegistry& registry, const Value& doc, std::string& error) {
@@ -170,49 +209,132 @@ bool validate(const ComponentRegistry& registry, const Value& doc, std::string& 
     }
     std::size_t index = 0;
     for (const auto& entity : doc["entities"]) {
-        const std::string where = "entity " + std::to_string(index++);
-        if (!entity.is_object()) {
-            error = where + " is not an object";
+        if (!validateEntity(registry, entity, "entity " + std::to_string(index++), error)) {
             return false;
-        }
-        for (const auto& [key, value] : entity.items()) {
-            if (key == "name") {
-                if (!value.is_string()) {
-                    error = where + ": \"name\" must be a string";
-                    return false;
-                }
-                continue;
-            }
-            const ComponentInfo* info = registry.find(key);
-            if (info == nullptr || key == "Name") {
-                error = where + ": unknown component \"" + key + "\"";
-                return false;
-            }
-            if (!value.is_object()) {
-                error = where + ": \"" + key + "\" must be an object";
-                return false;
-            }
-            for (const auto& [fieldName, fieldValue] : value.items()) {
-                if (info->field(fieldName) == nullptr) {
-                    error = where + ": " + key + " has no field \"" + fieldName + "\"";
-                    return false;
-                }
-            }
         }
     }
     return true;
 }
 
+/// The prefab path an entity object refers to, or empty.
+std::string prefabPathOf(const Value& entity) {
+    if (!entity.contains("Prefab")) {
+        return {};
+    }
+    const Value& prefab = entity["Prefab"];
+    if (!prefab.is_object() || !prefab.contains("path") || !prefab["path"].is_string()) {
+        return {};
+    }
+    return prefab["path"].get<std::string>();
+}
+
+/// Applies entity objects (with their prefabs) to entities. Shared by
+/// scene loading, prefab instancing, and the prefab baseline used when saving.
+class Applier {
+public:
+    Applier(const ComponentRegistry& registry, const LoadOptions& options)
+        : m_registry(registry), m_options(options) {}
+
+    /// Parsed and validated prefab, or null with error() set.
+    const Value* prefab(const std::string& path) {
+        if (const auto it = m_cache.find(path); it != m_cache.end()) {
+            return &it->second;
+        }
+        if (!m_options.prefabs) {
+            m_error = "prefab \"" + path + "\" used, but prefabs cannot be read here";
+            return nullptr;
+        }
+        const auto text = m_options.prefabs(path);
+        if (!text) {
+            m_error = "cannot read prefab \"" + path + "\"";
+            return nullptr;
+        }
+        std::string message;
+        auto doc = json::parse(*text, &message);
+        if (!doc) {
+            m_error = path + ": " + message;
+            return nullptr;
+        }
+        if (!validateEntity(m_registry, *doc, path, message)) {
+            m_error = message;
+            return nullptr;
+        }
+        if (m_options.prefabsUsed != nullptr) {
+            m_options.prefabsUsed->push_back(path);
+        }
+        return &m_cache.emplace(path, std::move(*doc)).first->second;
+    }
+
+    /// Applies `doc` to `e`: first its prefab (recursively, so prefabs can be
+    /// variants of other prefabs), then its own name and components.
+    bool apply(World& world, Entity e, const Value& doc, const std::string& where, int depth = 0) {
+        if (const std::string path = prefabPathOf(doc); !path.empty()) {
+            if (depth >= kMaxDepth) {
+                m_error = where + ": prefabs nest too deeply (a prefab may include itself)";
+                return false;
+            }
+            const Value* base = prefab(path);
+            if (base == nullptr || !apply(world, e, *base, path, depth + 1)) {
+                return false;
+            }
+        }
+        if (doc.contains("name")) {
+            world.add<Name>(e, Name{doc["name"].get<std::string>()});
+        }
+        for (const auto& [key, value] : doc.items()) {
+            if (key == "name") {
+                continue;
+            }
+            const ComponentInfo* info = m_registry.find(key);
+            if (value.is_null()) {
+                info->remove(world, e);
+                continue;
+            }
+            info->getOrAdd(world, e);
+            for (const auto& [fieldName, fieldValue] : value.items()) {
+                const FieldInfo* field = info->field(fieldName);
+                // Re-fetch: adding a component of the same type elsewhere may move it.
+                if (!readField(*field, fieldValue, info->get(world, e))) {
+                    m_error = where + ": " + key + "." + fieldName + " has the wrong type";
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] const std::string& error() const { return m_error; }
+
+private:
+    static constexpr int kMaxDepth = 16;
+    const ComponentRegistry& m_registry;
+    const LoadOptions& m_options;
+    std::map<std::string, Value> m_cache;
+    std::string m_error;
+};
+
+/// Fields of `component` that differ from `baseline`, as a JSON object.
+Value changedFields(const ComponentInfo& info, void* component, void* baseline) {
+    Value fields = Value::object();
+    for (const auto& field : info.fields) {
+        Value value = writeField(field, component);
+        if (value != writeField(field, baseline)) {
+            fields[field.name] = std::move(value);
+        }
+    }
+    return fields;
+}
+
 } // namespace
 
-bool load(World& world, std::string_view text, std::string* error) {
-    std::string message;
+bool load(World& world, std::string_view text, std::string* error, const LoadOptions& options) {
     auto fail = [&](std::string m) {
         if (error != nullptr) {
             *error = std::move(m);
         }
         return false;
     };
+    std::string message;
     const auto doc = json::parse(text, &message);
     if (!doc) {
         return fail(message);
@@ -222,69 +344,105 @@ bool load(World& world, std::string_view text, std::string* error) {
     }
 
     // Types are checked while applying; on failure, undo by destroying what we made.
+    Applier applier(world.registry(), options);
     std::vector<Entity> created;
     std::size_t index = 0;
     for (const auto& entityDoc : (*doc)["entities"]) {
-        const Entity e = entityDoc.contains("name")
-                             ? world.create(entityDoc["name"].get<std::string>())
-                             : world.create();
+        const Entity e = world.create();
         created.push_back(e);
-        for (const auto& [key, value] : entityDoc.items()) {
-            if (key == "name") {
-                continue;
+        if (!applier.apply(world, e, entityDoc, "entity " + std::to_string(index++))) {
+            for (const Entity c : created) {
+                world.destroy(c);
             }
-            const ComponentInfo* info = world.registry().find(key);
-            void* component = info->getOrAdd(world, e);
-            for (const auto& [fieldName, fieldValue] : value.items()) {
-                const FieldInfo* field = info->field(fieldName);
-                // Re-fetch: adding a component of the same type elsewhere may move it.
-                component = info->get(world, e);
-                if (!readField(*field, fieldValue, component)) {
-                    for (const Entity c : created) {
-                        world.destroy(c);
-                    }
-                    return fail("entity " + std::to_string(index) + ": " + key + "." + fieldName +
-                                " has the wrong type");
-                }
-            }
+            return fail(applier.error());
         }
-        ++index;
+    }
+    if (options.created != nullptr) {
+        *options.created = std::move(created);
     }
     return true;
 }
 
-std::string save(const World& constWorld) {
+Entity instantiate(World& world, std::string_view prefabPath, const PrefabReader& prefabs,
+                   std::string* error) {
+    LoadOptions options;
+    options.prefabs = prefabs;
+    Applier applier(world.registry(), options);
+    Value doc = Value::object();
+    doc["Prefab"] = Value{{"path", std::string(prefabPath)}};
+    const Entity e = world.create();
+    if (!applier.apply(world, e, doc, std::string(prefabPath))) {
+        world.destroy(e);
+        if (error != nullptr) {
+            *error = applier.error();
+        }
+        return kNullEntity;
+    }
+    return e;
+}
+
+std::string save(const World& constWorld, const PrefabReader& prefabs,
+                 std::vector<Entity>* written) {
     // Reading components through the registry needs a mutable world; nothing is modified.
     World& world = const_cast<World&>(constWorld);
     const ComponentRegistry& registry = world.registry();
+    LoadOptions options;
+    options.prefabs = prefabs;
+    Applier applier(registry, options);
 
     Value entities = Value::array();
     for (const Entity e : world.entities()) {
+        // An instance saves only what differs from its prefab: build the prefab
+        // in a scratch world (registrations are shared through the registry).
+        World scratch;
+        Entity base = kNullEntity;
+        if (const Prefab* prefab = world.get<Prefab>(e); prefab != nullptr && prefabs) {
+            base = scratch.create();
+            Value link = Value::object();
+            link["Prefab"] = Value{{"path", prefab->path}};
+            if (!applier.apply(scratch, base, link, prefab->path)) {
+                base = kNullEntity; // unreadable prefab: save the entity in full
+            }
+        }
+
         Value entityDoc = Value::object();
-        if (const auto name = world.nameOf(e); !name.empty()) {
+        const std::string_view name = world.nameOf(e);
+        const std::string_view baseName = base.valid() ? scratch.nameOf(base) : std::string_view{};
+        if (!name.empty() && name != baseName) {
             entityDoc["name"] = std::string(name);
         }
+        // The prefab link comes first: it says where everything else starts from.
+        if (const Prefab* prefab = world.get<Prefab>(e)) {
+            entityDoc["Prefab"] = Value{{"path", prefab->path}};
+        }
         for (const auto& info : registry.all()) {
-            if (info->name == "Name") {
+            if (info->name == "Name" || info->name == "Prefab") {
                 continue;
             }
             void* component = info->get(world, e);
+            void* baseline = base.valid() ? info->get(scratch, base) : nullptr;
             if (component == nullptr) {
+                if (baseline != nullptr) {
+                    entityDoc[info->name] = nullptr; // removed from this instance
+                }
+                continue;
+            }
+            if (baseline != nullptr) {
+                Value fields = changedFields(*info, component, baseline);
+                if (!fields.empty()) {
+                    entityDoc[info->name] = std::move(fields);
+                }
                 continue;
             }
             // Only fields that differ from the defaults are written, so files stay short.
             const auto defaults = info->makeDefault();
-            Value fields = Value::object();
-            for (const auto& field : info->fields) {
-                Value value = writeField(field, component);
-                if (value != writeField(field, defaults.get())) {
-                    fields[field.name] = std::move(value);
-                }
-            }
-            entityDoc[info->name] = std::move(fields);
+            entityDoc[info->name] = changedFields(*info, component, defaults.get());
         }
         if (!entityDoc.empty()) {
             entities.push_back(std::move(entityDoc));
+            if (written != nullptr) {
+                written->push_back(e);
+            }
         }
     }
     Value doc = Value::object();
@@ -293,3 +451,11 @@ std::string save(const World& constWorld) {
 }
 
 } // namespace splitter::scene
+
+namespace splitter {
+
+void registerSceneComponents(ComponentRegistry& registry) {
+    registry.add<Prefab>("Prefab").field("path", &Prefab::path);
+}
+
+} // namespace splitter

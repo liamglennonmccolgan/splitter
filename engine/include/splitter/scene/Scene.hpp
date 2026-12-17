@@ -1,12 +1,48 @@
 #pragma once
 
+#include "splitter/ecs/Entity.hpp"
+
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace splitter {
 
+class ComponentRegistry;
 class World;
+
+/// Marks an entity as an instance of a prefab: a JSON file holding one entity
+/// (name and components) to reuse across scenes. When a scene loads, the
+/// prefab's components are applied first, then the instance's own, so the
+/// instance overrides any field; `"Sprite": null` removes a prefab's
+/// component. A prefab can itself name a Prefab (a variant of another).
+/// Saving writes only what an instance changed, so editing the prefab file
+/// updates every instance.
+struct Prefab {
+    /// Asset path of the prefab file, e.g. "prefabs/coin.json".
+    std::string path;
+};
+
+/// Reads a prefab file's text by asset path.
+using PrefabReader = std::function<std::optional<std::string>(std::string_view assetPath)>;
+
+namespace scene {
+
+struct LoadOptions {
+    /// Needed for scenes that use prefabs.
+    PrefabReader prefabs;
+    /// If set, receives the created entities in file order.
+    std::vector<Entity>* created = nullptr;
+    /// If set, receives the path of every prefab read (for hot reload).
+    std::vector<std::string>* prefabsUsed = nullptr;
+};
+
+} // namespace scene
+
+/// Registers Prefab.
+void registerSceneComponents(ComponentRegistry& registry);
 
 /// Scene files are JSON lists of entities with their components, using the
 /// names registered in the world's ComponentRegistry:
@@ -30,10 +66,19 @@ namespace scene {
 
 /// Adds the scene's entities to `world`. On error returns false, fills
 /// `error`, and leaves the world unchanged.
-bool load(World& world, std::string_view json, std::string* error = nullptr);
+bool load(World& world, std::string_view json, std::string* error = nullptr,
+          const LoadOptions& options = {});
 
-/// Serializes every entity in `world` that has at least one registered component.
-std::string save(const World& world);
+/// Creates one entity from a prefab file (with a Prefab component naming it).
+/// Returns kNullEntity and fills `error` if the prefab cannot be used.
+Entity instantiate(World& world, std::string_view prefabPath, const PrefabReader& prefabs,
+                   std::string* error = nullptr);
+
+/// Serializes every entity in `world` that has at least one registered
+/// component. With `prefabs`, prefab instances save only their changes.
+/// `written`, if given, receives the saved entities in file order.
+std::string save(const World& world, const PrefabReader& prefabs = {},
+                 std::vector<Entity>* written = nullptr);
 
 } // namespace scene
 } // namespace splitter

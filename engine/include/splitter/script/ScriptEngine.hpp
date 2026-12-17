@@ -68,6 +68,11 @@ public:
     std::optional<std::string> optString(int index, const char* key);
     std::optional<Vec2> optVec2(int index, const char* key);
     std::optional<Color> optColor(int index, const char* key);
+    /// The argument (a table, number, string, or boolean) as JSON text.
+    /// Tables with keys 1..n become arrays, other tables objects; functions
+    /// and other non-data values are left out. Records an error for
+    /// tables nested more than 64 deep (or containing themselves).
+    std::string json(int index);
 
     void push(double value);
     void push(bool value);
@@ -76,6 +81,9 @@ public:
     void push(Vec2 value);
     void push(Vec3 value);
     void push(Quat value);
+    /// Pushes JSON text as Lua values (objects and arrays become tables).
+    /// Pushes nil if the text is not valid JSON.
+    void pushJson(std::string_view json);
     /// An array of entities.
     void push(const std::vector<Entity>& entities);
     /// A list of {x, y} or {x, y, z} tables (paths, polygons).
@@ -135,6 +143,13 @@ public:
     /// `{type = "click", id = "play"}`. Used for events such as `onUi`.
     void send(Entity target, std::string_view method,
               const std::vector<std::pair<std::string, std::string>>& event);
+
+    /// Calls `self:onSave()` on the entity's script and returns the table it
+    /// returned as JSON, or nullopt if it has no onSave or returned nothing.
+    std::optional<std::string> saveState(Entity entity);
+    /// After the entity's script next starts, calls `self:onLoad(state)` with
+    /// this JSON (from saveState in an earlier run).
+    void restoreState(Entity entity, std::string json);
 
     /// Drops every script instance (their `start` runs again next update).
     /// Call after replacing the world's contents, e.g. on scene reload.

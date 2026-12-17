@@ -31,6 +31,8 @@ CI uses the `ci` preset, which turns warnings into errors. Build with it before 
 - Game rules for a sample belong in its `assets/` (JSON and Lua), not in C++.
 - Text goes through `TextRenderer` (`render/Text.hpp`), or the `Text`, `ScreenText`,
   and `Label3D` components; never call SDL_ttf from elsewhere.
+- Anything placed more than once (enemies, pickups, props) is a prefab in a
+  game's `prefabs/` folder, placed in scenes with a `Prefab` component.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

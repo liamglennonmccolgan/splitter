@@ -21,9 +21,11 @@ add_executable(splitter_tests
     runtime/test_game_physics.cpp
     runtime/test_game_nav.cpp
     runtime/test_game_tools.cpp
+    runtime/test_save_games.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp
+    scene/test_prefabs.cpp
     kits/test_platformer.cpp
     kits/test_rts.cpp
     apps/test_platformer_sample.cpp
