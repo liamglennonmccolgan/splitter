@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -50,7 +51,8 @@ public:
     Application(const Application&) = delete;
     Application& operator=(const Application&) = delete;
 
-    /// Runs the main loop. Returns a process exit code.
+    /// Runs the main loop. Returns a process exit code. Programs should call
+    /// splitter::runApp from main() instead, so they also work in a browser.
     int run();
 
     /// Asks the loop to stop at the end of the current frame.
@@ -101,16 +103,27 @@ private:
     bool initPlatform();
     void shutdownPlatform();
     void pumpEvents();
+    /// One iteration of the main loop. Returns false once the game should stop.
+    bool runFrame();
+    /// Shuts the game and platform down after the last frame.
+    int finishRun();
 
     AppConfig m_config;
     SDL_Window* m_window = nullptr;
     bool m_platformReady = false;
     bool m_quitRequested = false;
     bool m_framesPacedExternally = false;
+    std::uint64_t m_previousCounter = 0;
     std::uint64_t m_frameCount = 0;
     std::uint64_t m_fixedStepCount = 0;
     double m_fixedAccumulator = 0.0;
     double m_fixedAlpha = 0.0;
 };
+
+/// Runs `app` and returns its exit code; the way main() should start a game.
+/// In a browser (Emscripten, windowed) the page drives the frames after main()
+/// has returned, so runApp hands the app to the page instead of destroying it,
+/// and the app shuts down when it quits. Do no work after calling it.
+int runApp(std::unique_ptr<Application> app);
 
 } // namespace splitter

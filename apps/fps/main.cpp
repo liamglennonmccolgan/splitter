@@ -17,8 +17,10 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 int main(int argc, char** argv) {
     SDL_SetMainReady();
@@ -48,11 +50,11 @@ int main(int argc, char** argv) {
         config.height = std::max(config.height, 900);
     }
 #endif
-    sample::FpsGame game(config, *settings);
+    auto game = std::make_unique<sample::FpsGame>(config, *settings);
 #ifdef SPLITTER_WITH_EDITOR
     if (editor) {
-        splitter::attachEditor(game, splitter::editorOptions(argc, argv));
+        splitter::attachEditor(*game, splitter::editorOptions(argc, argv));
     }
 #endif
-    return game.run();
+    return splitter::runApp(std::move(game));
 }

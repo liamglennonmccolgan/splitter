@@ -101,8 +101,9 @@ public:
     void setMouseButton(MouseButton button, bool down);
     /// Cursor position in window pixels (origin top-left, +Y down).
     void setMousePosition(Vec2 pixels);
-    /// Whether the cursor is over the game's view. Mouse motion and the window's
-    /// mouse-enter event set it, mouse-leave clears it; tools that show the
+    /// Whether the cursor is over the game's view. Mouse motion sets it (not the
+    /// window's mouse-enter event, which can arrive before the position is
+    /// known), mouse-leave clears it; tools that show the
     /// game in part of a window (the editor) set it themselves.
     void setPointerInside(bool inside) { m_pointerInside = inside; }
     /// Adds relative mouse motion in pixels (works while the cursor is captured).
