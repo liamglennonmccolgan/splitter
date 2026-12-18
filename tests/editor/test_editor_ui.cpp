@@ -13,6 +13,13 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+// After imgui.h, which ImGuizmo.h needs but does not include.
+#include <ImGuizmo.h>
+
+#include <cmath>
+#include <map>
+#include <utility>
+
 using namespace splitter;
 
 namespace {
@@ -151,4 +158,143 @@ TEST_CASE("clicking empty sky in a 2D level clears the selection") {
                         },
                         options);
     CHECK(checked);
+}
+
+namespace {
+
+/// Finds a gizmo handle near the selected entity, drags it, and checks the
+/// entity moved, stayed selected, and that one undo puts it back.
+/// `locate` returns the entity's position and its pixel in the window.
+template <typename Locate>
+void dragGizmo(Game& game, const std::string& select, Locate locate, int frames) {
+    EditorOptions options;
+    options.select = select;
+    enum class Phase { Find, Press, Drag, Release, Check, Done };
+    Phase phase = Phase::Find;
+    Vec3 before;
+    ImVec2 center;
+    ImVec2 handle;
+    ImVec2 direction;
+    int probe = 0;
+    int wait = 0;
+    bool started = false;
+
+    auto step = [&](Game& g, EditorState& ed) {
+        ImGuiIO& io = ImGui::GetIO();
+        switch (phase) {
+        case Phase::Find: {
+            // Probe rings around the entity (8 directions, growing radius) until
+            // ImGuizmo reports the mouse is over a handle.
+            if (!started) {
+                REQUIRE(g.world().nameOf(ed.selected()) == select);
+                started = true;
+                const auto [position, pixel] = locate(g);
+                before = position;
+                center = pixel;
+            } else if (ImGuizmo::IsOver()) {
+                phase = Phase::Press;
+                break;
+            } else {
+                ++probe;
+            }
+            const float radius = 6.0f + 6.0f * static_cast<float>(probe / 8);
+            REQUIRE_MESSAGE(radius < 200.0f, "no gizmo handle found near ", select);
+            const float angle = 0.7853982f * static_cast<float>(probe % 8);
+            direction = {std::cos(angle), std::sin(angle)};
+            handle = {center.x + radius * direction.x, center.y + radius * direction.y};
+            io.AddMousePosEvent(handle.x, handle.y);
+            break;
+        }
+        case Phase::Press:
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            phase = Phase::Drag;
+            break;
+        case Phase::Drag: {
+            ++wait;
+            const float along = 12.0f * static_cast<float>(wait);
+            io.AddMousePosEvent(handle.x + along * direction.x, handle.y + along * direction.y);
+            if (wait == 4) {
+                CHECK(ImGuizmo::IsUsing());
+                phase = Phase::Release;
+            }
+            break;
+        }
+        case Phase::Release:
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            phase = Phase::Check;
+            wait = 0;
+            break;
+        case Phase::Check:
+            if (++wait < 3) {
+                break;
+            }
+            {
+                const Vec3 after = locate(g).first;
+                const Vec3 moved = after - before;
+                CHECK(moved.x * moved.x + moved.y * moved.y + moved.z * moved.z > 0.01f);
+                // Releasing on the gizmo is not a click that changes the selection.
+                CHECK(g.world().nameOf(ed.selected()) == select);
+                // The whole drag is one undo step.
+                REQUIRE(ed.canUndo());
+                ed.undo();
+                const Vec3 undone = locate(g).first;
+                CHECK(undone.x == doctest::Approx(before.x));
+                CHECK(undone.y == doctest::Approx(before.y));
+                CHECK(undone.z == doctest::Approx(before.z));
+            }
+            phase = Phase::Done;
+            break;
+        case Phase::Done:
+            break;
+        }
+    };
+    std::map<int, test::FrameScript::Step> steps;
+    for (int frame = 3; frame <= frames - 2; ++frame) {
+        steps[frame] = step;
+    }
+    test::runWithEditor(game, std::move(steps), options);
+    CHECK(phase == Phase::Done);
+}
+
+} // namespace
+
+// The scene view's full-size button used to take every click, so ImGuizmo
+// (which starts a drag only when no other item is hovered or active) never did.
+TEST_CASE("dragging a 2D gizmo handle moves the entity, as one undo step") {
+    const std::string root = test::sourceDir() + "/apps/platformer/assets";
+    const auto settings = GameSettings::load(root);
+    REQUIRE(settings.has_value());
+    const int frames = 200;
+    sample::PlatformerGame game(test::headlessConfig(*settings, frames), *settings);
+    dragGizmo(
+        game, "player",
+        [](Game& g) {
+            const Vec2 p = g.world().get<Transform2D>(g.world().findByName("player"))->position;
+            EditorCamera2D cam;
+            cam.matchSceneCamera(g.world());
+            const Rect view = *g.renderer().viewport();
+            const Vec2 pixel = cam.worldToScreen(p, {view.w, view.h});
+            return std::pair{Vec3{p.x, p.y, 0.0f}, ImVec2{view.x + pixel.x, view.y + pixel.y}};
+        },
+        frames);
+}
+
+TEST_CASE("dragging a 3D gizmo handle moves the entity, as one undo step") {
+    const std::string root = test::sourceDir() + "/apps/crpg/assets";
+    const auto settings = GameSettings::load(root);
+    REQUIRE(settings.has_value());
+    const int frames = 200;
+    Game game(test::headlessConfig(*settings, frames), *settings);
+    dragGizmo(
+        game, "hero",
+        [](Game& g) {
+            const Vec3 p = g.world().get<Transform3D>(g.world().findByName("hero"))->position;
+            EditorCamera3D cam;
+            cam.matchSceneCamera(g.world());
+            const Rect view = *g.renderer().viewport();
+            const auto pixel = cam.worldToScreen(p, {view.w, view.h});
+            REQUIRE(pixel.has_value());
+            return std::pair{p, ImVec2{view.x + pixel->x, view.y + pixel->y}};
+        },
+        frames);
 }
