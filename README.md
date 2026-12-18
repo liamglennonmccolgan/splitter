@@ -170,6 +170,13 @@ Every Splitter app understands:
 | `--frames N` | Exit after N frames                            |
 | `--screenshot FILE` | Save the last frame as a PNG (use with `--frames`) |
 | `--editor`   | Open the game in the editor (samples; see above) |
+| `--credits`  | Open the built-in credits screen (games) |
+| `--write-licenses FILE` | Write the game's credits and every license notice to a text file, then quit (games) |
+
+Every game has a credits screen listing the license notice of each library
+linked into it (FreeType's required credit line included) plus its own
+`"credits"` and `"licenses"` from `game.json`. Scripts open it with
+`game.showCredits()`; see "Credits and licenses" in `docs/ARCHITECTURE.md`.
 
 ## Layout
 

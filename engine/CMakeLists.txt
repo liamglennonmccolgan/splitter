@@ -2,6 +2,7 @@
 add_library(splitter_engine
     # core
     src/core/Application.cpp
+    src/core/Licenses.cpp
     src/core/Log.cpp
     src/core/Math3D.cpp
     # json (private helpers, no public header)
@@ -50,6 +51,7 @@ add_library(splitter_engine
     src/ui/UiBackend.cpp
     src/ui/UiSystem.cpp
     # runtime
+    src/runtime/Credits.cpp
     src/runtime/Game.cpp
     src/runtime/SaveStore.cpp
     # kits
@@ -63,6 +65,15 @@ add_library(Splitter::Engine ALIAS splitter_engine)
 splitter_embed_file(${CMAKE_CURRENT_BINARY_DIR}/generated/DefaultFont.cpp defaultFont
                     ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Regular.otf)
 target_sources(splitter_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/DefaultFont.cpp)
+
+# License notices for the credits screen, from the splitter_license() records
+# next to each dependency (cmake/Licenses.cmake).
+splitter_license(inter NAME "Inter font" VERSION "4.0" LICENSE "SIL Open Font License 1.1"
+    URL "https://rsms.me/inter" PART engine
+    FILE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-LICENSE.txt")
+splitter_generate_licenses(${CMAKE_CURRENT_BINARY_DIR}/generated/EngineLicenses.cpp engine
+                           engineLicenses)
+target_sources(splitter_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/EngineLicenses.cpp)
 
 target_include_directories(splitter_engine
     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -97,6 +108,9 @@ if(SPLITTER_BUILD_EDITOR)
         src/editor/AssetsPanel.cpp
         src/editor/ConsolePanel.cpp
     )
+    splitter_generate_licenses(${CMAKE_CURRENT_BINARY_DIR}/generated/EditorLicenses.cpp editor
+                               editorLicenses)
+    target_sources(splitter_editor PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/EditorLicenses.cpp)
     add_library(Splitter::Editor ALIAS splitter_editor)
     target_include_directories(splitter_editor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(splitter_editor PUBLIC Splitter::Engine PRIVATE splitter_imgui)

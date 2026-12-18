@@ -88,6 +88,19 @@ public:
     /// Simulates a click on an element, as if the player clicked it (tests, gamepads).
     bool click(Entity document, std::string_view id);
 
+    /// Serves `content` for `path` instead of a file in the assets folder, for
+    /// documents the engine generates (the credits screen). Documents using the
+    /// path reload when it is replaced.
+    void setBuiltinFile(std::string path, std::string content);
+    /// Shows or hides a document that belongs to no entity or scene, so it
+    /// survives scene changes and is never saved (the credits screen). It is
+    /// opened the first time and drawn above the scene's documents. Returns the
+    /// handle that the element functions take and UiEvents carry; it is not an
+    /// entity of any world.
+    Entity showOverlay(std::string_view path, bool visible = true);
+    /// True if the overlay with this path is open and visible.
+    [[nodiscard]] bool overlayVisible(std::string_view path) const;
+
     /// Number of loaded documents.
     [[nodiscard]] std::size_t documentCount() const;
     /// True while the pointer is over a visible document element.

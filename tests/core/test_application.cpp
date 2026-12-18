@@ -20,6 +20,17 @@ TEST_CASE("parseCommandLine reads engine flags") {
     CHECK(*config.maxFrames == 42);
 }
 
+TEST_CASE("parseCommandLine reads the credits flags") {
+    std::array<char*, 4> argv{const_cast<char*>("app"), const_cast<char*>("--credits"),
+                              const_cast<char*>("--write-licenses"),
+                              const_cast<char*>("notices.txt")};
+    AppConfig config;
+    splitter::parseCommandLine(static_cast<int>(argv.size()), argv.data(), config);
+
+    CHECK(config.showCredits);
+    CHECK(config.licensesPath == "notices.txt");
+}
+
 TEST_CASE("parseCommandLine ignores bad and unknown arguments") {
     std::array<char*, 4> argv{const_cast<char*>("app"), const_cast<char*>("--level=3"),
                               const_cast<char*>("--frames"), const_cast<char*>("abc")};
@@ -40,7 +51,10 @@ public:
     int shutdowns = 0;
 
 protected:
-    bool onStart() override { ++starts; return true; }
+    bool onStart() override {
+        ++starts;
+        return true;
+    }
     void onFixedUpdate(double) override { ++fixedUpdates; }
     void onUpdate(double) override { ++updates; }
     void onShutdown() override { ++shutdowns; }

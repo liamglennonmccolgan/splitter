@@ -27,6 +27,12 @@ struct AppConfig {
     /// Lets people, tools, and coding assistants check what a game looks like.
     std::string screenshotPath;
 
+    /// Open the credits screen at start (`--credits`). Used by Game.
+    bool showCredits = false;
+    /// Write the credits and license notices to this text file at start, then
+    /// quit (`--write-licenses FILE`). Used by Game.
+    std::string licensesPath;
+
     /// Length of one simulation step in seconds. Game logic that must be
     /// deterministic (physics, RTS lockstep, platformer movement) runs in
     /// onFixedUpdate at exactly this rate, independent of the frame rate.
@@ -37,7 +43,8 @@ struct AppConfig {
     int maxFixedStepsPerFrame = 8;
 };
 
-/// Parses common engine flags (--headless, --frames N, --screenshot FILE) into `config`.
+/// Parses common engine flags (--headless, --frames N, --screenshot FILE,
+/// --credits, --write-licenses FILE) into `config`.
 /// Unknown arguments are ignored so games can add their own.
 void parseCommandLine(int argc, char** argv, AppConfig& config);
 

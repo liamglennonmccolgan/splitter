@@ -233,3 +233,36 @@ return M
     CHECK(p.y > 0.0f);
     CHECK(p.y < 9.0f / 60.0f);
 }
+
+TEST_CASE("overlays show built-in documents above scenes, outside any world") {
+    UiFixture f;
+    f.ui.setBuiltinFile("splitter/panel.rml", R"(<rml><body><p id="msg">One</p>
+        <button id="ok" style="display: block; width: 100px; height: 40px;">OK</button></body></rml>)");
+    const Entity overlay = f.ui.showOverlay("splitter/panel.rml");
+    CHECK(overlay.valid());
+    CHECK_FALSE(f.world.alive(overlay));
+    CHECK(f.ui.overlayVisible("splitter/panel.rml"));
+    CHECK(f.ui.rml(overlay, "msg") == "One");
+    CHECK(f.ui.showOverlay("splitter/panel.rml") == overlay); // same document again
+
+    // A world without UiDocuments keeps it open; replacing its file reloads it.
+    f.world.destroy(f.menu);
+    f.frame();
+    CHECK(f.ui.overlayVisible("splitter/panel.rml"));
+    f.ui.setBuiltinFile("splitter/panel.rml", R"(<rml><body><p id="msg">Two</p></body></rml>)");
+    f.frame();
+    CHECK(f.ui.rml(overlay, "msg") == "Two");
+
+    f.ui.setBuiltinFile("splitter/panel.rml", R"(<rml><body><p id="msg">Two</p>
+        <button id="ok" style="display: block; width: 100px; height: 40px;">OK</button></body></rml>)");
+    f.frame();
+    CHECK(f.ui.click(overlay, "ok"));
+    const auto events = f.ui.takeEvents();
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].entity == overlay);
+    CHECK(events[0].id == "ok");
+
+    f.ui.showOverlay("splitter/panel.rml", false);
+    CHECK_FALSE(f.ui.overlayVisible("splitter/panel.rml"));
+    CHECK_FALSE(f.ui.overlayVisible("splitter/other.rml"));
+}

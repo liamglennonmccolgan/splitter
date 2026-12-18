@@ -10,6 +10,7 @@
         <button id="save">Save game</button>
         <button id="load">Load game</button>
         <button id="restart">Restart level</button>
+        <button id="credits">Credits</button>
         <button id="quit">Quit</button>
         <div id="volume-row">
             Volume

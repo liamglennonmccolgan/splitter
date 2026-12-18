@@ -16,6 +16,11 @@ namespace splitter {
 // --- Files ---------------------------------------------------------------------------
 
 Rml::FileHandle UiFiles::Open(const Rml::String& path) {
+    if (const auto it = m_builtin.find(path); it != m_builtin.end()) {
+        const Rml::FileHandle handle = m_next++;
+        m_open.emplace(handle, OpenFile{it->second, 0}); // in memory: nothing to watch
+        return handle;
+    }
     auto data = m_assets.readText(path);
     if (!data) {
         return 0;

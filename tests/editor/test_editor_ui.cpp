@@ -6,6 +6,7 @@
 #include "PlatformerGame.hpp"
 #include "RtsGame.hpp"
 
+#include <splitter/core/Licenses.hpp>
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/editor/EditorCamera.hpp>
 
@@ -151,4 +152,15 @@ TEST_CASE("clicking empty sky in a 2D level clears the selection") {
                         },
                         options);
     CHECK(checked);
+}
+
+TEST_CASE("linking the editor adds its libraries to the credits") {
+    const auto notices = splitter::linkedLicenses();
+    const auto has = [&](std::string_view name) {
+        return std::any_of(notices.begin(), notices.end(),
+                           [&](const splitter::LicenseNotice& n) { return n.name == name; });
+    };
+    CHECK(has("Dear ImGui"));
+    CHECK(has("ImGuizmo"));
+    CHECK(has("FreeType"));
 }

@@ -449,6 +449,48 @@ stop.
 
 RmlUi is a process-wide library, so one `UiSystem` exists at a time.
 
+## Credits and licenses
+
+Every game made with Splitter carries a credits screen that lists the license
+notice of everything compiled into it, so no game forgets a library's terms
+(FreeType's required credit line included).
+
+- **Notices come from the dependencies themselves.** `cmake/Licenses.cmake`
+  defines `splitter_license()`, called next to each `FetchContent` in
+  `cmake/Dependencies.cmake` with the library's name, version, license, URL,
+  which programs contain it (`engine`, `editor`, or `tests`), and its own
+  license file in the download. Values that change with an update are read
+  from the source: FreeType's version and the year in its credit line come
+  from `freetype.h`, and Lua's license (it has no license file) is cut from
+  the end of `lua.h`. At configure time the notices are generated into C++
+  (`generated/EngineLicenses.cpp`, and `EditorLicenses.cpp` for the editor
+  library), so a version bump updates the credits with no hand edits.
+- **What is linked is what is listed.** `linkedLicenses()`
+  (`splitter/core/Licenses.hpp`) returns the engine's notices, Splitter's own
+  first, plus those optional libraries register: `Editor.cpp` registers Dear
+  ImGui and ImGuizmo from a static initializer, so they appear in any program
+  that links the editor and in no other. Test-only libraries (doctest) never
+  appear.
+- **Games add their own** in `game.json`: `"credits"` (sections of a heading
+  and lines) and `"licenses"` (notices for fonts, art, or music the game
+  bundles, with the text inline or read from an asset `"file"`). See
+  `GameSettings` and `splitter/runtime/Credits.hpp`.
+- **The screen** is an RML document that `Game` generates at start and
+  serves at `splitter/credits.rml` through `UiSystem::setBuiltinFile`. It is
+  shown as an overlay (`UiSystem::showOverlay`): a document owned by no
+  entity, so it survives scene changes, is never saved, and draws above the
+  scene's documents. Open it with `Game::showCredits()`, from Lua with
+  `game.showCredits([on])` (the platformer's pause menu has a Credits
+  button), or with `--credits` on the command line. Its Back button, Escape,
+  and the gamepad's east button close it. A game that wants credits inside
+  its own scene can use a `UiDocument` with the same path.
+- **A notices file**: `--write-licenses FILE` writes the same content as
+  plain text and quits (add `--headless` to skip the window), for shipping
+  beside the executable or pasting into a store page.
+
+New dependencies must call `splitter_license()`; the `every library linked
+into the engine has its license notice` test lists the expected names.
+
 ## Physics
 
 3D physics is Jolt, hidden behind `physics/Physics.hpp` (no Jolt types in
@@ -619,7 +661,7 @@ and open the page; flags go after `?`, as in `splitter_rts.html?--frames&600`.
 Each module is a folder under `engine/include/splitter/<module>/` and
 `engine/src/<module>/`. A module may depend only on modules listed before it.
 
-1. `core`: logging, 2D and 3D math types, application loop with fixed timestep.
+1. `core`: logging, 2D and 3D math types, application loop with fixed timestep, license notices of linked code.
 2. `platform`: input devices and action maps, filesystem (wraps SDL3).
 3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`, the parent/child hierarchy and its transforms.
 4. `assets`: asset paths, handles, caches, hot reload.
@@ -637,7 +679,8 @@ no public header, because public headers never expose third-party types.
 
 ## Dependencies
 
-All pinned in `cmake/Dependencies.cmake`.
+All pinned in `cmake/Dependencies.cmake`, each with a `splitter_license()`
+record for the credits screen (see "Credits and licenses").
 
 | Library        | Version          | Used for |
 |----------------|------------------|----------|

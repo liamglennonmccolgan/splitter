@@ -9,6 +9,7 @@
 #include "splitter/nav/Navigation.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
+#include "splitter/platform/FileSystem.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/Model.hpp"
@@ -65,6 +66,48 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     }
     settings.use3D = graphics == "3d";
     settings.hotReload = d.value("hotReload", settings.hotReload);
+    if (const auto c = d.find("credits"); c != d.end() && c->is_array()) {
+        for (const auto& entry : *c) {
+            if (!entry.is_object()) {
+                continue;
+            }
+            CreditSection section;
+            section.heading = entry.value("heading", std::string());
+            if (const auto lines = entry.find("lines"); lines != entry.end()) {
+                for (const auto& line : *lines) {
+                    if (line.is_string()) {
+                        section.lines.push_back(line.get<std::string>());
+                    }
+                }
+            }
+            settings.credits.sections.push_back(std::move(section));
+        }
+    }
+    if (const auto l = d.find("licenses"); l != d.end() && l->is_array()) {
+        for (const auto& entry : *l) {
+            if (!entry.is_object()) {
+                continue;
+            }
+            CreditLicense license;
+            license.name = entry.value("name", std::string());
+            license.version = entry.value("version", std::string());
+            license.license = entry.value("license", std::string());
+            license.url = entry.value("url", std::string());
+            license.credit = entry.value("credit", std::string());
+            license.text = entry.value("text", std::string());
+            if (const std::string file = entry.value("file", std::string()); !file.empty()) {
+                if (auto contents = assets.readText(file)) {
+                    license.text = std::move(*contents);
+                } else {
+                    if (error != nullptr) {
+                        *error = "cannot read license file " + assets.resolve(file);
+                    }
+                    return std::nullopt;
+                }
+            }
+            settings.credits.licenses.push_back(std::move(license));
+        }
+    }
     return settings;
 }
 
@@ -138,6 +181,18 @@ bool Game::onStart() {
     m_renderer.setHeadlessSize(m_settings.width, m_settings.height);
     m_text = std::make_unique<TextRenderer>(m_assets, m_renderer);
     m_ui = std::make_unique<UiSystem>(m_assets, m_renderer);
+    const auto notices = creditNotices(m_settings.credits);
+    m_ui->setBuiltinFile(std::string(kCreditsDocument),
+                         creditsRml(m_settings.title, m_settings.credits, notices));
+    if (!config().licensesPath.empty()) {
+        if (fs::writeFile(config().licensesPath,
+                          creditsText(m_settings.title, m_settings.credits, notices))) {
+            log::info("Wrote {} license notices to '{}'", notices.size(), config().licensesPath);
+        } else {
+            log::error("Cannot write license notices to '{}'", config().licensesPath);
+        }
+        requestQuit();
+    }
     if (m_settings.use3D) {
         m_renderer3D.init(m_renderer);
         m_renderAssets3D = std::make_unique<RenderAssets3D>(m_renderer3D, m_assets);
@@ -185,7 +240,20 @@ bool Game::onStart() {
             return false;
         }
     }
+    if (config().showCredits) {
+        showCredits(true);
+    }
     return true;
+}
+
+void Game::showCredits(bool show) {
+    if (m_ui && (show || creditsVisible())) {
+        m_creditsOverlay = m_ui->showOverlay(kCreditsDocument, show);
+    }
+}
+
+bool Game::creditsVisible() const {
+    return m_ui && m_ui->overlayVisible(kCreditsDocument);
 }
 
 std::vector<MeshData> Game::loadMeshParts(std::string_view name) {
@@ -557,6 +625,10 @@ void Game::bindEngineScripts() {
         call.push(static_cast<double>(size.y));
     });
     m_scripts->bind("game", "quit", [this](ScriptCall&) { requestQuit(); });
+    m_scripts->bind("game", "showCredits",
+                    [this](ScriptCall& call) { showCredits(call.isNil(1) || call.boolean(1)); });
+    m_scripts->bind("game", "creditsVisible",
+                    [this](ScriptCall& call) { call.push(creditsVisible()); });
     m_scripts->bind("game", "setTimeScale", [this](ScriptCall& call) {
         const double scale = call.number(1);
         if (!call.failed()) {
@@ -983,6 +1055,14 @@ void Game::onPlatformEvent(const SDL_Event& event) {
             return;
         }
     }
+    // Escape (or the gamepad's back button) closes the credits screen first.
+    const bool back = (copy.type == SDL_EVENT_KEY_DOWN && copy.key.key == SDLK_ESCAPE) ||
+                      (copy.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+                       copy.gbutton.button == SDL_GAMEPAD_BUTTON_EAST);
+    if (back && creditsVisible()) {
+        showCredits(false);
+        return;
+    }
     if (m_ui && m_ui->processEvent(copy)) {
         // The UI used it. Releases still reach the game so no key or button sticks.
         if (copy.type != SDL_EVENT_KEY_UP && copy.type != SDL_EVENT_MOUSE_BUTTON_UP) {
@@ -1049,7 +1129,11 @@ void Game::dispatchUiEvents() {
         return;
     }
     for (const UiEvent& event : m_ui->takeEvents()) {
-        if (m_world.alive(event.entity)) {
+        if (event.entity == m_creditsOverlay) {
+            if (event.type == "click" && event.id == kCreditsCloseId) {
+                showCredits(false);
+            }
+        } else if (m_world.alive(event.entity)) {
             m_scripts->send(event.entity, "onUi",
                             {{"type", event.type}, {"id", event.id}, {"value", event.value}});
         }

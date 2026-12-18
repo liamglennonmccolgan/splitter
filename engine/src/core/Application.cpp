@@ -21,6 +21,10 @@ void parseCommandLine(int argc, char** argv, AppConfig& config) {
             config.headless = true;
         } else if (arg == "--screenshot" && i + 1 < argc) {
             config.screenshotPath = argv[++i];
+        } else if (arg == "--credits") {
+            config.showCredits = true;
+        } else if (arg == "--write-licenses" && i + 1 < argc) {
+            config.licensesPath = argv[++i];
         } else if (arg == "--frames" && i + 1 < argc) {
             const std::string_view value = argv[++i];
             std::uint64_t frames = 0;

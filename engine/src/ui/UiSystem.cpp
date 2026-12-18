@@ -11,6 +11,7 @@
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <span>
 #include <unordered_map>
@@ -64,6 +65,7 @@ struct UiSystem::Impl final : public Rml::EventListener {
         Rml::ElementDocument* element = nullptr;
         bool visible = false;
         bool dirty = false;
+        bool overlay = false; // shown by showOverlay, not by a UiDocument component
         std::vector<AssetManager::WatchId> watches;
     };
 
@@ -163,7 +165,17 @@ struct UiSystem::Impl final : public Rml::EventListener {
         doc.element->AddEventListener(Rml::EventId::Submit, this);
         if (doc.visible) {
             doc.element->Show();
+            if (doc.overlay) {
+                doc.element->PullToFront();
+            }
         }
+    }
+
+    /// The overlay showing `path`, or documents.end().
+    auto findOverlay(std::string_view path) {
+        return std::find_if(documents.begin(), documents.end(), [&](const auto& entry) {
+            return entry.second.overlay && entry.second.path == path;
+        });
     }
 
     Rml::Element* element(Entity e, std::string_view id) const {
@@ -214,10 +226,17 @@ void UiSystem::sync(World& world) {
     if (!impl.ready) {
         return;
     }
-    // Close documents whose entity or component went away.
+    // Close documents whose entity or component went away, and reopen
+    // overlays whose files changed.
     for (auto it = impl.documents.begin(); it != impl.documents.end();) {
         const Entity e = Entity::fromBits(it->first);
-        if (!world.alive(e) || world.get<UiDocument>(e) == nullptr) {
+        if (it->second.overlay) {
+            if (it->second.dirty) {
+                impl.close(it->second);
+                impl.open(it->first, it->second);
+            }
+            ++it;
+        } else if (!world.alive(e) || world.get<UiDocument>(e) == nullptr) {
             impl.close(it->second);
             it = impl.documents.erase(it);
         } else {
@@ -410,6 +429,50 @@ bool UiSystem::click(Entity document, std::string_view id) {
     }
     e->Click();
     return true;
+}
+
+void UiSystem::setBuiltinFile(std::string path, std::string content) {
+    for (auto& [bits, doc] : m_impl->documents) {
+        doc.dirty = doc.dirty || doc.path == path;
+    }
+    m_impl->files.setBuiltin(std::move(path), std::move(content));
+}
+
+Entity UiSystem::showOverlay(std::string_view path, bool visible) {
+    Impl& impl = *m_impl;
+    if (!impl.ready) {
+        return kNullEntity;
+    }
+    auto it = impl.findOverlay(path);
+    if (it == impl.documents.end()) {
+        // Handles count down from the top of the index range, which no world reaches.
+        std::uint32_t index = Entity::kInvalidIndex - 1;
+        while (impl.documents.contains(Entity{index, 0}.toBits())) {
+            --index;
+        }
+        it = impl.documents.try_emplace(Entity{index, 0}.toBits()).first;
+        it->second.path = path;
+        it->second.overlay = true;
+        it->second.visible = visible;
+        impl.open(it->first, it->second);
+        return Entity::fromBits(it->first);
+    }
+    Impl::Document& doc = it->second;
+    if (doc.element != nullptr && doc.visible != visible) {
+        if (visible) {
+            doc.element->Show();
+            doc.element->PullToFront();
+        } else {
+            doc.element->Hide();
+        }
+    }
+    doc.visible = visible;
+    return Entity::fromBits(it->first);
+}
+
+bool UiSystem::overlayVisible(std::string_view path) const {
+    const auto it = m_impl->findOverlay(path);
+    return it != m_impl->documents.end() && it->second.visible && it->second.element != nullptr;
 }
 
 std::size_t UiSystem::documentCount() const {

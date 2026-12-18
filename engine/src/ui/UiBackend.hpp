@@ -46,6 +46,11 @@ public:
     }
     std::vector<std::string> endRecording();
 
+    /// Serves `content` for `path` instead of the assets folder (generated documents).
+    void setBuiltin(std::string path, std::string content) {
+        m_builtin[std::move(path)] = std::move(content);
+    }
+
 private:
     struct OpenFile {
         std::string data;
@@ -56,6 +61,7 @@ private:
     Rml::FileHandle m_next = 1;
     bool m_recording = false;
     std::vector<std::string> m_recorded;
+    std::map<std::string, std::string, std::less<>> m_builtin;
 };
 
 /// Clock, logging, clipboard, and on-screen keyboard for RmlUi.
