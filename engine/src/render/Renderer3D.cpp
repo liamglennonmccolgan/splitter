@@ -194,7 +194,16 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_frame.sun.intensity = 0.0f; // no sun unless the scene has one
     m_frame.sun.shadows = false;
     m_frame.pointLights.clear();
+    m_frame.clipRegions.clear();
     m_draws.clear();
+}
+
+std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes) {
+    if (planes.size() > kMaxClipPlanes) {
+        planes.resize(kMaxClipPlanes);
+    }
+    m_frame.clipRegions.push_back({std::move(planes)});
+    return static_cast<std::uint32_t>(m_frame.clipRegions.size());
 }
 
 void Renderer3D::setSun(const SunLight& sun) {
@@ -245,6 +254,8 @@ void Renderer3D::addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t tri
     d.unlit = material.unlit;
     d.castShadows = material.castShadows;
     d.specular = material.specular;
+    d.clipRegion = material.clipRegion <= m_frame.clipRegions.size() ? material.clipRegion : 0;
+    d.castShadows = d.castShadows && d.clipRegion == 0;
     m_draws.push_back(d);
 }
 
@@ -302,6 +313,22 @@ Mat4 Renderer3D::fitSunShadow() const {
     return projection * lightView;
 }
 
+namespace {
+/// True when the box lies entirely on the negative side of one of the planes.
+bool outsideRegion(const ClipRegion3D& region, const Aabb& box) {
+    for (const Plane& p : region.planes) {
+        // The corner farthest along the plane's normal.
+        const Vec3 corner{p.normal.x >= 0.0f ? box.max.x : box.min.x,
+                          p.normal.y >= 0.0f ? box.max.y : box.min.y,
+                          p.normal.z >= 0.0f ? box.max.z : box.min.z};
+        if (p.distanceTo(corner) < 0.0f) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 void Renderer3D::endFrame() {
     m_stats = {};
     m_stats.submitted = m_draws.size();
@@ -326,16 +353,20 @@ void Renderer3D::endFrame() {
     m_stats.pointLights = lights.size();
 
     // Main pass: visible draws grouped by mesh and material.
-    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, bool, float>;
+    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, std::uint32_t, bool, float>;
     std::map<Key, std::size_t> batchIndex;
     for (const Draw& d : m_draws) {
         if (!view.intersects(d.worldBounds)) {
             continue;
         }
+        if (d.clipRegion != 0 &&
+            outsideRegion(m_frame.clipRegions[d.clipRegion - 1], d.worldBounds)) {
+            continue;
+        }
         ++m_stats.visible;
         m_stats.triangles += d.triangles;
         const bool transparent = d.instance.color.a < 0.999f;
-        const Key key{transparent, d.mesh, d.texture, d.unlit, d.specular};
+        const Key key{transparent, d.clipRegion, d.mesh, d.texture, d.unlit, d.specular};
         auto [it, added] = batchIndex.try_emplace(key, m_frame.batches.size());
         if (added) {
             Batch3D batch;
@@ -344,6 +375,7 @@ void Renderer3D::endFrame() {
             batch.unlit = d.unlit;
             batch.transparent = transparent;
             batch.specular = d.specular;
+            batch.clipRegion = d.clipRegion;
             m_frame.batches.push_back(std::move(batch));
         }
         m_frame.batches[it->second].instances.push_back(d.instance);

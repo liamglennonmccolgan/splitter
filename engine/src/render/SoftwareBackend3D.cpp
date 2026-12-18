@@ -23,6 +23,7 @@ constexpr std::size_t kMaxTriangles = 200000;
 
 struct ClipVertex {
     Vec4 clip;
+    Vec3 world;
     SDL_FColor color;
     Vec2 uv;
 };
@@ -151,11 +152,15 @@ private:
                      const Instance3D& instance, const Batch3D& batch, SDL_Texture* texture,
                      Vec2 size) {
         const Mat4 normalMatrix = transpose(inverse(instance.world));
+        const ClipRegion3D* region =
+            batch.clipRegion != 0 && batch.clipRegion <= frame.clipRegions.size()
+                ? &frame.clipRegions[batch.clipRegion - 1]
+                : nullptr;
         m_vertices.clear();
         for (const Vertex3D& v : mesh.vertices) {
             const Vec3 world = transformPoint(instance.world, v.position);
             const Vec3 normal = transformDirection(normalMatrix, v.normal);
-            m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f},
+            m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
                                   shade(frame, world, normal, instance.color, batch), v.uv});
         }
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
@@ -164,35 +169,59 @@ private:
             }
             const ClipVertex tri[3] = {m_vertices[mesh.indices[i]], m_vertices[mesh.indices[i + 1]],
                                        m_vertices[mesh.indices[i + 2]]};
-            clipAndAdd(tri, batch.transparent, texture, size);
+            clipAndAdd(tri, region, batch.transparent, texture, size);
         }
     }
 
-    /// Clips a triangle against the near plane (clip z >= 0) and queues the pieces.
-    void clipAndAdd(const ClipVertex (&tri)[3], bool twoSided, SDL_Texture* texture, Vec2 size) {
-        ClipVertex poly[4];
-        int count = 0;
-        for (int i = 0; i < 3; ++i) {
-            const ClipVertex& a = tri[i];
-            const ClipVertex& b = tri[(i + 1) % 3];
-            const bool aIn = a.clip.z >= 0.0f;
-            const bool bIn = b.clip.z >= 0.0f;
-            if (aIn) {
-                poly[count++] = a;
+    static ClipVertex between(const ClipVertex& a, const ClipVertex& b, float t) {
+        ClipVertex c;
+        c.clip = {lerp(a.clip.x, b.clip.x, t), lerp(a.clip.y, b.clip.y, t),
+                  lerp(a.clip.z, b.clip.z, t), lerp(a.clip.w, b.clip.w, t)};
+        c.world = a.world + (b.world - a.world) * t;
+        c.color = {lerp(a.color.r, b.color.r, t), lerp(a.color.g, b.color.g, t),
+                   lerp(a.color.b, b.color.b, t), lerp(a.color.a, b.color.a, t)};
+        c.uv = lerp(a.uv, b.uv, t);
+        return c;
+    }
+
+    /// Keeps the part of polygon `in` where `distance` is >= 0 (one
+    /// Sutherland-Hodgman step).
+    template <typename Distance>
+    static void clipPolygon(std::vector<ClipVertex>& in, std::vector<ClipVertex>& out,
+                            Distance distance) {
+        out.clear();
+        for (std::size_t i = 0; i < in.size(); ++i) {
+            const ClipVertex& a = in[i];
+            const ClipVertex& b = in[(i + 1) % in.size()];
+            const float da = distance(a);
+            const float db = distance(b);
+            if (da >= 0.0f) {
+                out.push_back(a);
             }
-            if (aIn != bIn) {
-                const float t = a.clip.z / (a.clip.z - b.clip.z);
-                ClipVertex c;
-                c.clip = {lerp(a.clip.x, b.clip.x, t), lerp(a.clip.y, b.clip.y, t), 0.0f,
-                          lerp(a.clip.w, b.clip.w, t)};
-                c.color = {lerp(a.color.r, b.color.r, t), lerp(a.color.g, b.color.g, t),
-                           lerp(a.color.b, b.color.b, t), lerp(a.color.a, b.color.a, t)};
-                c.uv = lerp(a.uv, b.uv, t);
-                poly[count++] = c;
+            if ((da >= 0.0f) != (db >= 0.0f)) {
+                out.push_back(between(a, b, da / (da - db)));
             }
         }
-        for (int i = 1; i + 1 < count; ++i) {
-            addTriangle(poly[0], poly[i], poly[i + 1], twoSided, texture, size);
+        std::swap(in, out);
+    }
+
+    /// Clips a triangle against the clip region's planes and the near plane
+    /// (clip z >= 0), and queues the pieces.
+    void clipAndAdd(const ClipVertex (&tri)[3], const ClipRegion3D* region, bool twoSided,
+                    SDL_Texture* texture, Vec2 size) {
+        m_poly.assign(std::begin(tri), std::end(tri));
+        if (region != nullptr) {
+            for (const Plane& p : region->planes) {
+                clipPolygon(m_poly, m_scratch,
+                            [&](const ClipVertex& v) { return p.distanceTo(v.world); });
+                if (m_poly.size() < 3) {
+                    return;
+                }
+            }
+        }
+        clipPolygon(m_poly, m_scratch, [](const ClipVertex& v) { return v.clip.z; });
+        for (std::size_t i = 1; i + 1 < m_poly.size(); ++i) {
+            addTriangle(m_poly[0], m_poly[i], m_poly[i + 1], twoSided, texture, size);
         }
     }
 
@@ -252,6 +281,8 @@ private:
     std::unordered_map<std::uint32_t, std::shared_ptr<const MeshData>> m_meshes;
     std::unordered_map<std::uint32_t, SDL_Texture*> m_textures;
     std::vector<ClipVertex> m_vertices;
+    std::vector<ClipVertex> m_poly;
+    std::vector<ClipVertex> m_scratch;
     std::vector<Triangle> m_triangles;
 };
 

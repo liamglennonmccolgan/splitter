@@ -117,7 +117,8 @@ TEST_CASE("bodies in other cells appear through the faces or are parked out of s
     test::TempDir dir("hyper-cells");
     dir.write("game.json", R"({"startScene": "scenes/main.json", "graphics": "3d"})");
     dir.write("scenes/main.json", R"({"entities": [
-      {"name": "space", "HyperStructure": {"shape": "tesseract", "viewDepth": 1, "showCells": true}},
+      {"name": "space", "HyperStructure": {"shape": "tesseract", "viewDepth": 1, "showCells": true,
+                                           "rendering": "unfolded"}},
       {"name": "camera", "Transform3D": {}, "Camera3D": {}},
       {"name": "a", "Transform3D": {}, "HyperBody": {"cell": 1}, "MeshRenderer": {}},
       {"name": "b", "Transform3D": {}, "HyperBody": {"cell": 0}, "Script": {"path": "scripts/b.lua"}}
@@ -169,6 +170,55 @@ return B
     CHECK(world.get<Transform3D>(b)->position.y < -1000.0f);
     // Edges of the seven shown cubes are drawn, plus the one MeshRenderer.
     CHECK(game->renderer3D().stats().submitted == 7 * 12 + 1);
+}
+
+TEST_CASE("with portal rendering, bodies in any cell are drawn through the faces in view") {
+    test::TempDir dir("hyper-portals");
+    dir.write("game.json", R"({"startScene": "scenes/main.json", "graphics": "3d"})");
+    dir.write("scenes/main.json", R"({"entities": [
+      {"name": "space", "HyperStructure": {"shape": "tesseract", "viewDepth": 1, "showCells": false}},
+      {"name": "camera", "Transform3D": {}, "Camera3D": {}},
+      {"name": "near", "Transform3D": {}, "HyperBody": {}, "MeshRenderer": {}},
+      {"name": "far", "Transform3D": {}, "HyperBody": {}, "MeshRenderer": {},
+       "Script": {"path": "scripts/place.lua"}}
+    ]})");
+    // Puts "near" in the cell straight ahead (through the -z face) and "far"
+    // in the cell opposite cell 0, which is two faces away.
+    dir.write("scripts/place.lua", R"(
+local P = {}
+function P:start()
+    local ahead, far
+    local near = {}
+    for _, c in ipairs(ndim.neighbors(0)) do
+        near[c] = true
+        local _, normal = ndim.portal(0, c)
+        if normal.z < -0.9 then ahead = c end
+    end
+    for c = 1, ndim.cellCount() - 1 do
+        if not near[c] then far = c end
+    end
+    ndim.place(world.find("near"), ahead, {x = 0, y = 0, z = 0})
+    ndim.place(self.entity, far, {x = 0, y = 0, z = 0})
+    _G.ok = true
+end
+return P
+)");
+    auto game = runGame(dir, 3);
+    World& world = game->world();
+    CHECK(game->scripts().errorCount() == 0);
+    CHECK(game->scripts().run("assert(_G.ok)"));
+    // The far cell is out of the unfolded layout, so its body is parked...
+    CHECK(world.get<Transform3D>(world.findByName("far"))->position.y < -1000.0f);
+    // ...but both bodies are drawn, each clipped to the window it is seen through.
+    const Frame3D& frame = game->renderer3D().frame();
+    CHECK_FALSE(frame.clipRegions.empty());
+    std::size_t clippedInstances = 0;
+    for (const Batch3D& batch : frame.batches) {
+        if (batch.clipRegion != 0) {
+            clippedInstances += batch.instances.size();
+        }
+    }
+    CHECK(clippedInstances >= 2);
 }
 
 TEST_CASE("moving a body's Transform3D or its HyperBody moves the other") {

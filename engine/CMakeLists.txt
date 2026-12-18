@@ -19,6 +19,7 @@ add_library(splitter_engine
     src/ndim/Shapes.cpp
     src/ndim/Projection.cpp
     src/ndim/HyperSpace.cpp
+    src/ndim/PortalViews.cpp
     src/ndim/HyperSystem.cpp
     # assets
     src/assets/AssetManager.cpp

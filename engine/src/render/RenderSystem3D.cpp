@@ -167,6 +167,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
             {blended(world, e, now, alpha).position, light.color, light.intensity, light.range});
     });
 
+    HyperFrame hyperFrame(world, renderer, hyper);
     world.each<MeshRenderer, Transform3D>([&](Entity e, MeshRenderer& mr, Transform3D& now) {
         if (!mr.visible) {
             return;
@@ -185,9 +186,9 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         if (lengthSquared(mr.offset) > 0.0f) {
             matrix = matrix * Mat4::translation(mr.offset);
         }
-        renderer.draw(*model, matrix, material);
+        hyperFrame.draw(e, *model, matrix, material);
     });
-    drawHyperGeometry(world, renderer, assets, alpha, hyper);
+    drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);
 
     renderer.endFrame();
     return haveCamera;
