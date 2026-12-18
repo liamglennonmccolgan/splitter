@@ -1,6 +1,7 @@
 #include <splitter/ecs/Reflection.hpp>
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/ecs/World.hpp>
+#include <splitter/ndim/Components.hpp>
 #include <splitter/render/Components.hpp>
 #include <splitter/scene/Scene.hpp>
 
@@ -101,4 +102,33 @@ TEST_CASE("3D transforms save rotations as Euler degrees and round-trip byte for
     CHECK(scene::save(again) == saved);
     CHECK(saved.find("\"y\": -90.0") != std::string::npos);
     CHECK(saved.find("-35.264") != std::string::npos);
+}
+
+TEST_CASE("float lists and angle lists round-trip, angles in degrees") {
+    constexpr const char* scene = R"({
+  "entities": [
+    {
+      "name": "emblem",
+      "HyperShape": {
+        "shape": "24-cell",
+        "angles": [0.0, 0.0, 45.0],
+        "spin": [10.0],
+        "offset": [0.0, 0.0, 0.0, 0.5]
+      }
+    }
+  ]
+}
+)";
+    World world;
+    registerNdimComponents(world.registry());
+    REQUIRE(scene::load(world, scene));
+    const auto* shape = world.get<HyperShape>(world.findByName("emblem"));
+    REQUIRE(shape != nullptr);
+    REQUIRE(shape->angles.size() == 3);
+    CHECK(shape->angles[2] == doctest::Approx(degreesToRadians(45.0f)));
+    CHECK(shape->offset == std::vector<float>{0.0f, 0.0f, 0.0f, 0.5f});
+    CHECK(scene::save(world) == scene);
+    std::string error;
+    CHECK_FALSE(
+        scene::load(world, R"({"entities": [{"HyperShape": {"angles": [1, "x"]}}]})", &error));
 }

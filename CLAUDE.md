@@ -52,6 +52,9 @@ when they pass locally. Nothing reruns on main after a merge.
   and commit the shader and its generated file together.
 - Start a game from `main()` with `splitter::runApp(std::make_unique<...>(...))`,
   never `game.run()` on a stack object: the web build needs the game on the heap.
+- Geometry of more than three dimensions goes through `engine/include/splitter/ndim/`
+  (`Polytope`, `HyperSpace`); games use the `HyperShape`, `HyperStructure`, and
+  `HyperBody` components and Lua's `ndim` table rather than their own 4D math.
 - If you change a sample scene by hand, keep it canonical: the
   `test_platformer_sample` test fails otherwise and writes the canonical file
   into the build folder for you to copy.

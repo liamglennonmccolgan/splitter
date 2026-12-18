@@ -10,11 +10,13 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace splitter {
 
 class World;
 class AssetManager;
+class HyperSystem;
 
 /// Where an entity was before the latest simulation step, for smooth
 /// rendering between steps (see PreviousTransform2D). Not registered.
@@ -40,12 +42,19 @@ public:
     [[nodiscard]] const Model* model(std::string_view name);
     [[nodiscard]] const Texture3D* texture(std::string_view assetPath);
 
+    /// A mesh rebuilt by code (projected N-dimensional faces, for example),
+    /// kept under `key` until replaced. Returns nullptr for empty data.
+    const Mesh* dynamicMesh(std::uint64_t key, MeshData data);
+    /// Frees every dynamic mesh whose key is not in `keep`.
+    void keepDynamicMeshes(const std::vector<std::uint64_t>& keep);
+
 private:
     Renderer3D& m_renderer;
     AssetManager& m_assets;
     std::map<std::string, Model, std::less<>> m_primitives;
     AssetCache<Model> m_models;
     AssetCache<Texture3D> m_textures;
+    std::map<std::uint64_t, Mesh> m_dynamic;
 };
 
 /// Submits one frame: the first Camera3D, the first Environment and
@@ -54,8 +63,10 @@ private:
 /// `view`, if given, replaces the Camera3D's view, projection, eye, and clear
 /// color (an editor camera); the Environment still sets ambient light and fog.
 /// Returns false if there is no camera (nothing is drawn but the clear color).
+/// `hyper`, if given, draws the cells of its hyperspace (HyperStructure.showCells);
+/// HyperShapes are drawn either way.
 bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
-                   const View3D* view = nullptr);
+                   const View3D* view = nullptr, const HyperSystem* hyper = nullptr);
 
 /// Transform3D blended between the previous and current simulation step.
 Mat4 blendedMatrix(World& world, Entity entity, float alpha);
