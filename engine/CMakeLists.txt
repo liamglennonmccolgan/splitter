@@ -13,6 +13,13 @@ add_library(splitter_engine
     src/ecs/World.cpp
     src/ecs/Hierarchy.cpp
     src/ecs/Reflection.cpp
+    # ndim
+    src/ndim/VecN.cpp
+    src/ndim/Polytope.cpp
+    src/ndim/Shapes.cpp
+    src/ndim/Projection.cpp
+    src/ndim/HyperSpace.cpp
+    src/ndim/HyperSystem.cpp
     # assets
     src/assets/AssetManager.cpp
     # render
@@ -30,6 +37,7 @@ add_library(splitter_engine
     src/render/SoftwareBackend3D.cpp
     src/render/ShaderCompilerD3D.cpp
     src/render/RenderSystem3D.cpp
+    src/render/HyperRender.cpp
     # camera
     src/camera/CameraRigs.cpp
     # physics
@@ -51,6 +59,7 @@ add_library(splitter_engine
     src/ui/UiSystem.cpp
     # runtime
     src/runtime/Game.cpp
+    src/runtime/GameNdim.cpp
     src/runtime/SaveStore.cpp
     # kits
     src/kits/platformer/Platformer.cpp

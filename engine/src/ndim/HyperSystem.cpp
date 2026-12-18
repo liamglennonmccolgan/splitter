@@ -1,0 +1,300 @@
+#include "splitter/ndim/HyperSystem.hpp"
+
+#include "splitter/ecs/Reflection.hpp"
+#include "splitter/ecs/Transform.hpp"
+#include "splitter/ecs/World.hpp"
+#include "splitter/ndim/Components.hpp"
+#include "splitter/ndim/Polytope.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace splitter {
+
+void registerNdimComponents(ComponentRegistry& registry) {
+    registry.add<HyperShape>("HyperShape")
+        .field("shape", &HyperShape::shape)
+        .field("size", &HyperShape::size)
+        .angles("angles", &HyperShape::angles)
+        .angles("spin", &HyperShape::spin)
+        .field("offset", &HyperShape::offset)
+        .field("projection", &HyperShape::projection)
+        .field("viewDistance", &HyperShape::viewDistance)
+        .field("slice", &HyperShape::slice)
+        .field("showEdges", &HyperShape::showEdges)
+        .field("showVertices", &HyperShape::showVertices)
+        .field("showFaces", &HyperShape::showFaces)
+        .field("edgeRadius", &HyperShape::edgeRadius)
+        .field("edgeColor", &HyperShape::edgeColor)
+        .field("farEdgeColor", &HyperShape::farEdgeColor)
+        .field("vertexColor", &HyperShape::vertexColor)
+        .field("faceColor", &HyperShape::faceColor)
+        .field("unlit", &HyperShape::unlit)
+        .field("visible", &HyperShape::visible);
+    registry.add<HyperStructure>("HyperStructure")
+        .field("shape", &HyperStructure::shape)
+        .field("edgeLength", &HyperStructure::edgeLength)
+        .field("observer", &HyperStructure::observer)
+        .field("viewCell", &HyperStructure::viewCell)
+        .field("viewDepth", &HyperStructure::viewDepth)
+        .field("showCells", &HyperStructure::showCells)
+        .field("cellColor", &HyperStructure::cellColor)
+        .field("edgeRadius", &HyperStructure::edgeRadius);
+    registry.add<HyperBody>("HyperBody")
+        .field("cell", &HyperBody::cell)
+        .field("position", &HyperBody::position)
+        .field("rotation", &HyperBody::rotation)
+        .field("crossesCells", &HyperBody::crossesCells);
+}
+
+namespace {
+
+Quat rotationOf(const Mat4& m) {
+    return normalize(Quat::fromMatrix(m));
+}
+
+Mat4 rigid(Vec3 position, Quat rotation) {
+    return Mat4::trs(position, rotation, {1.0f, 1.0f, 1.0f});
+}
+
+bool nearlyIdentity(const Mat4& m) {
+    const Mat4 id = Mat4::identity();
+    for (std::size_t i = 0; i < 16; ++i) {
+        if (std::abs(m.m[i] - id.m[i]) > 1e-5f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+float wrapAngle(float a) {
+    constexpr float kTwoPi = 2.0f * kPi;
+    a = std::fmod(a + kPi, kTwoPi);
+    if (a < 0.0f) {
+        a += kTwoPi;
+    }
+    return a - kPi;
+}
+
+} // namespace
+
+void HyperSystem::reset() {
+    m_space.reset();
+    m_shapeName.clear();
+    m_edgeLength = 0.0f;
+    m_structure = kNullEntity;
+    m_viewCell = 0;
+    m_viewDepth = -1;
+    m_placements.clear();
+    m_placementOfCell.clear();
+    m_bodies.clear();
+}
+
+HyperStepResult HyperSystem::step(World& world, float dt) {
+    return update(world, dt, true);
+}
+
+void HyperSystem::sync(World& world) {
+    update(world, 0.0f, false);
+}
+
+void HyperSystem::refreshSpace(World& world) {
+    Entity found = kNullEntity;
+    world.each<HyperStructure>([&](Entity e, HyperStructure&) {
+        if (!found.valid()) {
+            found = e;
+        }
+    });
+    if (!found.valid()) {
+        if (m_space) {
+            reset();
+        }
+        return;
+    }
+    const HyperStructure& hs = *world.get<HyperStructure>(found);
+    if (m_space && found == m_structure && hs.shape == m_shapeName &&
+        hs.edgeLength == m_edgeLength) {
+        return;
+    }
+    reset();
+    m_structure = found;
+    m_shapeName = hs.shape;
+    m_edgeLength = hs.edgeLength;
+    if (auto shape = ndim::shapes::shared(hs.shape)) {
+        if (auto built = ndim::HyperSpace::build(*shape, std::max(hs.edgeLength, 0.001f))) {
+            m_space = std::make_unique<ndim::HyperSpace>(std::move(*built));
+        }
+    }
+}
+
+void HyperSystem::layout(std::uint32_t center, int depth) {
+    m_viewCell = center;
+    m_viewDepth = depth;
+    m_placements = m_space->unfold(center, depth);
+    m_placementOfCell.assign(m_space->cellCount(), -1);
+    for (std::size_t i = 0; i < m_placements.size(); ++i) {
+        m_placementOfCell[m_placements[i].cell] = static_cast<int>(i);
+    }
+}
+
+bool HyperSystem::cellShown(std::uint32_t cell) const {
+    return cell < m_placementOfCell.size() && m_placementOfCell[cell] >= 0;
+}
+
+Mat4 HyperSystem::cellToWorld(std::uint32_t cell) const {
+    if (cellShown(cell)) {
+        return m_placements[static_cast<std::size_t>(m_placementOfCell[cell])].transform;
+    }
+    // Parked: each hidden cell gets its own spot far below and out of sight,
+    // so bodies in it still meet each other but nothing else.
+    float spacing = 10.0f;
+    if (m_space && cell < m_space->cellCount()) {
+        spacing = 4.0f * m_space->cell(cell).circumradius + 10.0f;
+    }
+    const auto column = static_cast<float>(cell % 16);
+    const auto row = static_cast<float>(cell / 16);
+    return Mat4::translation({column * spacing, -100.0f * spacing, row * spacing});
+}
+
+bool HyperSystem::place(World& world, Entity entity, std::uint32_t cell, Vec3 position,
+                        std::optional<Quat> rotation) {
+    if (!m_space || cell >= m_space->cellCount() || !world.alive(entity)) {
+        return false;
+    }
+    HyperBody& hb =
+        world.has<HyperBody>(entity) ? *world.get<HyperBody>(entity) : world.add<HyperBody>(entity);
+    hb.cell = static_cast<int>(cell);
+    hb.position = position;
+    if (rotation) {
+        hb.rotation = *rotation;
+    }
+    if (!world.has<Transform3D>(entity)) {
+        world.add<Transform3D>(entity);
+    }
+    Transform3D& t = *world.get<Transform3D>(entity);
+    const Mat4 m = cellToWorld(cell);
+    t.position = transformPoint(m, hb.position);
+    t.rotation = normalize(rotationOf(m) * hb.rotation);
+    m_bodies[entity.toBits()] = {t.position, t.rotation, hb.cell, hb.position, hb.rotation};
+    return true;
+}
+
+HyperStepResult HyperSystem::update(World& world, float dt, bool allowCrossing) {
+    HyperStepResult result;
+
+    if (dt > 0.0f) {
+        world.each<HyperShape>([&](Entity, HyperShape& shape) {
+            if (shape.spin.empty()) {
+                return;
+            }
+            if (shape.angles.size() < shape.spin.size()) {
+                shape.angles.resize(shape.spin.size(), 0.0f);
+            }
+            for (std::size_t i = 0; i < shape.spin.size(); ++i) {
+                shape.angles[i] = wrapAngle(shape.angles[i] + shape.spin[i] * dt);
+            }
+        });
+    }
+
+    refreshSpace(world);
+    if (!m_space || m_space->cellCount() == 0) {
+        return result;
+    }
+    HyperStructure& hs = *world.get<HyperStructure>(m_structure);
+    const auto cellCount = static_cast<int>(m_space->cellCount());
+    const int depth = std::max(hs.viewDepth, 0);
+    if (m_placements.empty() || depth != m_viewDepth ||
+        (hs.viewCell != static_cast<int>(m_viewCell) && hs.observer.empty())) {
+        layout(static_cast<std::uint32_t>(std::clamp(hs.viewCell, 0, cellCount - 1)), depth);
+    }
+
+    // Pass 1: where each body is in its own cell, crossing faces as needed.
+    struct Pending {
+        Entity entity;
+        Transform3D before;
+        bool known = false;
+        int crossings = 0;
+    };
+    std::vector<Pending> pending;
+    for (Entity e : world.query<HyperBody>()) {
+        if (!world.has<Transform3D>(e)) {
+            world.add<Transform3D>(e);
+        }
+        HyperBody& hb = *world.get<HyperBody>(e);
+        const Transform3D& t = *world.get<Transform3D>(e);
+        hb.cell = std::clamp(hb.cell, 0, cellCount - 1);
+        Pending p{e, t, false, 0};
+        const auto found = m_bodies.find(e.toBits());
+        if (found != m_bodies.end()) {
+            const BodyRecord& rec = found->second;
+            p.known = true;
+            const bool bodyEdited = hb.cell != rec.cell || !(hb.position == rec.localPosition) ||
+                                    !(hb.rotation == rec.localRotation);
+            const bool moved =
+                !(t.position == rec.worldPosition) || !(t.rotation == rec.worldRotation);
+            if (!bodyEdited && moved) {
+                const Mat4 toLocal = inverse(cellToWorld(static_cast<std::uint32_t>(rec.cell)));
+                hb.position = transformPoint(toLocal, t.position);
+                hb.rotation = normalize(rotationOf(toLocal) * t.rotation);
+            }
+        }
+        if (allowCrossing && hb.crossesCells) {
+            const ndim::HyperLocation loc =
+                m_space->move(static_cast<std::uint32_t>(hb.cell), hb.position, hb.rotation);
+            hb.cell = static_cast<int>(loc.cell);
+            hb.position = loc.position;
+            hb.rotation = loc.rotation;
+            p.crossings = loc.crossings;
+        }
+        pending.push_back(p);
+    }
+
+    // The observer's cell becomes the center of the world.
+    Entity observer = kNullEntity;
+    if (!hs.observer.empty()) {
+        observer = world.findByName(hs.observer);
+        if (const HyperBody* hb = world.get<HyperBody>(observer)) {
+            if (hb->cell != static_cast<int>(m_viewCell)) {
+                layout(static_cast<std::uint32_t>(hb->cell), depth);
+                result.rebased = true;
+            }
+        }
+    }
+    hs.viewCell = static_cast<int>(m_viewCell);
+
+    // Pass 2: where each body appears from the view cell.
+    for (const Pending& p : pending) {
+        if (!world.alive(p.entity)) {
+            continue;
+        }
+        const HyperBody& hb = *world.get<HyperBody>(p.entity);
+        Transform3D& t = *world.get<Transform3D>(p.entity);
+        const Mat4 m = cellToWorld(static_cast<std::uint32_t>(hb.cell));
+        t.position = transformPoint(m, hb.position);
+        t.rotation = normalize(rotationOf(m) * hb.rotation);
+        m_bodies[p.entity.toBits()] = {t.position, t.rotation, hb.cell, hb.position, hb.rotation};
+        if (p.known && (p.crossings > 0 || result.rebased)) {
+            const Mat4 jump = rigid(t.position, t.rotation) *
+                              inverse(rigid(p.before.position, p.before.rotation));
+            if (!nearlyIdentity(jump)) {
+                result.jumps.push_back({p.entity, jump});
+            }
+            if (p.entity == observer && result.rebased) {
+                result.rebase = jump;
+            }
+        }
+    }
+
+    // Forget bodies that are gone.
+    for (auto it = m_bodies.begin(); it != m_bodies.end();) {
+        const Entity e = Entity::fromBits(it->first);
+        if (!world.alive(e) || !world.has<HyperBody>(e)) {
+            it = m_bodies.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return result;
+}
+
+} // namespace splitter

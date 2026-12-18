@@ -184,6 +184,16 @@ void pushField(lua_State* L, const FieldInfo& field, void* component) {
         setNumber(L, "h", r.h);
         break;
     }
+    case FieldType::FloatList:
+    case FieldType::AngleList: {
+        const auto& list = field.get<std::vector<float>>(component);
+        lua_createtable(L, static_cast<int>(list.size()), 0);
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            lua_pushnumber(L, list[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        break;
+    }
     }
 }
 
@@ -269,6 +279,25 @@ bool readField(lua_State* L, int index, const FieldInfo& field, void* component)
         auto& r = field.get<Rect>(component);
         return readNumberKey(L, index, "x", r.x) && readNumberKey(L, index, "y", r.y) &&
                readNumberKey(L, index, "w", r.w) && readNumberKey(L, index, "h", r.h);
+    }
+    case FieldType::FloatList:
+    case FieldType::AngleList: {
+        if (!lua_istable(L, index))
+            return false;
+        auto& list = field.get<std::vector<float>>(component);
+        list.clear();
+        const auto n = static_cast<lua_Integer>(lua_rawlen(L, index));
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, index, i);
+            const bool isNumber = lua_type(L, -1) == LUA_TNUMBER;
+            if (isNumber) {
+                list.push_back(static_cast<float>(lua_tonumber(L, -1)));
+            }
+            lua_pop(L, 1);
+            if (!isNumber)
+                return false;
+        }
+        return true;
     }
     }
     return false;

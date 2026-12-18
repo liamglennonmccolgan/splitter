@@ -83,6 +83,10 @@ void copyField(const FieldInfo& field, void* from, void* to) {
     case FieldType::Rect:
         field.get<Rect>(to) = field.get<Rect>(from);
         break;
+    case FieldType::FloatList:
+    case FieldType::AngleList:
+        field.get<std::vector<float>>(to) = field.get<std::vector<float>>(from);
+        break;
     }
 }
 

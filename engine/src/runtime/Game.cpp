@@ -7,6 +7,8 @@
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/nav/GridNav.hpp"
 #include "splitter/nav/Navigation.hpp"
+#include "splitter/ndim/Components.hpp"
+#include "splitter/ndim/HyperSystem.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
 #include "splitter/render/Components.hpp"
@@ -95,7 +97,7 @@ void readTextOptions(ScriptCall& call, int index, TextStyle& style) {
 
 Game::Game(AppConfig config, GameSettings settings)
     : Application(std::move(config)), m_settings(std::move(settings)),
-      m_assets(m_settings.assetRoot) {
+      m_assets(m_settings.assetRoot), m_hyper(std::make_unique<HyperSystem>()) {
     m_textures = std::make_unique<AssetCache<Texture>>(
         m_assets, [this](const std::string& path) -> std::optional<Texture> {
             const auto bytes = m_assets.readText(path);
@@ -122,6 +124,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerScriptComponents(registry);
     registerUiComponents(registry);
     registerSceneComponents(registry);
+    registerNdimComponents(registry);
     registerComponents(registry);
 }
 
@@ -270,6 +273,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     if (m_gridNav) {
         m_gridNav->clear();
     }
+    m_hyper->reset();
     scene::LoadOptions options;
     options.prefabs = prefabReader();
     std::vector<std::string> prefabsUsed;
@@ -277,6 +281,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     m_loadedEntities.clear();
     options.created = &m_loadedEntities;
     scene::load(m_world, json, nullptr, options);
+    m_hyper->sync(m_world); // the hyperspace exists, and bodies are placed, before scripts start
     if (m_ui) {
         m_ui->sync(m_world); // documents exist before scripts start
     }
@@ -551,6 +556,7 @@ void Game::bindEngineScripts() {
     });
     bindUiDocumentScripts();
     bindSaveScripts();
+    bindNdimScripts();
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
         call.push(static_cast<double>(size.x));
@@ -855,10 +861,18 @@ void Game::onFixedUpdate(double step) {
     }
     // ...and what physics and navigation moved before cameras and rendering do.
     updateTransforms(m_world);
+    // Bodies that walked through a cell's face continue in the next cell.
+    const HyperStepResult hyperStep = m_hyper->step(m_world, gameDt);
+    applyHyperStep(hyperStep);
     CameraRigContext rigs;
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
     rigs.pointerInside = window() != nullptr && m_input.pointerInside();
     updateCameraRigs(m_world, m_input, rigs, gameDt);
+    if (hyperStep.rebased || !hyperStep.jumps.empty()) {
+        // The world was re-centered: draw it where it is now rather than
+        // blending from where it was in the old frame.
+        snapshotTransforms3D(m_world);
+    }
     m_input.endStep();
     m_inFixedStep = false;
 
@@ -908,6 +922,7 @@ void Game::onUpdate(double delta) {
         // Nothing moves while paused, so draw exactly what is in the world
         // (an entity dragged in the editor must not blend from its old place),
         // with children following a parent dragged in the editor.
+        m_hyper->sync(m_world);
         updateTransforms(m_world);
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);
@@ -919,7 +934,7 @@ void Game::onUpdate(double delta) {
     const auto alpha = static_cast<float>(fixedAlpha());
     if (m_renderAssets3D) {
         renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha,
-                      m_viewOverride3D ? &*m_viewOverride3D : nullptr);
+                      m_viewOverride3D ? &*m_viewOverride3D : nullptr, m_hyper.get());
     }
     renderWorld(
         m_world, m_renderer, *m_textures, alpha,

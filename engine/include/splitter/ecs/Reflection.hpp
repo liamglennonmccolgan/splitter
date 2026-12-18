@@ -32,6 +32,10 @@ enum class FieldType {
     Rotation,
     Color,
     Rect,
+    /// A list of floats (`std::vector<float>`), an array in data files and Lua.
+    FloatList,
+    /// A list of angles: radians in code, degrees in data files.
+    AngleList,
 };
 
 /// Maps a C++ member type to its FieldType. Angle is opt-in at registration.
@@ -56,6 +60,8 @@ template <typename T> constexpr FieldType fieldTypeOf() {
         return FieldType::Color;
     } else if constexpr (std::is_same_v<T, Rect>) {
         return FieldType::Rect;
+    } else if constexpr (std::is_same_v<T, std::vector<float>>) {
+        return FieldType::FloatList;
     } else {
         static_assert(sizeof(T) == 0, "unsupported component field type");
     }
@@ -101,6 +107,11 @@ public:
     /// A float member holding radians, written to data files in degrees.
     ComponentBuilder& angle(std::string name, float C::*member) {
         return addField(std::move(name), FieldType::Angle, member);
+    }
+
+    /// A float list holding radians, written to data files in degrees.
+    ComponentBuilder& angles(std::string name, std::vector<float> C::*member) {
+        return addField(std::move(name), FieldType::AngleList, member);
     }
 
 private:
