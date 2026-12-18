@@ -1,5 +1,6 @@
 // Hyperspaces: the cells of a polytope's boundary as a world to move through.
 #include <splitter/ndim/HyperSpace.hpp>
+#include <splitter/ndim/PortalViews.hpp>
 
 #include <doctest/doctest.h>
 
@@ -180,4 +181,116 @@ TEST_CASE("a polytope living in more dimensions than its rank still makes a hype
     CHECK(space->rank() == 3);
     CHECK(space->cellCount() == 6);
     CHECK(space->shape().dimension == 3);
+}
+
+TEST_CASE("moving along a segment crosses faces in the order it meets them") {
+    // Cutting a corner of a tesseract cell: the end point is past two faces,
+    // but the path crossed only one, and the other belongs to the neighbor.
+    const HyperSpace space = build("tesseract");
+    const HyperCell& c = space.cell(0);
+    const CellPortal& a = c.portals[0];
+    const CellPortal* b = nullptr;
+    for (const CellPortal& p : c.portals) {
+        if (std::abs(dot(p.normal, a.normal)) < 0.5f) {
+            b = &p;
+            break;
+        }
+    }
+    REQUIRE(b != nullptr);
+    // Start just inside face A, near the ridge with B, and step out through A
+    // a little, then past B's plane by more.
+    const Vec3 from = a.normal * (a.distance - 0.1f) + b->normal * (b->distance - 0.3f);
+    const Vec3 to = from + a.normal * 0.2f + b->normal * 0.5f;
+    // The segment meets A at t = 0.5 and B's plane at t = 0.6: A comes first.
+    const HyperLocation viaSegment = space.move(0, from, to);
+    CHECK(viaSegment.crossings >= 1);
+    const HyperLocation firstStep = space.move(0, from, from + (to - from) * 0.55f);
+    CHECK(firstStep.cell == a.neighbor);
+    // From the end point alone, B is the deeper face and would be taken first.
+    CHECK(space.move(0, to).cell != viaSegment.cell);
+}
+
+TEST_CASE("portal views show every line of sight its true cell, with no gaps at the edges") {
+    const HyperSpace space = build("tesseract");
+    const Vec3 eye{1.0f, 0.5f, 2.0f};
+    // Looking toward an edge of the cube, where unfolding leaves a gap.
+    const Mat4 view = Mat4::lookAt(eye, {6.0f, 0.5f, -6.0f});
+    const Mat4 projection = Mat4::perspective(degreesToRadians(90.0f), 16.0f / 9.0f, 0.05f, 200.0f);
+    const Frustum frustum = Frustum::fromMatrix(projection * view);
+    const std::vector<PortalView> views =
+        portalViews(space, 0, Mat4::identity(), eye, frustum.planes, {6, 256, 12});
+    REQUIRE(views.size() > 3);
+    CHECK(views[0].cell == 0);
+    CHECK(views[0].clip.empty());
+
+    const Mat4 inverseViewProjection = inverse(projection * view);
+    int checked = 0;
+    for (int sy = 0; sy <= 8; ++sy) {
+        for (int sx = 0; sx <= 8; ++sx) {
+            const Ray ray =
+                screenRay(inverseViewProjection,
+                          {static_cast<float>(sx) * 160.0f, static_cast<float>(sy) * 90.0f},
+                          {1280.0f, 720.0f});
+            // March along the ray through the curved space: where it really ends up.
+            for (const float reach : {4.0f, 9.0f, 14.0f}) {
+                HyperLocation truth{0, ray.origin, {}, {}, 0};
+                Mat4 carried = Mat4::identity(); // the ray's frame, carried across faces
+                const int steps = static_cast<int>(reach / 0.05f);
+                for (int i = 0; i < steps; ++i) {
+                    truth = space.move(truth.cell, truth.position,
+                                       truth.position +
+                                           transformDirection(carried, ray.direction) * 0.05f);
+                    carried = truth.jump * carried;
+                }
+                const Vec3 seen = ray.origin + ray.direction * reach;
+                // Some view shows that point, and shows the true cell there.
+                int showing = 0;
+                for (const PortalView& v : views) {
+                    bool inside = true;
+                    for (const Plane& p : v.clip) {
+                        inside = inside && p.distanceTo(seen) >= -1e-3f;
+                    }
+                    if (!inside || v.cell != truth.cell) {
+                        continue;
+                    }
+                    if (length(transformPoint(v.transform, truth.position) - seen) < 0.05f) {
+                        ++showing;
+                    }
+                }
+                CAPTURE(sx);
+                CAPTURE(sy);
+                CAPTURE(reach);
+                CHECK(showing >= 1);
+                ++checked;
+            }
+        }
+    }
+    CHECK(checked == 243);
+}
+
+TEST_CASE("portal views stop at the depth and view limits") {
+    const HyperSpace space = build("tesseract");
+    const Mat4 projection = Mat4::perspective(degreesToRadians(100.0f), 1.0f, 0.05f, 500.0f);
+    const Frustum frustum =
+        Frustum::fromMatrix(projection * Mat4::lookAt({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}));
+    const auto shallow = portalViews(space, 0, Mat4::identity(), {}, frustum.planes, {1, 100, 12});
+    for (const PortalView& v : shallow) {
+        CHECK(v.depth <= 1);
+    }
+    CHECK(shallow.size() == 6); // its own cell, the face ahead and the four around it
+    const auto capped = portalViews(space, 0, Mat4::identity(), {}, frustum.planes, {8, 10, 12});
+    CHECK(capped.size() == 10);
+    for (const PortalView& v : capped) {
+        CHECK(v.clip.size() <= 12);
+    }
+}
+
+TEST_CASE("clipping a polygon keeps the part on the positive side") {
+    const std::vector<Vec3> square{{-1, 0, -1}, {1, 0, -1}, {1, 0, 1}, {-1, 0, 1}};
+    const auto half = clipPolygon(square, Plane{{1.0f, 0.0f, 0.0f}, 0.0f});
+    REQUIRE(half.size() == 4);
+    for (Vec3 p : half) {
+        CHECK(p.x >= -1e-6f);
+    }
+    CHECK(clipPolygon(square, Plane{{1.0f, 0.0f, 0.0f}, -5.0f}).empty());
 }

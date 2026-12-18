@@ -134,6 +134,16 @@ struct Material3D {
     bool castShadows = true;
     /// Strength of highlights, 0 to 1.
     float specular = 0.25f;
+    /// A clip region from Renderer3D::addClipRegion: only the part of the
+    /// draw inside it is drawn. 0 draws everything. Clipped draws cast no
+    /// shadows (they are views through portals, drawn more than once).
+    std::uint32_t clipRegion = 0;
+};
+
+/// A convex region of space: the points on the positive side of every plane
+/// (Plane::distanceTo >= 0). Used to draw what is seen through a portal.
+struct ClipRegion3D {
+    std::vector<Plane> planes;
 };
 
 /// What the last frame contained, for tests, debugging, and tuning.
@@ -159,6 +169,8 @@ struct Batch3D {
     bool unlit = false;
     bool transparent = false;
     float specular = 0.25f;
+    /// Index into Frame3D::clipRegions plus one; 0 for none.
+    std::uint32_t clipRegion = 0;
     std::vector<Instance3D> instances;
 };
 
@@ -170,6 +182,7 @@ struct Frame3D {
     std::vector<PointLight3D> pointLights;
     std::vector<Batch3D> batches;       ///< visible, opaque first
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
+    std::vector<ClipRegion3D> clipRegions;
 };
 
 class Renderer3D {
@@ -178,6 +191,8 @@ public:
 
     /// Most point lights affecting one frame; the nearest to the camera win.
     static constexpr std::size_t kMaxPointLights = 8;
+    /// Most planes in one clip region; extra planes are dropped.
+    static constexpr std::size_t kMaxClipPlanes = 12;
 
     Renderer3D();
     ~Renderer3D();
@@ -205,6 +220,9 @@ public:
     void beginFrame(const View3D& view);
     void setSun(const SunLight& sun);
     void addPointLight(const PointLight3D& light);
+    /// Adds a clip region for this frame and returns its id for
+    /// Material3D::clipRegion. Only the first kMaxClipPlanes planes are kept.
+    std::uint32_t addClipRegion(std::vector<Plane> planes);
     void draw(const Mesh& mesh, const Mat4& world, const Material3D& material = {});
     /// Draws every part of a model; `material.color` tints the parts' own colors.
     void draw(const Model& model, const Mat4& world, const Material3D& material = {});
@@ -246,6 +264,7 @@ private:
         bool unlit = false;
         bool castShadows = true;
         float specular = 0.25f;
+        std::uint32_t clipRegion = 0;
     };
 
     std::unique_ptr<detail::Backend3D> m_backend;

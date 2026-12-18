@@ -69,10 +69,21 @@ struct HyperStructure {
     std::string observer;
     /// The cell drawn at the origin. Follows the observer.
     int viewCell = 0;
-    /// How many faces away from the view cell other cells are laid out (and
-    /// so drawn and simulated where they appear). Cells beyond are parked
-    /// far away, out of sight; their bodies still interact within each cell.
+    /// How many faces away from the view cell other cells are laid out, and
+    /// so simulated (and, when `rendering` is "unfolded", drawn) where they
+    /// appear. Cells beyond are parked far away, out of sight; their bodies
+    /// still interact within each cell.
     int viewDepth = 2;
+    /// "portals": each face of the camera's cell is a window onto the cell
+    /// behind it, recursively, so the curved space is seen without gaps (see
+    /// ndim::portalViews). "unfolded": cells are drawn where they are laid
+    /// out, which leaves gaps where space curves but costs one draw per object.
+    std::string rendering = "portals";
+    /// Portals: the most faces a line of sight passes through.
+    int portalDepth = 6;
+    /// Portals: the most views of cells drawn per frame (each draws that
+    /// cell's objects once more); the nearest are kept.
+    int maxPortalViews = 64;
     /// Draw the cells' edges.
     bool showCells = true;
     Color cellColor{0.6f, 0.85f, 1.0f, 0.6f};

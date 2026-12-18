@@ -97,7 +97,7 @@ MeshData faceMesh(const ndim::Polytope& polytope, const std::vector<Vec3>& point
     return mesh;
 }
 
-void drawShapes(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
+void drawShapes(World& world, HyperFrame& frame, RenderAssets3D& assets, float alpha,
                 std::vector<std::uint64_t>& keep) {
     const Model* cylinder = nullptr;
     const Model* sphere = nullptr;
@@ -126,8 +126,8 @@ void drawShapes(World& world, Renderer3D& renderer, RenderAssets3D& assets, floa
                     const float depth = 0.5f * (in3d.points.depth[a] + in3d.points.depth[b]);
                     material.color =
                         mix(hs.farEdgeColor, hs.edgeColor, clamp(0.5f + 0.5f * depth, 0.0f, 1.0f));
-                    renderer.draw(*cylinder, world3 * segment(pts[a], pts[b], hs.edgeRadius),
-                                  material);
+                    frame.draw(e, *cylinder, world3 * segment(pts[a], pts[b], hs.edgeRadius),
+                               material);
                 }
             }
         }
@@ -137,7 +137,7 @@ void drawShapes(World& world, Renderer3D& renderer, RenderAssets3D& assets, floa
                 material.color = hs.vertexColor;
                 const float d = 4.0f * hs.edgeRadius;
                 for (Vec3 p : pts) {
-                    renderer.draw(*sphere, world3 * Mat4::trs(p, Quat{}, {d, d, d}), material);
+                    frame.draw(e, *sphere, world3 * Mat4::trs(p, Quat{}, {d, d, d}), material);
                 }
             }
         }
@@ -146,13 +146,13 @@ void drawShapes(World& world, Renderer3D& renderer, RenderAssets3D& assets, floa
             if (const Mesh* mesh = assets.dynamicMesh(key, faceMesh(poly, pts))) {
                 keep.push_back(key);
                 material.color = hs.faceColor;
-                renderer.draw(*mesh, world3, material);
+                frame.draw(e, *mesh, world3, material);
             }
         }
     });
 }
 
-void drawCells(World& world, Renderer3D& renderer, RenderAssets3D& assets,
+void drawCells(World& world, Renderer3D& renderer, RenderAssets3D& assets, HyperFrame& frame,
                const HyperSystem& hyper) {
     const ndim::HyperSpace* space = hyper.space();
     const HyperStructure* hs = world.get<HyperStructure>(hyper.structure());
@@ -167,25 +167,109 @@ void drawCells(World& world, Renderer3D& renderer, RenderAssets3D& assets,
     material.unlit = true;
     material.castShadows = false;
     material.color = hs->cellColor;
-    for (const ndim::CellPlacement& placement : hyper.placements()) {
-        const ndim::HyperCell& cell = space->cell(placement.cell);
+    auto outline = [&](const ndim::HyperCell& cell, const Mat4& transform) {
         for (const auto& [a, b] : cell.edges) {
             renderer.draw(*cylinder,
-                          placement.transform *
-                              segment(cell.vertices[a], cell.vertices[b], hs->edgeRadius),
+                          transform * segment(cell.vertices[a], cell.vertices[b], hs->edgeRadius),
                           material);
         }
+    };
+    if (frame.portals()) {
+        for (std::size_t i = 0; i < frame.views().size(); ++i) {
+            const ndim::PortalView& view = frame.views()[i];
+            material.clipRegion = frame.regionOf(i);
+            outline(space->cell(view.cell), view.transform);
+        }
+        return;
+    }
+    for (const ndim::CellPlacement& placement : hyper.placements()) {
+        outline(space->cell(placement.cell), placement.transform);
     }
 }
 
 } // namespace
 
+HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hyper)
+    : m_world(world), m_renderer(renderer), m_hyper(hyper) {
+    const ndim::HyperSpace* space = hyper != nullptr ? hyper->space() : nullptr;
+    const HyperStructure* hs =
+        space != nullptr ? world.get<HyperStructure>(hyper->structure()) : nullptr;
+    if (hs == nullptr || hs->rendering != "portals") {
+        return;
+    }
+    // Which cell the eye is in: the view cell's frame is the world, so walk
+    // from there to wherever the camera actually stands.
+    const Vec3 eye = renderer.view().eye;
+    const ndim::HyperLocation at = space->move(hyper->viewCell(), eye);
+    ndim::PortalViewOptions options;
+    options.maxDepth = std::max(hs->portalDepth, 0);
+    options.maxViews = static_cast<std::size_t>(std::max(hs->maxPortalViews, 1));
+    options.maxPlanes = Renderer3D::kMaxClipPlanes;
+    const Frustum frustum = Frustum::fromMatrix(renderer.viewProjection());
+    m_views = ndim::portalViews(*space, at.cell, inverse(at.jump), eye, frustum.planes, options);
+    m_portals = true;
+    m_viewsOfCell.assign(space->cellCount(), {});
+    for (std::size_t i = 0; i < m_views.size(); ++i) {
+        m_regions.push_back(m_views[i].clip.empty() ? 0 : renderer.addClipRegion(m_views[i].clip));
+        m_viewsOfCell[m_views[i].cell].push_back(i);
+    }
+}
+
+std::uint32_t HyperFrame::regionOf(std::size_t view) const {
+    return view < m_regions.size() ? m_regions[view] : 0;
+}
+
+int HyperFrame::cellOf(Entity entity) {
+    const auto found = m_cells.find(entity.toBits());
+    if (found != m_cells.end()) {
+        return found->second;
+    }
+    int cell = -1;
+    for (Entity e = entity; e.valid(); e = m_world.parentOf(e)) {
+        if (const HyperBody* hb = m_world.get<HyperBody>(e)) {
+            cell = hb->cell;
+            break;
+        }
+    }
+    m_cells.emplace(entity.toBits(), cell);
+    return cell;
+}
+
+template <typename Drawable>
+void HyperFrame::drawThroughViews(Entity entity, const Drawable& item, const Mat4& world,
+                                  const Material3D& material) {
+    const int cell = m_portals ? cellOf(entity) : -1;
+    if (cell < 0 || static_cast<std::size_t>(cell) >= m_viewsOfCell.size()) {
+        m_renderer.draw(item, world, material);
+        return;
+    }
+    // From where the system put it back into its cell's frame, then out
+    // through each view of that cell.
+    const auto c = static_cast<std::uint32_t>(cell);
+    const Mat4 local = inverse(m_hyper->cellToWorld(c)) * world;
+    Material3D through = material;
+    for (std::size_t v : m_viewsOfCell[c]) {
+        through.clipRegion = m_regions[v];
+        m_renderer.draw(item, m_views[v].transform * local, through);
+    }
+}
+
+void HyperFrame::draw(Entity entity, const Model& model, const Mat4& world,
+                      const Material3D& material) {
+    drawThroughViews(entity, model, world, material);
+}
+
+void HyperFrame::draw(Entity entity, const Mesh& mesh, const Mat4& world,
+                      const Material3D& material) {
+    drawThroughViews(entity, mesh, world, material);
+}
+
 void drawHyperGeometry(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
-                       const HyperSystem* hyper) {
+                       HyperFrame& frame) {
     std::vector<std::uint64_t> keep;
-    drawShapes(world, renderer, assets, alpha, keep);
-    if (hyper != nullptr) {
-        drawCells(world, renderer, assets, *hyper);
+    drawShapes(world, frame, assets, alpha, keep);
+    if (frame.hyper() != nullptr) {
+        drawCells(world, renderer, assets, frame, *frame.hyper());
     }
     assets.keepDynamicMeshes(keep);
 }

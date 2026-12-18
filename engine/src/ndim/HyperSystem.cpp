@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace splitter {
 
@@ -37,6 +38,9 @@ void registerNdimComponents(ComponentRegistry& registry) {
         .field("observer", &HyperStructure::observer)
         .field("viewCell", &HyperStructure::viewCell)
         .field("viewDepth", &HyperStructure::viewDepth)
+        .field("rendering", &HyperStructure::rendering)
+        .field("portalDepth", &HyperStructure::portalDepth)
+        .field("maxPortalViews", &HyperStructure::maxPortalViews)
         .field("showCells", &HyperStructure::showCells)
         .field("cellColor", &HyperStructure::cellColor)
         .field("edgeRadius", &HyperStructure::edgeRadius);
@@ -224,6 +228,8 @@ HyperStepResult HyperSystem::update(World& world, float dt, bool allowCrossing) 
         const Transform3D& t = *world.get<Transform3D>(e);
         hb.cell = std::clamp(hb.cell, 0, cellCount - 1);
         Pending p{e, t, false, 0};
+        // Where the body was last step, so crossings follow the path it took.
+        std::optional<Vec3> from;
         const auto found = m_bodies.find(e.toBits());
         if (found != m_bodies.end()) {
             const BodyRecord& rec = found->second;
@@ -237,10 +243,15 @@ HyperStepResult HyperSystem::update(World& world, float dt, bool allowCrossing) 
                 hb.position = transformPoint(toLocal, t.position);
                 hb.rotation = normalize(rotationOf(toLocal) * t.rotation);
             }
+            if (hb.cell == rec.cell) {
+                from = rec.localPosition;
+            }
         }
         if (allowCrossing && hb.crossesCells) {
+            const auto cell = static_cast<std::uint32_t>(hb.cell);
             const ndim::HyperLocation loc =
-                m_space->move(static_cast<std::uint32_t>(hb.cell), hb.position, hb.rotation);
+                from ? m_space->move(cell, *from, hb.position, hb.rotation)
+                     : m_space->move(cell, hb.position, hb.rotation);
             hb.cell = static_cast<int>(loc.cell);
             hb.position = loc.position;
             hb.rotation = loc.rotation;

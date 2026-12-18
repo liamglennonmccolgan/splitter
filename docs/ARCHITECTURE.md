@@ -357,6 +357,16 @@ Lighting is computed in linear color and gamma-encoded at the end; textures are
 treated as sRGB. Transparent objects (color alpha below 1) are drawn after
 opaque ones, blended, without sorting between them.
 
+**Clip regions.** `Renderer3D::addClipRegion(planes)` registers up to
+`kMaxClipPlanes` (12) planes, and a draw that names the region shows only
+the part on the positive side of all of them. Culling tests a draw's box
+against its region too, and clipped draws are batched separately and cast no
+shadows (their shadow would ignore the clip). The GPU backend discards
+fragments outside the region; the software backend clips each triangle to it
+before the near plane. Portal rendering of hyperspaces is built on this, and
+anything else that needs to see "only through here" (mirrors, windows into
+other places) can use it.
+
 **Camera rigs** (`camera` module) are components that drive a camera entity
 the way a genre expects: `FirstPersonCamera` (mouse look, optional fly mode, or `follow` a body at eye height),
 `OrbitCamera` (isometric or third person around a target), and `RtsCamera`
@@ -429,7 +439,22 @@ to float only where it meets the 3D world.
   the same transform, and resets render interpolation for that step. Cells
   beyond `viewDepth` are parked far below and out of sight, each in its own
   spot, so bodies in a parked cell still collide with each other but with
-  nothing else.
+  nothing else. Crossing follows the path a body took since the last step
+  (`move(cell, from, to)`), so cutting a corner where cells meet enters the
+  cell the body really passed into.
+- **Drawing a hyperspace.** With `rendering: "portals"` (the default), every
+  cell is drawn as seen through the faces, the way light would reach the eye
+  in the curved space, so nothing is missing where cells meet. `portalViews`
+  walks out from the eye's cell breadth first: each face in view becomes a
+  window, clipped by the frustum and by the window it was seen through, and
+  the cell behind it is drawn with the transform of that chain of faces and a
+  clip region of planes from the eye through the window's edges, plus the
+  face itself. A cell can show up in several views at once (in a tesseract,
+  around each edge). `portalDepth` and `maxPortalViews` bound the work.
+  `HyperFrame` does this for `MeshRenderer`s and `HyperShape`s on bodies, so
+  games change nothing. Physics still uses the unfolded layout around the
+  view cell, which is exact near the observer. `rendering: "unfolded"` draws
+  that layout instead, gaps and all.
 
 Lua's `ndim` table: `shape(name)` (vertices, 1-based edges, and face counts),
 `planes(n)`, `rotate(entity, "xw", radians)`, and, for the hyperspace,

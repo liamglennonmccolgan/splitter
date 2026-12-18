@@ -44,6 +44,10 @@ struct CellPortal {
     float distance = 0.0f;
     /// Center of the shared face, in this cell's frame.
     Vec3 center;
+    /// The shared face's corners in order around it, in this cell's frame:
+    /// the window through which the neighbor is seen. On a polyhedron the
+    /// face is an edge, so this is a tall doorway standing on it.
+    std::vector<Vec3> outline;
     /// Maps this cell's frame onto the neighbor's (a rigid transform). The
     /// two frames agree along the shared face, so a point on it maps to
     /// the same spot seen from the other side.
@@ -113,8 +117,15 @@ public:
     [[nodiscard]] std::pair<std::uint32_t, Vec3> locate(const VecN& point) const;
 
     /// Moves to `position` (and `rotation`) in `cell`'s frame, crossing into
-    /// neighbors through any face it passed, as many times as needed.
+    /// neighbors through any face it passed, as many times as needed. Without
+    /// a start point the path is taken from the cell's center.
     [[nodiscard]] HyperLocation move(std::uint32_t cell, Vec3 position,
+                                     Quat rotation = Quat{}) const;
+    /// Moves along the straight segment `from` -> `to` (both in `cell`'s
+    /// frame), crossing faces in the order the segment meets them. Prefer this
+    /// when the start is known: near a ridge, where several cells meet, the end
+    /// point alone can't tell which face was crossed first.
+    [[nodiscard]] HyperLocation move(std::uint32_t cell, Vec3 from, Vec3 to,
                                      Quat rotation = Quat{}) const;
 
     /// The portal of `from` that leads to `to`, if they are neighbors.

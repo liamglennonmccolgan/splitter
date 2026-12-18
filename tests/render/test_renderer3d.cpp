@@ -203,3 +203,69 @@ TEST_CASE("the GPU backend renders lit, shadowed meshes off screen (skipped with
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
 }
+
+TEST_CASE("clip regions cull and batch draws separately and never cast shadows") {
+    Renderer3D r;
+    const Mesh cube = r.createMesh(primitives::box());
+    r.beginFrame(testView());
+    r.setSun({});
+    // Keep x >= 0.
+    const std::uint32_t right = r.addClipRegion({Plane{{1.0f, 0.0f, 0.0f}, 0.0f}});
+    CHECK(right == 1);
+    Material3D clipped;
+    clipped.clipRegion = right;
+    r.draw(cube, Mat4::translation({2.0f, 0.0f, 0.0f}), clipped);  // inside
+    r.draw(cube, Mat4::translation({-2.0f, 0.0f, 0.0f}), clipped); // wholly outside: culled
+    r.draw(cube, Mat4::translation({0.0f, 0.0f, 0.0f}), clipped);  // straddles: kept
+    r.draw(cube, Mat4::translation({-2.0f, 0.0f, 0.0f}));          // unclipped
+    r.endFrame();
+    CHECK(r.stats().visible == 3);
+    CHECK(r.stats().batches == 2); // the clipped cubes and the plain one
+    CHECK(r.frame().clipRegions.size() == 1);
+    int clippedBatches = 0;
+    for (const Batch3D& b : r.frame().batches) {
+        clippedBatches += b.clipRegion == right ? 1 : 0;
+    }
+    CHECK(clippedBatches == 1);
+    CHECK(r.stats().shadowCasters == 1); // only the unclipped cube
+
+    // Too many planes are trimmed; a new frame starts with no regions.
+    r.beginFrame(testView());
+    std::vector<Plane> many(Renderer3D::kMaxClipPlanes + 5, Plane{{0.0f, 1.0f, 0.0f}, 10.0f});
+    r.addClipRegion(many);
+    CHECK(r.frame().clipRegions.back().planes.size() == Renderer3D::kMaxClipPlanes);
+}
+
+TEST_CASE("the software backend clips triangles to a draw's clip region") {
+    SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
+    REQUIRE(surface != nullptr);
+    SDL_Renderer* sdl = SDL_CreateSoftwareRenderer(surface);
+    REQUIRE(sdl != nullptr);
+    {
+        auto backend = detail::createSoftwareBackend(sdl);
+        backend->createMesh(1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
+        Frame3D frame;
+        frame.view = testView(320.0f / 180.0f);
+        frame.clipRegions.push_back({{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}}); // keep x >= 0
+        Batch3D floorBatch;
+        floorBatch.mesh = 1;
+        floorBatch.unlit = true;
+        floorBatch.clipRegion = 1;
+        floorBatch.instances.push_back({Mat4::identity(), {0.6f, 0.6f, 0.6f, 1.0f}});
+        frame.batches = {floorBatch};
+        backend->render(frame);
+        SDL_FlushRenderer(sdl);
+    }
+    ImageData image{320, 180, {}};
+    image.rgba.assign(static_cast<const std::uint8_t*>(surface->pixels),
+                      static_cast<const std::uint8_t*>(surface->pixels) + 320 * 180 * 4);
+    maybeSave(image, "software-clip");
+    const Rgb left = pixel(image, 60, 170);
+    const Rgb rightSide = pixel(image, 260, 170);
+    CHECK(left.b > 200); // the clear color: the floor's left half was clipped away
+    CHECK(left.r < 30);
+    CHECK(rightSide.r > 100); // gray floor
+    CHECK(rightSide.r == doctest::Approx(rightSide.b).epsilon(0.1));
+    SDL_DestroyRenderer(sdl);
+    SDL_DestroySurface(surface);
+}

@@ -277,6 +277,14 @@ std::optional<HyperSpace> HyperSpace::build(const Polytope& input, float edgeLen
             portal.normal = toVec3(normal3);
             portal.distance = dot(portal.normal, center);
             portal.center = center;
+            if (n == 4) {
+                for (std::uint32_t v : shape.polygonLoop(r)) {
+                    portal.outline.push_back(space.toLocal(f, shape.vertices[v]));
+                }
+            } else if (local.size() == 2) {
+                const Vec3 up{0.0f, 4.0f * edgeLength, 0.0f};
+                portal.outline = {local[0] - up, local[1] - up, local[1] + up, local[0] + up};
+            }
             cell.inradius = std::min(cell.inradius, portal.distance);
 
             // Fold this cell about the shared face onto the neighbor's space.
@@ -334,27 +342,54 @@ std::pair<std::uint32_t, Vec3> HyperSpace::locate(const VecN& point) const {
 }
 
 HyperLocation HyperSpace::move(std::uint32_t cellIndex, Vec3 position, Quat rotation) const {
+    return move(cellIndex, Vec3{}, position, rotation);
+}
+
+HyperLocation HyperSpace::move(std::uint32_t cellIndex, Vec3 from, Vec3 to, Quat rotation) const {
     HyperLocation loc;
     loc.cell = cellIndex;
-    loc.position = position;
+    loc.position = to;
     loc.rotation = rotation;
     if (cellIndex >= m_cells.size()) {
         return loc;
     }
     for (int step = 0; step < 16; ++step) {
         const HyperCell& c = m_cells[loc.cell];
+        const float eps = 1e-5f * std::max(c.inradius, 1e-3f);
+        const Vec3 along = loc.position - from;
+        // The first face the segment meets on its way out of the cell.
         const CellPortal* through = nullptr;
-        float worst = 1e-5f * std::max(c.inradius, 1e-3f);
+        float first = std::numeric_limits<float>::max();
         for (const CellPortal& p : c.portals) {
             const float past = dot(p.normal, loc.position) - p.distance;
-            if (past > worst) {
-                worst = past;
+            const float rate = dot(p.normal, along);
+            if (past <= eps || rate <= 0.0f) {
+                continue;
+            }
+            const float t = (p.distance - dot(p.normal, from)) / rate;
+            if (t < first) {
+                first = t;
                 through = &p;
             }
         }
         if (through == nullptr) {
-            break;
+            // Outside a face the segment doesn't head through (it started
+            // outside): leave by the face it is furthest past.
+            float worst = eps;
+            for (const CellPortal& p : c.portals) {
+                const float past = dot(p.normal, loc.position) - p.distance;
+                if (past > worst) {
+                    worst = past;
+                    through = &p;
+                }
+            }
+            if (through == nullptr) {
+                break;
+            }
+            first = 1.0f;
         }
+        // Carry on from where the segment met the face.
+        from = transformPoint(through->toNeighbor, from + along * std::clamp(first, 0.0f, 1.0f));
         loc.position = transformPoint(through->toNeighbor, loc.position);
         loc.rotation = normalize(rotationOf(through->toNeighbor) * loc.rotation);
         loc.jump = through->toNeighbor * loc.jump;

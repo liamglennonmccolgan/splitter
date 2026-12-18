@@ -46,6 +46,7 @@ struct LightingUniforms {
     Vec4 counts;
     Vec4 pointPosition[Renderer3D::kMaxPointLights];
     Vec4 pointColor[Renderer3D::kMaxPointLights];
+    Vec4 clipPlanes[Renderer3D::kMaxClipPlanes];
 };
 
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -747,10 +748,24 @@ private:
             };
             SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
             lighting.material = {batch.unlit ? 1.0f : 0.0f, 0.0f, batch.specular, 0.0f};
+            setClipPlanes(lighting, frame, batch.clipRegion);
             SDL_PushGPUFragmentUniformData(cmd, 0, &lighting, sizeof(lighting));
             drawBatch(pass, batch, offsets[i]);
         }
         SDL_EndGPURenderPass(pass);
+    }
+
+    static void setClipPlanes(LightingUniforms& u, const Frame3D& frame, std::uint32_t region) {
+        std::size_t count = 0;
+        if (region != 0 && region <= frame.clipRegions.size()) {
+            for (const Plane& p : frame.clipRegions[region - 1].planes) {
+                if (count == Renderer3D::kMaxClipPlanes) {
+                    break;
+                }
+                u.clipPlanes[count++] = {p.normal.x, p.normal.y, p.normal.z, p.d};
+            }
+        }
+        u.counts.y = static_cast<float>(count);
     }
 
     static LightingUniforms lightingFor(const Frame3D& frame, bool shadows) {
