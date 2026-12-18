@@ -36,6 +36,8 @@ struct EditorOptions {
     std::string select;
     /// Start in play mode.
     bool play = false;
+    /// Open Help > Third-Party Licenses (`--licenses`).
+    bool licenses = false;
 };
 
 class Editor final : public GameTool {

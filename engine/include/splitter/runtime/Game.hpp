@@ -11,7 +11,6 @@
 #include "splitter/render/Renderer3D.hpp"
 #include "splitter/render/Text.hpp"
 #include "splitter/render/Texture.hpp"
-#include "splitter/runtime/Credits.hpp"
 #include "splitter/scene/Scene.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
@@ -31,14 +30,8 @@ namespace splitter {
 ///       "startScene": "scenes/level1.json",
 ///       "input": "config/input.json",
 ///       "graphics": "3d",
-///       "hotReload": true,
-///       "credits": [{"heading": "Design", "lines": ["Ada", "Grace"]}],
-///       "licenses": [{"name": "Some Font", "license": "OFL 1.1",
-///                     "url": "https://...", "file": "fonts/SomeFont-LICENSE.txt"}]
+///       "hotReload": true
 ///     }
-///
-/// "credits" and "licenses" are optional; the credits screen always lists
-/// every library linked into the engine (see Game::showCredits).
 struct GameSettings {
     std::string assetRoot = ".";
     std::string title = "Splitter Game";
@@ -54,9 +47,6 @@ struct GameSettings {
     bool hotReload = true;
     /// Folder for save games. Empty uses the platform's per-user data folder.
     std::string saveDirectory;
-    /// The game's own credits and the notices for assets it bundles. A
-    /// license's "file" (an asset path) is read into its text.
-    GameCredits credits;
 
     /// Reads `<assetRoot>/game.json`. Returns nullopt and fills `error` on failure.
     static std::optional<GameSettings> load(const std::string& assetRoot,
@@ -80,7 +70,6 @@ struct GameSettings {
 ///   ui.rect(x, y, w, h [, color [, outline]])  (a screen rectangle in pixels, drawn
 ///       until the next simulation step; call it from update for a HUD)
 ///   ui.size() -> width, height                 (of the screen, in pixels)
-///   game.showCredits([on]), game.creditsVisible()  (the built-in credits screen)
 /// and, in 3D games:
 ///   camera.ray(x, y) -> origin, direction      (through a pixel)
 ///   camera.pickGround(x, y [, height]) -> point (where that ray meets a level plane, or nil)
@@ -218,14 +207,6 @@ public:
     /// with the same components (the editor validates scene files this way).
     void registerAllComponents(ComponentRegistry& registry) { registerAll(registry); }
 
-    /// Shows or hides the built-in credits screen: the game's "credits" from
-    /// game.json and the license notice of everything linked into the program,
-    /// so every game meets its libraries' notice terms (FreeType's credit
-    /// line included). It sits above the scene, survives scene changes, and
-    /// closes with its Back button or Escape. Scripts: game.showCredits([on]).
-    void showCredits(bool show = true);
-    [[nodiscard]] bool creditsVisible() const;
-
     /// Hides the cursor and keeps it in the window, reporting only motion (FPS look).
     void setMouseCaptured(bool captured);
 
@@ -292,7 +273,6 @@ private:
     std::vector<std::unique_ptr<GameTool>> m_tools;
     std::optional<CameraView> m_viewOverride;
     std::optional<View3D> m_viewOverride3D;
-    Entity m_creditsOverlay;
     bool m_simulating = true;
     float m_timeScale = 1.0f;
     std::string m_scenePath;

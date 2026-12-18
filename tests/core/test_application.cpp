@@ -20,14 +20,12 @@ TEST_CASE("parseCommandLine reads engine flags") {
     CHECK(*config.maxFrames == 42);
 }
 
-TEST_CASE("parseCommandLine reads the credits flags") {
-    std::array<char*, 4> argv{const_cast<char*>("app"), const_cast<char*>("--credits"),
-                              const_cast<char*>("--write-licenses"),
+TEST_CASE("parseCommandLine reads --write-licenses") {
+    std::array<char*, 3> argv{const_cast<char*>("app"), const_cast<char*>("--write-licenses"),
                               const_cast<char*>("notices.txt")};
     AppConfig config;
     splitter::parseCommandLine(static_cast<int>(argv.size()), argv.data(), config);
 
-    CHECK(config.showCredits);
     CHECK(config.licensesPath == "notices.txt");
 }
 

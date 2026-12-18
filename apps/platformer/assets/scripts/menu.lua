@@ -45,8 +45,6 @@ function Menu:onUi(event)
   elseif event.type == "click" and event.id == "restart" then
     game.setTimeScale(1)
     scene.load(scene.current())
-  elseif event.type == "click" and event.id == "credits" then
-    game.showCredits() -- the engine's screen: this game's credits and every license notice
   elseif event.type == "click" and event.id == "quit" then
     game.quit()
   elseif event.type == "change" and event.id == "volume" then

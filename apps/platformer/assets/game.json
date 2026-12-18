@@ -3,8 +3,5 @@
   "window": {"width": 1280, "height": 720},
   "startScene": "scenes/level1.json",
   "input": "config/input.json",
-  "hotReload": true,
-  "credits": [
-    {"heading": "A sample game for", "lines": ["The Splitter engine"]}
-  ]
+  "hotReload": true
 }

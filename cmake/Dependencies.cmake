@@ -1,8 +1,8 @@
 # Third-party dependencies, pinned to exact release tags.
 # Each one is fetched at configure time so a fresh clone builds with only
 # CMake and a C++20 compiler installed. Each one also records its license
-# notice with splitter_license() (cmake/Licenses.cmake), which games show on
-# their credits screen.
+# notice with splitter_license() (cmake/Licenses.cmake), which the editor lists
+# under Help > Third-Party Licenses for games' own credits.
 include(FetchContent)
 
 set(FETCHCONTENT_QUIET OFF)

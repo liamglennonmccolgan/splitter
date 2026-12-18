@@ -51,7 +51,6 @@ add_library(splitter_engine
     src/ui/UiBackend.cpp
     src/ui/UiSystem.cpp
     # runtime
-    src/runtime/Credits.cpp
     src/runtime/Game.cpp
     src/runtime/SaveStore.cpp
     # kits
@@ -66,7 +65,7 @@ splitter_embed_file(${CMAKE_CURRENT_BINARY_DIR}/generated/DefaultFont.cpp defaul
                     ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Regular.otf)
 target_sources(splitter_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/DefaultFont.cpp)
 
-# License notices for the credits screen, from the splitter_license() records
+# License notices of linked code (Help > Third-Party Licenses), from the splitter_license() records
 # next to each dependency (cmake/Licenses.cmake).
 splitter_license(inter NAME "Inter font" VERSION "4.0" LICENSE "SIL Open Font License 1.1"
     URL "https://rsms.me/inter" PART engine
@@ -107,6 +106,7 @@ if(SPLITTER_BUILD_EDITOR)
         src/editor/FieldWidgets.cpp
         src/editor/AssetsPanel.cpp
         src/editor/ConsolePanel.cpp
+        src/editor/LicensesWindow.cpp
     )
     splitter_generate_licenses(${CMAKE_CURRENT_BINARY_DIR}/generated/EditorLicenses.cpp editor
                                editorLicenses)

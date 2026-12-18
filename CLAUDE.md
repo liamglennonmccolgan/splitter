@@ -63,8 +63,8 @@ when they pass locally. Nothing reruns on main after a merge.
 - Pin every new dependency to an exact tag in `cmake/Dependencies.cmake`, and note why in ARCHITECTURE.md.
 - New dependencies must be permissively licensed (MIT, BSD, zlib, Apache 2.0, or
   similar; never GPL or LGPL). Add each one to `THIRD_PARTY_NOTICES.md`, and
-  call `splitter_license()` next to its `FetchContent` so games' credits screens
-  list it (see "Credits and licenses" in ARCHITECTURE.md).
+  call `splitter_license()` next to its `FetchContent` so the editor's
+  Help > Third-Party Licenses and `--write-licenses` list it (see "Credits and licenses" in ARCHITECTURE.md).
 - Public headers (`engine/include/`) must not include SDL or other third-party headers.
 - New features need a doctest test that runs headless.
 - Prefer plain-text data (JSON) over binary formats for anything a person or tool may edit.

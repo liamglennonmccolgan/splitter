@@ -1,5 +1,7 @@
 #include "splitter/core/Licenses.hpp"
 
+#include <string>
+
 namespace splitter {
 
 namespace embedded {
@@ -35,6 +37,49 @@ std::vector<LicenseNotice> linkedLicenses() {
 bool registerLicenses(std::span<const LicenseNotice> notices) {
     registered().push_back(notices);
     return true;
+}
+
+std::string licenseNoticesText(std::span<const LicenseNotice> notices) {
+    const std::string rule(72, '=');
+    std::string out;
+    for (const LicenseNotice& n : notices) {
+        out += rule + "\n";
+        out += n.name;
+        for (const std::string_view field : {n.version, n.license, n.url}) {
+            if (!field.empty()) {
+                out += "\n";
+                out += field;
+            }
+        }
+        out += "\n";
+        for (const std::string_view block : {n.credit, n.text}) {
+            if (!block.empty()) {
+                out += "\n";
+                out += block;
+                out += "\n";
+            }
+        }
+        out += "\n";
+    }
+    return out;
+}
+
+std::string licenseCreditLines(std::span<const LicenseNotice> notices) {
+    std::string out;
+    for (const LicenseNotice& n : notices) {
+        out += n.name;
+        out += " (";
+        out += n.license;
+        out += ")\n";
+    }
+    for (const LicenseNotice& n : notices) {
+        if (!n.credit.empty()) {
+            out += "\n";
+            out += n.credit;
+            out += "\n";
+        }
+    }
+    return out;
 }
 
 } // namespace splitter

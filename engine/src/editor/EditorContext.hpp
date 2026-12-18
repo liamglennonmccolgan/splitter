@@ -94,6 +94,9 @@ struct Context {
     bool showAssets = true;
     bool showConsole = true;
     bool showDemo = false;
+    bool showLicenses = false;
+    /// Help > Third-Party Licenses also lists the editor's own libraries.
+    bool licensesIncludeEditor = false;
     std::string hierarchyFilter;
     std::string assetFilter;
     std::string componentFilter;
@@ -136,6 +139,7 @@ void drawHierarchyPanel(Context& ctx);
 void drawInspectorPanel(Context& ctx);
 void drawAssetsPanel(Context& ctx);
 void drawConsolePanel(Context& ctx);
+void drawLicensesWindow(Context& ctx);
 void drawPopups(Context& ctx);
 void handleShortcuts(Context& ctx);
 

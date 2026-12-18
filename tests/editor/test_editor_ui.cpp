@@ -154,13 +154,31 @@ TEST_CASE("clicking empty sky in a 2D level clears the selection") {
     CHECK(checked);
 }
 
-TEST_CASE("linking the editor adds its libraries to the credits") {
+TEST_CASE("Help > Third-Party Licenses lists the editor's libraries as editor-only") {
     const auto notices = splitter::linkedLicenses();
-    const auto has = [&](std::string_view name) {
-        return std::any_of(notices.begin(), notices.end(),
-                           [&](const splitter::LicenseNotice& n) { return n.name == name; });
+    const auto part = [&](std::string_view name) {
+        const auto it =
+            std::find_if(notices.begin(), notices.end(),
+                         [&](const splitter::LicenseNotice& n) { return n.name == name; });
+        return it == notices.end() ? std::string_view("missing") : it->part;
     };
-    CHECK(has("Dear ImGui"));
-    CHECK(has("ImGuizmo"));
-    CHECK(has("FreeType"));
+    CHECK(part("Dear ImGui") == "editor");
+    CHECK(part("ImGuizmo") == "editor");
+    CHECK(part("FreeType") == "engine");
+
+    const std::string root = test::sourceDir() + "/apps/crpg/assets";
+    const auto settings = GameSettings::load(root);
+    REQUIRE(settings.has_value());
+    Game game(test::headlessConfig(*settings, 4), *settings);
+    EditorOptions options;
+    options.licenses = true;
+    bool checked = false;
+    test::runWithEditor(game,
+                        {{3,
+                          [&](Game&, EditorState&) {
+                              CHECK(ImGui::FindWindowByName("Third-Party Licenses") != nullptr);
+                              checked = true;
+                          }}},
+                        options);
+    CHECK(checked);
 }
