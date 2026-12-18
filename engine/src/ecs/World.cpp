@@ -19,6 +19,14 @@ void registerCoreComponents(ComponentRegistry& registry) {
         .field("position", &Transform3D::position)
         .field("rotation", &Transform3D::rotation)
         .field("scale", &Transform3D::scale);
+    registry.add<LocalTransform2D>("LocalTransform2D")
+        .field("position", &LocalTransform2D::position)
+        .angle("rotation", &LocalTransform2D::rotation)
+        .field("scale", &LocalTransform2D::scale);
+    registry.add<LocalTransform3D>("LocalTransform3D")
+        .field("position", &LocalTransform3D::position)
+        .field("rotation", &LocalTransform3D::rotation)
+        .field("scale", &LocalTransform3D::scale);
 }
 
 World::~World() = default;
@@ -47,6 +55,14 @@ Entity World::create(std::string name) {
 void World::destroy(Entity entity) {
     if (!alive(entity)) {
         return;
+    }
+    if (const auto* node = get<detail::HierarchyNode>(entity)) {
+        // Children go with their parent. Copy: destroying one edits the list.
+        const std::vector<Entity> children = node->children;
+        for (const Entity child : children) {
+            destroy(child);
+        }
+        setParent(entity, kNullEntity);
     }
     for (auto& pool : m_pools) {
         if (pool) {
@@ -110,6 +126,29 @@ Entity World::findByName(std::string_view name) const {
         }
     }
     return best;
+}
+
+Entity World::parentOf(Entity entity) const {
+    const auto* node = get<detail::HierarchyNode>(entity);
+    return node == nullptr ? kNullEntity : node->parent;
+}
+
+const std::vector<Entity>& World::childrenOf(Entity entity) const {
+    static const std::vector<Entity> none;
+    const auto* node = get<detail::HierarchyNode>(entity);
+    return node == nullptr ? none : node->children;
+}
+
+bool World::isDescendant(Entity entity, Entity ancestor) const {
+    if (!alive(ancestor)) {
+        return false;
+    }
+    for (Entity e = parentOf(entity); e.valid(); e = parentOf(e)) {
+        if (e == ancestor) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::string_view World::nameOf(Entity entity) const {

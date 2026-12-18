@@ -1,0 +1,23 @@
+{
+  "name": "tree",
+  "Transform3D": {},
+  "children": [
+    {
+      "name": "trunk",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 1.0, "z": 0.0},
+        "scale": {"x": 0.5, "y": 2.0, "z": 0.5}
+      },
+      "MeshRenderer": {"mesh": "cylinder", "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}},
+      "Collider": {"shape": "cylinder", "height": 1.0}
+    },
+    {
+      "name": "leaves",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 2.6, "z": 0.0},
+        "scale": {"x": 2.2, "y": 2.0, "z": 2.2}
+      },
+      "MeshRenderer": {"mesh": "sphere", "color": {"r": 0.25, "g": 0.45, "b": 0.2, "a": 1.0}}
+    }
+  ]
+}

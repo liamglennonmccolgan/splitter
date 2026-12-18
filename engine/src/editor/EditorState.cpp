@@ -1,6 +1,7 @@
 #include "splitter/editor/EditorState.hpp"
 
 #include "splitter/core/Log.hpp"
+#include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/runtime/Game.hpp"
@@ -17,9 +18,10 @@ namespace {
 /// Undo steps kept; older ones are dropped. Each is one scene's JSON.
 constexpr std::size_t kMaxUndo = 200;
 
-/// Whether scene::save writes this entity (it has a name or a registered component).
+/// Whether scene::save writes this entity: a child always (it is part of its
+/// parent's tree); a root if it has a name, a registered component, or children.
 bool isSaved(World& world, Entity e) {
-    if (!world.nameOf(e).empty()) {
+    if (!world.nameOf(e).empty() || world.parentOf(e).valid() || !world.childrenOf(e).empty()) {
         return true;
     }
     for (const auto& info : world.registry().all()) {
@@ -28,6 +30,24 @@ bool isSaved(World& world, Entity e) {
         }
     }
     return false;
+}
+
+/// Saved entities in file order: each root, then its children, depth first.
+void addInFileOrder(World& world, Entity e, std::vector<Entity>& out) {
+    out.push_back(e);
+    for (const Entity child : world.childrenOf(e)) {
+        addInFileOrder(world, child, out);
+    }
+}
+
+std::vector<Entity> fileOrder(World& world) {
+    std::vector<Entity> order;
+    for (const Entity e : world.entities()) {
+        if (!world.parentOf(e).valid() && isSaved(world, e)) {
+            addInFileOrder(world, e, order);
+        }
+    }
+    return order;
 }
 
 void copyField(const FieldInfo& field, void* from, void* to) {
@@ -96,31 +116,19 @@ std::string sceneWithCamera(bool use3D) {
 
 std::optional<std::size_t> sceneIndexOf(const World& constWorld, Entity entity) {
     World& world = const_cast<World&>(constWorld);
-    std::size_t index = 0;
-    for (const Entity e : world.entities()) {
-        if (!isSaved(world, e)) {
-            continue;
+    const auto order = fileOrder(world);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        if (order[i] == entity) {
+            return i;
         }
-        if (e == entity) {
-            return index;
-        }
-        ++index;
     }
     return std::nullopt;
 }
 
 Entity entityAtSceneIndex(const World& constWorld, std::size_t index) {
     World& world = const_cast<World&>(constWorld);
-    std::size_t i = 0;
-    for (const Entity e : world.entities()) {
-        if (!isSaved(world, e)) {
-            continue;
-        }
-        if (i++ == index) {
-            return e;
-        }
-    }
-    return kNullEntity;
+    const auto order = fileOrder(world);
+    return index < order.size() ? order[index] : kNullEntity;
 }
 
 EditorState::EditorState(Game& game) : m_game(game) {
@@ -229,25 +237,27 @@ std::string EditorState::uniqueName(std::string_view baseName) const {
     }
 }
 
-Entity EditorState::createEntity(std::string_view baseName, Vec3 position) {
+Entity EditorState::createEntity(std::string_view baseName, Vec3 position, Entity parent) {
     const Entity e = world().create(uniqueName(baseName));
     if (m_game.settings().use3D) {
         world().add<Transform3D>(e).position = position;
     } else {
         world().add<Transform2D>(e).position = {position.x, position.y};
     }
+    if (world().alive(parent)) {
+        world().setParent(e, parent, false); // `position` is relative to the parent
+        updateTransforms(world(), parent);
+    }
     setSelected(e);
     commit();
     return e;
 }
 
-Entity EditorState::duplicate(Entity source) {
-    if (!world().alive(source)) {
-        return kNullEntity;
-    }
-    const Entity copy = world().create(uniqueName(world().nameOf(source)));
+Entity EditorState::copyTree(Entity source, std::string name) {
+    const Entity copy = name.empty() ? world().create() : world().create(std::move(name));
     for (const auto& info : world().registry().all()) {
-        if (info->name == "Name" || info->get(world(), source) == nullptr) {
+        if (info->name == "Name" || info->name.starts_with("LocalTransform") ||
+            info->get(world(), source) == nullptr) {
             continue;
         }
         void* to = info->getOrAdd(world(), copy);
@@ -257,9 +267,40 @@ Entity EditorState::duplicate(Entity source) {
             copyField(field, from, to);
         }
     }
+    // Copy: the copies' setParent calls must not disturb the list being read.
+    const std::vector<Entity> children = world().childrenOf(source);
+    for (const Entity child : children) {
+        const Entity childCopy = copyTree(child, std::string(world().nameOf(child)));
+        world().setParent(childCopy, copy);
+    }
+    return copy;
+}
+
+Entity EditorState::duplicate(Entity source) {
+    if (!world().alive(source)) {
+        return kNullEntity;
+    }
+    updateTransforms(world());
+    const Entity copy = copyTree(source, uniqueName(world().nameOf(source)));
+    if (const Entity parent = world().parentOf(source); parent.valid()) {
+        world().setParent(copy, parent);
+    }
     setSelected(copy);
     commit();
     return copy;
+}
+
+bool EditorState::setParent(Entity child, Entity parent) {
+    if (!world().alive(child) || world().parentOf(child) == parent) {
+        return false;
+    }
+    updateTransforms(world()); // reparent from where things are now
+    if (!world().setParent(child, parent)) {
+        return false;
+    }
+    setSelected(m_selected); // file positions change with the tree
+    commit();
+    return true;
 }
 
 void EditorState::destroy(Entity entity) {
@@ -276,7 +317,8 @@ void EditorState::destroy(Entity entity) {
 
 bool EditorState::addComponent(Entity entity, std::string_view component) {
     const ComponentInfo* info = world().registry().find(component);
-    if (info == nullptr || !world().alive(entity) || info->name == "Name") {
+    if (info == nullptr || !world().alive(entity) || info->name == "Name" ||
+        info->name.starts_with("LocalTransform")) {
         return false;
     }
     info->getOrAdd(world(), entity);
@@ -286,7 +328,8 @@ bool EditorState::addComponent(Entity entity, std::string_view component) {
 
 bool EditorState::removeComponent(Entity entity, std::string_view component) {
     const ComponentInfo* info = world().registry().find(component);
-    if (info == nullptr || !world().alive(entity) || info->get(world(), entity) == nullptr) {
+    if (info == nullptr || !world().alive(entity) || info->get(world(), entity) == nullptr ||
+        info->name.starts_with("LocalTransform")) {
         return false;
     }
     info->remove(world(), entity);

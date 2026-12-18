@@ -120,10 +120,16 @@ TEST_CASE("the isometric RPG sample village is saved in canonical form") {
     registerPhysicsComponents(world.registry());
     registerNavComponents(world.registry());
     registerScriptComponents(world.registry());
+    registerSceneComponents(world.registry());
+    const PrefabReader prefabs = [](std::string_view prefab) {
+        return fs::readFile(assetRoot() + "/" + std::string(prefab));
+    };
+    scene::LoadOptions options;
+    options.prefabs = prefabs;
     std::string error;
-    REQUIRE_MESSAGE(scene::load(world, *text, &error), error);
+    REQUIRE_MESSAGE(scene::load(world, *text, &error, options), error);
 
-    const std::string saved = scene::save(world);
+    const std::string saved = scene::save(world, prefabs);
     if (saved != *text) {
         const auto out = std::filesystem::current_path() / "village.canonical.json";
         fs::writeFile(out.generic_string(), saved);

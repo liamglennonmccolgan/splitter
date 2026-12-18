@@ -2,6 +2,7 @@
 
 #include "splitter/camera/CameraRigs.hpp"
 #include "splitter/core/Log.hpp"
+#include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/nav/GridNav.hpp"
@@ -510,6 +511,7 @@ void Game::bindEngineScripts() {
             } else if (auto* t2 = m_world.get<Transform2D>(e)) {
                 t2->position = call.vec2(2);
             }
+            updateTransforms(m_world, e); // its children come along at once
         }
         call.push(e);
     });
@@ -833,6 +835,8 @@ void Game::onFixedUpdate(double step) {
     const float gameDt = dt * m_timeScale;
     onSimulate(gameDt);
     m_scripts->update(gameDt);
+    // Children follow what scripts moved before physics and navigation see them...
+    updateTransforms(m_world);
     if (gameDt > 0.0f) {
         if (m_nav) {
             m_nav->step(m_world, gameDt);
@@ -849,6 +853,8 @@ void Game::onFixedUpdate(double step) {
             dispatchContacts(m_physics2D->contacts());
         }
     }
+    // ...and what physics and navigation moved before cameras and rendering do.
+    updateTransforms(m_world);
     CameraRigContext rigs;
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
     rigs.pointerInside = window() != nullptr && m_input.pointerInside();
@@ -900,7 +906,9 @@ void Game::onUpdate(double delta) {
     }
     if (!m_simulating) {
         // Nothing moves while paused, so draw exactly what is in the world
-        // (an entity dragged in the editor must not blend from its old place).
+        // (an entity dragged in the editor must not blend from its old place),
+        // with children following a parent dragged in the editor.
+        updateTransforms(m_world);
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);
     }

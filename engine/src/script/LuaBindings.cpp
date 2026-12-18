@@ -6,6 +6,7 @@
 // function has been destroyed (lua_error is a longjmp).
 #include "script/ScriptImpl.hpp"
 #include "splitter/core/Log.hpp"
+#include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/platform/Input.hpp"
@@ -318,6 +319,44 @@ int worldDestroy(lua_State* L) {
     return 0;
 }
 
+/// world.setParent(child, parent [, keepWorld]): parent nil makes it a root.
+/// keepWorld (default true) leaves the child where it is; false takes its
+/// current transform as relative to the parent. Returns false if refused.
+int worldSetParent(lua_State* L) {
+    Entity child;
+    Entity parent;
+    toEntity(L, 1, child);
+    toEntity(L, 2, parent);
+    const bool keepWorld = lua_isnoneornil(L, 3) || lua_toboolean(L, 3) != 0;
+    lua_pushboolean(L, impl(L).world.setParent(child, parent, keepWorld) ? 1 : 0);
+    return 1;
+}
+
+int worldParent(lua_State* L) {
+    Entity e;
+    toEntity(L, 1, e);
+    pushEntity(L, impl(L).world.parentOf(e));
+    return 1;
+}
+
+int worldChildren(lua_State* L) {
+    Entity e;
+    toEntity(L, 1, e);
+    const auto& children = impl(L).world.childrenOf(e);
+    lua_createtable(L, static_cast<int>(children.size()), 0);
+    lua_Integer i = 1;
+    for (const Entity child : children) {
+        pushEntity(L, child);
+        lua_rawseti(L, -2, i++);
+    }
+    return 1;
+}
+
+int worldUpdateTransforms(lua_State* L) {
+    updateTransforms(impl(L).world);
+    return 0;
+}
+
 int worldGet(lua_State* L) {
     Entity e;
     toEntity(L, 1, e);
@@ -521,10 +560,21 @@ void openEngineApi(ScriptEngine::Impl& engine) {
     lua_State* L = engine.L;
 
     static const luaL_Reg kWorld[] = {
-        {"find", worldFind},   {"name", worldName},       {"alive", worldAlive},
-        {"spawn", worldSpawn}, {"destroy", worldDestroy}, {"get", worldGet},
-        {"set", worldSet},     {"has", worldHas},         {"remove", worldRemove},
-        {"each", worldEach},   {nullptr, nullptr},
+        {"find", worldFind},
+        {"name", worldName},
+        {"alive", worldAlive},
+        {"spawn", worldSpawn},
+        {"destroy", worldDestroy},
+        {"get", worldGet},
+        {"set", worldSet},
+        {"has", worldHas},
+        {"remove", worldRemove},
+        {"each", worldEach},
+        {"setParent", worldSetParent},
+        {"parent", worldParent},
+        {"children", worldChildren},
+        {"updateTransforms", worldUpdateTransforms},
+        {nullptr, nullptr},
     };
     lua_newtable(L);
     setFunctions(L, engine, kWorld);

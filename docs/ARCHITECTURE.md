@@ -75,8 +75,8 @@ and tools.
   rather than freezing the game while it catches up.
 - `Game` (runtime module) runs each fixed step in this order: snapshot every
   `Transform2D` and `Transform3D`, the game's C++ systems (`onSimulate`), Lua
-  scripts, physics (3D games; then `onContact` script events), camera rigs,
-  then clear input edges. A `GameTool` (such as the editor) can skip the
+  scripts, child transforms, physics (then `onContact` script events), child
+  transforms again, camera rigs, then clear input edges. A `GameTool` (such as the editor) can skip the
   whole step to pause the game; input edges are still cleared. Rendering blends each entity
   between its snapshot and its current transform by `fixedAlpha()`, so motion
   is smooth on 120 Hz and 144 Hz displays while simulation stays at 60 Hz.
@@ -116,6 +116,9 @@ of components.
   rotation (a `Quat`, written as Euler degrees `{"x": pitch, "y": yaw, "z": roll}`
   in files and as `{x, y, z, w}` in Lua), Color, and Rect.
   Fields that are runtime-only (timers, caches) are simply not registered.
+- **Entities form a tree.** `World::setParent(child, parent)` makes any
+  entity a child of another; destroying a parent destroys its children. See
+  "Hierarchy".
 - **Each world owns its registry.** Modules expose `registerXComponents(registry)`
   and the runtime calls them; there is no global registration.
 - **Rendering reads the world but does not own it.** Each frame, a render
@@ -156,6 +159,54 @@ compiler; regenerate them with `tools/compile_shaders.py` after editing a shader
 loading and saving a file without changes produces the same bytes, so diffs
 stay readable.
 
+## Hierarchy
+
+Any entity can be the child of another (`World::setParent`, `parentOf`,
+`childrenOf`; children are ordered). The design keeps every existing system
+unchanged:
+
+- **`Transform2D` / `Transform3D` is always the world transform.** Rendering,
+  physics, navigation, cameras, and scripts read and write it as before, and
+  know nothing of parents.
+- **A child also has `LocalTransform2D` / `LocalTransform3D`**: where it sits
+  relative to its parent (position, rotation, scale; scale multiplies per axis,
+  so a rotated, unevenly scaled parent does not shear its children).
+- **`updateTransforms(world)` keeps the two in step**, parents first.
+  If something moved the child itself since the last update (a script,
+  physics, the editor's gizmo), the child stays where it was put and its local
+  transform is recomputed; otherwise it follows its parent. So moving either
+  one just works, a dynamic physics body under a parent behaves as an
+  independent body, and editing the local transform (inspector, Lua) moves the
+  child relative to its parent. `Game` runs it after scripts and again after
+  physics each fixed step, and each frame while paused (editor drags). A script
+  that moves a parent and must read a child's new place in the same step calls
+  `world.updateTransforms()`.
+- **An entity without a transform passes its parent's through**, so a bare
+  entity can group others (a "folder").
+- 2D and 3D mix: a 2D child of a 3D parent uses the parent's position on XY
+  and its turn around Z.
+
+In scene and prefab files children are nested under `"children"` and their
+transform is written relative to the parent; `LocalTransform2D/3D` never
+appear in files:
+
+```json
+{
+  "name": "house",
+  "Transform3D": {"position": {"x": -9.0, "y": 0.0, "z": -9.0}},
+  "children": [
+    {"name": "roof", "Transform3D": {"position": {"x": 0.0, "y": 3.2, "z": 0.0}}}
+  ]
+}
+```
+
+Scripts use `world.setParent(child, parent [, keepWorld])` (parent `nil`
+detaches; `keepWorld` false takes the child's transform as relative),
+`world.parent(e)`, `world.children(e)`, and `world.updateTransforms()`.
+The editor's Hierarchy panel shows the tree; drag an entity onto another to
+reparent it (it keeps its place in the world), or below the list to make it
+top level. Duplicate and Delete act on the whole branch.
+
 ## Scenes
 
 A scene file lists entities; each entity has an optional `name` and one object
@@ -185,8 +236,22 @@ instance changed (field by field), so editing the prefab file changes every
 instance that did not override that field, and the editor keeps the link
 when it saves. Prefab files hot-reload: editing one reloads the scene.
 Scripts spawn instances with `world.spawnPrefab(path [, position])`, C++ with
-`Game::spawnPrefab`. A prefab holds one entity; groups of entities wait for
-entity parenting.
+`Game::spawnPrefab`.
+
+A prefab can have children (a house with its walls, roof, and door in
+`apps/crpg/assets/prefabs/house.json`), and so every instance gets them. An
+instance's own `"children"` entries change them by name: an entry whose
+`name` matches a child the prefab made overrides that child (the first
+unmatched one of that name, so repeated names line up in order),
+`{"name": "door", "removed": true}` takes one away, and any other entry adds a
+child. Saving writes an entry only for a child that changed (plus any earlier
+child of the same name, so the order still lines up), so a village of house
+instances stays a list of positions and the few sizes that differ. A prefab's
+child can itself be a prefab instance; changes deep inside are saved as the
+path of names down to them.
+Loading creates entities parents first, in file order (`LoadOptions::created`),
+and saving lists them the same way (`save(..., written)`); save games match
+script state to entities by that position.
 
 ## Save games
 
@@ -220,7 +285,7 @@ replaced). `start(self)` runs once, `update(self, dt)` every fixed step, after
 the game's C++ systems.
 
 Scripts see a sandboxed API: `world` (find, spawn, destroy, get, set, has,
-remove, each), `input` (down, pressed, released, axis, mouse, mouseDelta,
+remove, each, setParent, parent, children, updateTransforms), `input` (down, pressed, released, axis, mouse, mouseDelta,
 wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `log`, and
 `require` for other files in the assets folder. The runtime adds `audio`,
 `scene`, `game` (quit, setTimeScale, timeScale), `save` (see "Save games"),
@@ -555,7 +620,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 
 1. `core`: logging, 2D and 3D math types, application loop with fixed timestep.
 2. `platform`: input devices and action maps, filesystem (wraps SDL3).
-3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`.
+3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`, the parent/child hierarchy and its transforms.
 4. `assets`: asset paths, handles, caches, hot reload.
 5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, 3D components.
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
@@ -610,4 +675,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; then skeletal animation from glTF, animation state machines, PBR materials, lighting and post-processing, particles, networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; then skeletal animation from glTF, animation state machines, PBR materials, lighting and post-processing, particles, networking.

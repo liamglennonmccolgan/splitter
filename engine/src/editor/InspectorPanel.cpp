@@ -25,7 +25,9 @@ void addComponentButton(Context& ctx, Entity e) {
     ImGui::InputTextWithHint("##search", "Search", &ctx.componentFilter);
     std::string chosen;
     for (const auto& info : world.registry().all()) {
-        if (info->name == "Name" || info->get(world, e) != nullptr) {
+        // Local transforms come and go with a parent (drag in the Hierarchy).
+        if (info->name == "Name" || info->name.starts_with("LocalTransform") ||
+            info->get(world, e) != nullptr) {
             continue;
         }
         if (!ctx.componentFilter.empty() &&
@@ -86,7 +88,9 @@ void drawInspectorPanel(Context& ctx) {
         }
         ImGui::PushID(info->name.c_str());
         bool keep = true;
-        if (ImGui::CollapsingHeader(info->name.c_str(), &keep, ImGuiTreeNodeFlags_DefaultOpen)) {
+        const bool removable = !info->name.starts_with("LocalTransform");
+        if (ImGui::CollapsingHeader(info->name.c_str(), removable ? &keep : nullptr,
+                                    ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::PushItemWidth(-110.0f);
             if (info->fields.empty()) {
                 ImGui::TextDisabled("(no fields)");
