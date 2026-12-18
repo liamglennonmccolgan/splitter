@@ -20,22 +20,88 @@ struct ImageData {
     std::vector<std::uint8_t> rgba;
 };
 
-/// One mesh of a model with a single material. Node transforms are already
-/// applied, so every part is in the model's own space.
+/// One mesh of a model with a single material. A rigid part has its node's
+/// rest transform applied, so it is in the model's own space; a skinned part
+/// (`skin` >= 0) is in bind space and placed by its joints.
 struct ModelPart {
     MeshData mesh;
     /// The material's base color factor (linear).
     Color color;
     /// Index into ModelData::images for the base color texture, or -1.
     int image = -1;
+    /// The node the part hangs from (index into ModelRig::nodes), so an
+    /// animated node moves it.
+    int node = -1;
+    /// Index into ModelRig::skins for a skinned part, or -1.
+    int skin = -1;
+    /// For skinned parts: per joint, the bind-space box of the vertices it
+    /// moves. Posed bounds are the union of these, moved by each joint.
+    std::vector<Aabb> jointBounds;
 };
 
-/// A whole model file: static geometry and base-color materials.
-/// Skinning and animation are not read yet.
+/// One node of a model's hierarchy (a bone, or an object), at rest.
+struct ModelNode {
+    std::string name;
+    /// Index of the parent node, or -1 for a root.
+    int parent = -1;
+    Vec3 translation;
+    Quat rotation;
+    Vec3 scale{1.0f, 1.0f, 1.0f};
+};
+
+/// The joints a skinned mesh follows. Joint i is node `joints[i]`.
+struct ModelSkin {
+    std::vector<int> joints;
+    /// Model space to each joint's space at bind time.
+    std::vector<Mat4> inverseBind;
+};
+
+/// Keyframes for one property of one node.
+struct AnimationChannel {
+    enum class Path { Translation, Rotation, Scale };
+    enum class Interpolation { Step, Linear, CubicSpline };
+    int node = 0;
+    Path path = Path::Translation;
+    Interpolation interpolation = Interpolation::Linear;
+    /// Key times in seconds, ascending.
+    std::vector<float> times;
+    /// 3 floats per key (4 for rotations, as x, y, z, w). Cubic splines store
+    /// in-tangent, value, out-tangent for each key.
+    std::vector<float> values;
+};
+
+/// A named animation ("walk", "idle"): channels over `duration` seconds.
+struct AnimationClip {
+    std::string name;
+    float duration = 0.0f;
+    std::vector<AnimationChannel> channels;
+};
+
+/// Everything needed to pose a model: its nodes, skins, and clips. Shared by
+/// every entity showing the model; each keeps only its own pose.
+struct ModelRig {
+    /// Parents come before their children.
+    std::vector<ModelNode> nodes;
+    std::vector<ModelSkin> skins;
+    std::vector<AnimationClip> clips;
+    /// Each node's rest transform in model space, inverted: moves a rigid
+    /// part from where it was baked to where its node is now.
+    std::vector<Mat4> restInverse;
+
+    [[nodiscard]] const AnimationClip* clip(std::string_view name) const;
+    /// Index of the node named `name`, or -1.
+    [[nodiscard]] int node(std::string_view name) const;
+    [[nodiscard]] bool animated() const { return !clips.empty(); }
+};
+
+/// A whole model file: geometry, base-color materials, and its rig (nodes,
+/// skins, and animation clips).
 struct ModelData {
     std::vector<ModelPart> parts;
     std::vector<ImageData> images;
+    /// At rest.
     Aabb bounds;
+    ModelRig rig;
 };
 
 /// Reads a file next to the model, by path relative to the asset root.

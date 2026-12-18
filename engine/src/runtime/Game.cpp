@@ -9,6 +9,7 @@
 #include "splitter/nav/Navigation.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
+#include "splitter/render/Animation.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/Model.hpp"
@@ -569,7 +570,104 @@ void Game::bindEngineScripts() {
                     [this](ScriptCall& call) { setMouseCaptured(call.boolean(1)); });
 }
 
+const Model* Game::animatedModel(Entity e) {
+    const auto* mr = m_world.get<MeshRenderer>(e);
+    if (mr == nullptr || !m_renderAssets3D) {
+        return nullptr;
+    }
+    const Model* model = m_renderAssets3D->model(mr->mesh);
+    return model != nullptr && model->rig ? model : nullptr;
+}
+
+void Game::bindAnimationScripts() {
+    // anim.play(entity, clip [, options]): cross-fades to a clip; false if the model has none
+    // by that name. Options: blend (seconds), speed, loop; each kept until changed again.
+    m_scripts->bind("anim", "play", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const std::string clip = call.string(2);
+        if (call.failed()) {
+            return;
+        }
+        const Model* model = animatedModel(e);
+        if (model == nullptr || model->rig->clip(clip) == nullptr) {
+            call.push(false);
+            return;
+        }
+        Animator& a =
+            m_world.has<Animator>(e) ? *m_world.get<Animator>(e) : m_world.add<Animator>(e);
+        if (const auto blend = call.optNumber(3, "blend")) {
+            a.blend = static_cast<float>(*blend);
+        }
+        if (const auto speed = call.optNumber(3, "speed")) {
+            a.speed = static_cast<float>(*speed);
+        }
+        if (const auto loop = call.optBoolean(3, "loop")) {
+            a.loop = *loop;
+        }
+        if (call.failed()) {
+            return;
+        }
+        if (a.clip == clip && !a.loop) {
+            a.time = a.speed >= 0.0f ? 0.0f : model->rig->clip(clip)->duration; // play it again
+        }
+        a.clip = clip;
+        a.playing = true;
+        call.push(true);
+    });
+    // anim.clips(entity): the names of the model's clips.
+    m_scripts->bind("anim", "clips", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        json::Value names = json::Value::array();
+        if (const Model* model = call.failed() ? nullptr : animatedModel(e)) {
+            for (const AnimationClip& clip : model->rig->clips) {
+                names.push_back(clip.name);
+            }
+        }
+        call.pushJson(json::write(names));
+    });
+    // anim.length(entity [, clip]): a clip's length in seconds (default: the one playing).
+    m_scripts->bind("anim", "length", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const Model* model = call.failed() ? nullptr : animatedModel(e);
+        std::string name = call.isNil(2) ? std::string() : call.string(2);
+        if (name.empty() && m_world.has<Animator>(e)) {
+            name = m_world.get<Animator>(e)->clip;
+        }
+        const AnimationClip* clip = model != nullptr ? model->rig->clip(name) : nullptr;
+        if (clip == nullptr) {
+            call.pushNil();
+            return;
+        }
+        call.push(static_cast<double>(clip->duration));
+    });
+    // anim.bone(entity, name): a bone's world position and rotation in the current pose.
+    m_scripts->bind("anim", "bone", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const std::string name = call.string(2);
+        const Model* model = call.failed() ? nullptr : animatedModel(e);
+        const int node = model != nullptr ? model->rig->node(name) : -1;
+        if (node < 0) {
+            call.pushNil();
+            return;
+        }
+        ModelPose pose;
+        if (!animatedPose(m_world, e, *model->rig, 1.0f, pose)) {
+            computeWorld(*model->rig, pose);
+        }
+        const auto* mr = m_world.get<MeshRenderer>(e);
+        const Mat4 m = blendedMatrix(m_world, e, 1.0f) * Mat4::translation(mr->offset) *
+                       pose.world[static_cast<std::size_t>(node)];
+        Vec3 position;
+        Quat rotation;
+        Vec3 scale;
+        decompose(m, position, rotation, scale);
+        call.push(position);
+        call.push(rotation);
+    });
+}
+
 void Game::bind3DScripts() {
+    bindAnimationScripts();
     m_scripts->bind("camera", "ray", [this](ScriptCall& call) {
         const Vec2 pixel{static_cast<float>(call.number(1)), static_cast<float>(call.number(2))};
         if (!call.failed()) {
@@ -835,6 +933,14 @@ void Game::onFixedUpdate(double step) {
     const float gameDt = dt * m_timeScale;
     onSimulate(gameDt);
     m_scripts->update(gameDt);
+    if (m_renderAssets3D) {
+        // Clips advance and bone attachments move, before children are placed.
+        for (const AnimationEnd& end : updateAnimators(m_world, *m_renderAssets3D, gameDt)) {
+            if (m_world.alive(end.entity)) {
+                m_scripts->send(end.entity, "onAnimationEnd", {{"clip", end.clip}});
+            }
+        }
+    }
     // Children follow what scripts moved before physics and navigation see them...
     updateTransforms(m_world);
     if (gameDt > 0.0f) {

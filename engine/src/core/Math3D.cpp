@@ -109,6 +109,23 @@ Quat nlerp(Quat a, Quat b, float t) {
                       lerp(a.w, b.w * sign, t)});
 }
 
+Quat slerp(Quat a, Quat b, float t) {
+    float d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (d < 0.0f) {
+        b = {-b.x, -b.y, -b.z, -b.w};
+        d = -d;
+    }
+    if (d > 0.9995f) {
+        return nlerp(a, b, t); // nearly the same rotation: avoid dividing by ~0
+    }
+    const float angle = std::acos(d);
+    const float s = std::sin(angle);
+    const float wa = std::sin((1.0f - t) * angle) / s;
+    const float wb = std::sin(t * angle) / s;
+    return normalize(
+        {a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb, a.w * wa + b.w * wb});
+}
+
 Vec3 toEuler(Quat q) {
     const Mat4 r = Mat4::rotation(normalize(q));
     // r = Ry(yaw) * Rx(pitch) * Rz(roll); see Quat::fromEuler.

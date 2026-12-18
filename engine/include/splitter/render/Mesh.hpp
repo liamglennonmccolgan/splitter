@@ -5,6 +5,7 @@
 
 #include "splitter/core/Math3D.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -20,16 +21,25 @@ struct Vertex3D {
     Vec2 uv;
 };
 
+/// Which joints move a vertex of a skinned mesh, and how much (weights sum to 1).
+struct SkinWeights {
+    std::array<std::uint16_t, 4> joints{};
+    std::array<float, 4> weights{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
 /// An indexed triangle list. Triangles wind counter-clockwise when seen from
 /// the front, as in glTF.
 struct MeshData {
     std::vector<Vertex3D> vertices;
     std::vector<std::uint32_t> indices;
     Aabb bounds;
+    /// For skinned meshes, one entry per vertex (indices into the model skin's
+    /// joints); empty for rigid meshes. Skinned vertices are in bind space.
+    std::vector<SkinWeights> skin;
 
     /// Recomputes `bounds` from the vertices.
     void computeBounds();
-    /// Appends another mesh, transformed by `transform`.
+    /// Appends another mesh, transformed by `transform`. Skin weights are dropped.
     void append(const MeshData& other, const Mat4& transform = Mat4::identity());
     [[nodiscard]] std::size_t triangleCount() const { return indices.size() / 3; }
 };

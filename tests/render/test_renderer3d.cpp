@@ -110,8 +110,14 @@ TEST_CASE("only the nearest visible point lights are kept") {
 TEST_CASE("models draw every part with their own colors, tinted") {
     Renderer3D r;
     ModelData data;
-    data.parts.push_back({primitives::box(), {1.0f, 0.5f, 0.5f, 1.0f}, -1});
-    data.parts.push_back({primitives::sphere(), {0.5f, 1.0f, 1.0f, 1.0f}, -1});
+    ModelPart box;
+    box.mesh = primitives::box();
+    box.color = {1.0f, 0.5f, 0.5f, 1.0f};
+    data.parts.push_back(box);
+    ModelPart sphere;
+    sphere.mesh = primitives::sphere();
+    sphere.color = {0.5f, 1.0f, 1.0f, 1.0f};
+    data.parts.push_back(sphere);
     data.bounds = {{-1, -1, -1}, {1, 1, 1}};
     const Model model = r.createModel(data);
     r.beginFrame(testView());

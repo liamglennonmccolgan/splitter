@@ -3,6 +3,7 @@
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/render/Animation.hpp"
 #include "splitter/render/Components3D.hpp"
 
 namespace splitter {
@@ -82,7 +83,9 @@ const Model* RenderAssets3D::model(std::string_view name) {
     Model model;
     if (auto mesh = primitives::byName(name)) {
         model.bounds = mesh->bounds;
-        model.parts.push_back({m_renderer.createMesh(std::move(*mesh)), Color{}, -1});
+        Model::Part part;
+        part.mesh = m_renderer.createMesh(std::move(*mesh));
+        model.parts.push_back(std::move(part));
     } else {
         log::error("Unknown mesh '{}': use a built-in shape or a .gltf/.glb file", name);
     }
@@ -142,6 +145,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
             {blended(world, e, now, alpha).position, light.color, light.intensity, light.range});
     });
 
+    ModelPose pose;
     world.each<MeshRenderer, Transform3D>([&](Entity e, MeshRenderer& mr, Transform3D& now) {
         if (!mr.visible) {
             return;
@@ -160,7 +164,9 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         if (lengthSquared(mr.offset) > 0.0f) {
             matrix = matrix * Mat4::translation(mr.offset);
         }
-        renderer.draw(*model, matrix, material);
+        const bool posed = model->rig && world.has<Animator>(e) &&
+                           animatedPose(world, e, *model->rig, alpha, pose);
+        renderer.draw(*model, matrix, material, posed ? &pose : nullptr);
     });
 
     renderer.endFrame();

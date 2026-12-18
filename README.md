@@ -4,7 +4,7 @@ A versatile, cross-platform C++20 game engine, built to support many genres
 (isometric CRPGs, real-time strategy, first-person, platformers, and more) and to
 be easy to work on for both humans and LLM coding assistants.
 
-> Status: 2D core runtime, the 3D renderer, physics, and navigation. Input, ECS,
+> Status: 2D core runtime, the 3D renderer, skeletal animation, physics, and navigation. Input, ECS,
 > hot-reloading assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a
 > software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, each with a character controller),
 > navmesh pathfinding with crowds (Recast & Detour) and tilemap pathfinding,
@@ -107,9 +107,10 @@ the C++ RTS kit (`kits/rts`).
 ./build/debug/apps/crpg/splitter_crpg
 ```
 
-Left click to walk the hero (the blue figure) anywhere in the village; a dotted
-line shows the way. Q and E turn the camera, the mouse wheel zooms, G opens and
-shuts the gate in the wall, R restarts, Escape quits. The hero walks around
+Left click to walk the hero (the blue robot) anywhere in the village; a dotted
+line shows the way. Q and E turn the camera, the mouse wheel zooms, F waves, G opens and
+shuts the gate in the wall, R restarts, Escape quits. The hero and villagers are
+one skinned glTF model with "idle", "walk", and "wave" clips, switched by their scripts. The hero walks around
 houses and trees, prefers the long way round the mud, and steers past the
 villagers, who wander on their own. With the gate shut, the far side cannot be
 reached and the hero stops as close as it can; open it and the same click gets

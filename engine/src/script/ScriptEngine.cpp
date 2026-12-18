@@ -122,6 +122,21 @@ std::optional<double> ScriptCall::optNumber(int index, const char* key) {
     return value;
 }
 
+std::optional<bool> ScriptCall::optBoolean(int index, const char* key) {
+    const int field = pushOption(m_state, index, key);
+    if (field == 0) {
+        return std::nullopt;
+    }
+    std::optional<bool> result;
+    if (lua_type(m_state, field) == LUA_TBOOLEAN) {
+        result = lua_toboolean(m_state, field) != 0;
+    } else {
+        fail(std::string("option '") + key + "' must be a boolean");
+    }
+    lua_pop(m_state, 1);
+    return result;
+}
+
 std::optional<std::string> ScriptCall::optString(int index, const char* key) {
     const int field = pushOption(m_state, index, key);
     if (field == 0) {

@@ -3,6 +3,7 @@
 #include <cgltf.h>
 #include <stb_image.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -118,7 +119,55 @@ std::optional<ImageData> loadImage(const cgltf_image& image, const cgltf_options
     return bytes ? decodeImage(*bytes) : std::nullopt;
 }
 
-bool readPrimitive(const cgltf_primitive& prim, const Mat4& transform, ModelPart& part) {
+/// Transforms a box by a matrix: the box around its eight moved corners.
+Aabb transformBox(const Mat4& m, const Aabb& box) {
+    Aabb out;
+    if (box.empty()) {
+        return out;
+    }
+    for (int i = 0; i < 8; ++i) {
+        out.add(transformPoint(m, {(i & 1) != 0 ? box.max.x : box.min.x,
+                                   (i & 2) != 0 ? box.max.y : box.min.y,
+                                   (i & 4) != 0 ? box.max.z : box.min.z}));
+    }
+    return out;
+}
+
+/// Reads JOINTS_0 and WEIGHTS_0 into `mesh.skin`. False if either is missing.
+bool readSkinWeights(const cgltf_primitive& prim, MeshData& mesh) {
+    const cgltf_accessor* joints = nullptr;
+    const cgltf_accessor* weights = nullptr;
+    for (cgltf_size i = 0; i < prim.attributes_count; ++i) {
+        const auto& attr = prim.attributes[i];
+        if (attr.type == cgltf_attribute_type_joints && attr.index == 0) {
+            joints = attr.data;
+        } else if (attr.type == cgltf_attribute_type_weights && attr.index == 0) {
+            weights = attr.data;
+        }
+    }
+    if (joints == nullptr || weights == nullptr || joints->count != mesh.vertices.size() ||
+        weights->count != mesh.vertices.size()) {
+        return false;
+    }
+    mesh.skin.resize(mesh.vertices.size());
+    for (cgltf_size v = 0; v < joints->count; ++v) {
+        cgltf_uint j[4] = {};
+        float w[4] = {};
+        cgltf_accessor_read_uint(joints, v, j, 4);
+        cgltf_accessor_read_float(weights, v, w, 4);
+        const float sum = w[0] + w[1] + w[2] + w[3];
+        SkinWeights& out = mesh.skin[v];
+        for (int k = 0; k < 4; ++k) {
+            const auto ku = static_cast<std::size_t>(k);
+            out.joints[ku] = static_cast<std::uint16_t>(j[k]);
+            out.weights[ku] = sum > 0.0f ? w[k] / sum : (k == 0 ? 1.0f : 0.0f);
+        }
+    }
+    return true;
+}
+
+bool readPrimitive(const cgltf_primitive& prim, const Mat4& transform, ModelPart& part,
+                   bool skinned = false) {
     if (prim.type != cgltf_primitive_type_triangles) {
         return false; // points and lines are not drawn
     }
@@ -185,11 +234,140 @@ bool readPrimitive(const cgltf_primitive& prim, const Mat4& transform, ModelPart
             v.normal = normalize(v.normal);
         }
     }
+    if (skinned && readSkinWeights(prim, local)) {
+        local.computeBounds(); // bind space: the joints place it
+        part.mesh = std::move(local);
+        return true;
+    }
     part.mesh.append(local, transform);
     return true;
 }
 
+/// Rest translation, rotation, and scale of a node, from a matrix or TRS.
+void restTransform(const cgltf_node& node, ModelNode& out) {
+    if (node.has_matrix) {
+        Mat4 m;
+        std::memcpy(m.m.data(), node.matrix, sizeof(node.matrix));
+        decompose(m, out.translation, out.rotation, out.scale);
+        return;
+    }
+    if (node.has_translation) {
+        out.translation = {node.translation[0], node.translation[1], node.translation[2]};
+    }
+    if (node.has_rotation) {
+        out.rotation = {node.rotation[0], node.rotation[1], node.rotation[2], node.rotation[3]};
+    }
+    if (node.has_scale) {
+        out.scale = {node.scale[0], node.scale[1], node.scale[2]};
+    }
+}
+
+/// Copies the node tree, parents before children, and returns each glTF
+/// node's index in it.
+std::map<const cgltf_node*, int> readNodes(const cgltf_data& data, ModelRig& rig) {
+    std::map<const cgltf_node*, int> index;
+    std::vector<const cgltf_node*> stack;
+    for (cgltf_size n = data.nodes_count; n > 0; --n) {
+        if (data.nodes[n - 1].parent == nullptr) {
+            stack.push_back(&data.nodes[n - 1]);
+        }
+    }
+    while (!stack.empty()) {
+        const cgltf_node* node = stack.back();
+        stack.pop_back();
+        ModelNode out;
+        if (node->name != nullptr) {
+            out.name = node->name;
+        }
+        out.parent = node->parent != nullptr ? index.at(node->parent) : -1;
+        restTransform(*node, out);
+        index[node] = static_cast<int>(rig.nodes.size());
+        rig.nodes.push_back(std::move(out));
+        for (cgltf_size c = node->children_count; c > 0; --c) {
+            stack.push_back(node->children[c - 1]);
+        }
+    }
+    return index;
+}
+
+void readAnimations(const cgltf_data& data, const std::map<const cgltf_node*, int>& nodes,
+                    ModelRig& rig) {
+    for (cgltf_size a = 0; a < data.animations_count; ++a) {
+        const cgltf_animation& anim = data.animations[a];
+        AnimationClip clip;
+        clip.name = anim.name != nullptr ? anim.name : "animation " + std::to_string(a);
+        for (cgltf_size c = 0; c < anim.channels_count; ++c) {
+            const cgltf_animation_channel& ch = anim.channels[c];
+            if (ch.target_node == nullptr || ch.sampler == nullptr) {
+                continue;
+            }
+            AnimationChannel out;
+            out.node = nodes.at(ch.target_node);
+            std::size_t width = 3;
+            switch (ch.target_path) {
+            case cgltf_animation_path_type_translation:
+                out.path = AnimationChannel::Path::Translation;
+                break;
+            case cgltf_animation_path_type_rotation:
+                out.path = AnimationChannel::Path::Rotation;
+                width = 4;
+                break;
+            case cgltf_animation_path_type_scale:
+                out.path = AnimationChannel::Path::Scale;
+                break;
+            default:
+                continue; // morph target weights are not supported
+            }
+            switch (ch.sampler->interpolation) {
+            case cgltf_interpolation_type_step:
+                out.interpolation = AnimationChannel::Interpolation::Step;
+                break;
+            case cgltf_interpolation_type_cubic_spline:
+                out.interpolation = AnimationChannel::Interpolation::CubicSpline;
+                break;
+            default:
+                out.interpolation = AnimationChannel::Interpolation::Linear;
+                break;
+            }
+            const cgltf_accessor* input = ch.sampler->input;
+            const cgltf_accessor* output = ch.sampler->output;
+            out.times.resize(input->count);
+            cgltf_accessor_unpack_floats(input, out.times.data(), input->count);
+            out.values.resize(output->count * width);
+            for (cgltf_size k = 0; k < output->count; ++k) {
+                cgltf_accessor_read_float(output, k, &out.values[k * width], width);
+            }
+            const std::size_t perKey =
+                out.interpolation == AnimationChannel::Interpolation::CubicSpline ? 3 : 1;
+            if (out.times.empty() || out.values.size() != out.times.size() * width * perKey) {
+                continue;
+            }
+            clip.duration = std::max(clip.duration, out.times.back());
+            clip.channels.push_back(std::move(out));
+        }
+        rig.clips.push_back(std::move(clip));
+    }
+}
+
 } // namespace
+
+const AnimationClip* ModelRig::clip(std::string_view name) const {
+    for (const AnimationClip& c : clips) {
+        if (c.name == name) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+int ModelRig::node(std::string_view name) const {
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i].name == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
 
 std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view assetPath,
                                   const ModelFileReader& readFileFn, std::string* error) {
@@ -221,8 +399,37 @@ std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view asset
     }
 
     ModelData model;
+    ModelRig& rig = model.rig;
+    const auto nodeIndex = readNodes(*data, rig);
+    // Rest transforms in model space (parents come first).
+    std::vector<Mat4> restWorld(rig.nodes.size());
+    for (std::size_t i = 0; i < rig.nodes.size(); ++i) {
+        const ModelNode& node = rig.nodes[i];
+        const Mat4 local = Mat4::trs(node.translation, node.rotation, node.scale);
+        restWorld[i] =
+            node.parent < 0 ? local : restWorld[static_cast<std::size_t>(node.parent)] * local;
+        rig.restInverse.push_back(inverse(restWorld[i]));
+    }
+    std::map<const cgltf_skin*, int> skinIndex;
+    for (cgltf_size k = 0; k < data->skins_count; ++k) {
+        const cgltf_skin& skin = data->skins[k];
+        ModelSkin out;
+        for (cgltf_size j = 0; j < skin.joints_count; ++j) {
+            out.joints.push_back(nodeIndex.at(skin.joints[j]));
+            Mat4 inverseBind;
+            if (skin.inverse_bind_matrices != nullptr) {
+                cgltf_accessor_read_float(skin.inverse_bind_matrices, j, inverseBind.m.data(), 16);
+            }
+            out.inverseBind.push_back(inverseBind);
+        }
+        skinIndex[&skin] = static_cast<int>(rig.skins.size());
+        rig.skins.push_back(std::move(out));
+    }
+    readAnimations(*data, nodeIndex, rig);
+
     std::map<const cgltf_image*, int> imageIndex;
-    // One part per (mesh primitive, node) pair, with the node's world transform baked in.
+    // One part per (mesh primitive, node) pair. Rigid parts have the node's
+    // rest transform baked in; skinned parts stay in bind space.
     for (cgltf_size n = 0; n < data->nodes_count; ++n) {
         const cgltf_node& node = data->nodes[n];
         if (node.mesh == nullptr) {
@@ -233,6 +440,7 @@ std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view asset
         for (cgltf_size p = 0; p < node.mesh->primitives_count; ++p) {
             const cgltf_primitive& prim = node.mesh->primitives[p];
             ModelPart part;
+            part.node = nodeIndex.at(&node);
             if (prim.material != nullptr && prim.material->has_pbr_metallic_roughness) {
                 const auto& pbr = prim.material->pbr_metallic_roughness;
                 part.color = {pbr.base_color_factor[0], pbr.base_color_factor[1],
@@ -250,11 +458,36 @@ std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view asset
                     }
                 }
             }
-            if (readPrimitive(prim, transform, part)) {
-                model.bounds.add(part.mesh.bounds.min);
-                model.bounds.add(part.mesh.bounds.max);
-                model.parts.push_back(std::move(part));
+            if (!readPrimitive(prim, transform, part, node.skin != nullptr)) {
+                continue;
             }
+            Aabb placed = part.mesh.bounds;
+            if (!part.mesh.skin.empty()) {
+                part.skin = skinIndex.at(node.skin);
+                const ModelSkin& skin = rig.skins[static_cast<std::size_t>(part.skin)];
+                part.jointBounds.assign(skin.joints.size(), Aabb{});
+                for (std::size_t v = 0; v < part.mesh.vertices.size(); ++v) {
+                    const SkinWeights& w = part.mesh.skin[v];
+                    for (std::size_t k = 0; k < 4; ++k) {
+                        if (w.weights[k] > 0.0f && w.joints[k] < part.jointBounds.size()) {
+                            part.jointBounds[w.joints[k]].add(part.mesh.vertices[v].position);
+                        }
+                    }
+                }
+                placed = Aabb{};
+                for (std::size_t j = 0; j < skin.joints.size(); ++j) {
+                    const Aabb moved = transformBox(
+                        restWorld[static_cast<std::size_t>(skin.joints[j])] * skin.inverseBind[j],
+                        part.jointBounds[j]);
+                    if (!moved.empty()) {
+                        placed.add(moved.min);
+                        placed.add(moved.max);
+                    }
+                }
+            }
+            model.bounds.add(placed.min);
+            model.bounds.add(placed.max);
+            model.parts.push_back(std::move(part));
         }
     }
     if (model.parts.empty()) {

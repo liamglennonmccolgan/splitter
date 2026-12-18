@@ -151,10 +151,32 @@ private:
                      const Instance3D& instance, const Batch3D& batch, SDL_Texture* texture,
                      Vec2 size) {
         const Mat4 normalMatrix = transpose(inverse(instance.world));
+        // Skinned meshes are skinned here on the CPU: blend each vertex's joints.
+        const std::vector<Mat4>* palette = nullptr;
+        if (batch.palette >= 0 && mesh.skin.size() == mesh.vertices.size()) {
+            palette = &frame.palettes[static_cast<std::size_t>(batch.palette)];
+        }
         m_vertices.clear();
-        for (const Vertex3D& v : mesh.vertices) {
-            const Vec3 world = transformPoint(instance.world, v.position);
-            const Vec3 normal = transformDirection(normalMatrix, v.normal);
+        for (std::size_t vi = 0; vi < mesh.vertices.size(); ++vi) {
+            const Vertex3D& v = mesh.vertices[vi];
+            Vec3 position = v.position;
+            Vec3 localNormal = v.normal;
+            if (palette != nullptr) {
+                const SkinWeights& w = mesh.skin[vi];
+                Vec3 p;
+                Vec3 n;
+                for (std::size_t k = 0; k < 4; ++k) {
+                    if (w.weights[k] > 0.0f && w.joints[k] < palette->size()) {
+                        const Mat4& joint = (*palette)[w.joints[k]];
+                        p += transformPoint(joint, v.position) * w.weights[k];
+                        n += transformDirection(joint, v.normal) * w.weights[k];
+                    }
+                }
+                position = p;
+                localNormal = n;
+            }
+            const Vec3 world = transformPoint(instance.world, position);
+            const Vec3 normal = transformDirection(normalMatrix, localNormal);
             m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f},
                                   shade(frame, world, normal, instance.color, batch), v.uv});
         }

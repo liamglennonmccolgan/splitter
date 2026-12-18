@@ -42,6 +42,9 @@ when they pass locally. Nothing reruns on main after a merge.
 - Things made of parts are parents with children (`World::setParent`, nested
   `"children"` in files). Systems keep reading `Transform2D`/`Transform3D`,
   which is always the world transform; never add parent logic to a system.
+- Animated characters are glTF models with skins and clips, played by an
+  `Animator` (`anim.play` in Lua); things held or worn are child entities with
+  a `BoneAttachment`. Don't move bones from scripts each frame.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

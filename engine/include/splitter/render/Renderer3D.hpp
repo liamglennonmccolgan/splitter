@@ -79,17 +79,28 @@ private:
     int m_height = 0;
 };
 
-/// A loaded model: its meshes, base colors, and textures.
+struct ModelPose;
+
+/// A loaded model: its meshes, base colors, textures, and rig.
 struct Model {
     struct Part {
         Mesh mesh;
         Color color;
         /// Index into `textures`, or -1.
         int texture = -1;
+        /// The rig node it hangs from, or -1 (see ModelPart).
+        int node = -1;
+        /// The rig skin it follows, or -1 for a rigid part.
+        int skin = -1;
+        std::vector<Aabb> jointBounds;
     };
     std::vector<Part> parts;
     std::vector<Texture3D> textures;
     Aabb bounds;
+    /// Nodes, skins, and clips; null for built-in shapes.
+    std::shared_ptr<const ModelRig> rig;
+    /// Joint matrices of each skin at rest, for skinned parts drawn without a pose.
+    std::vector<std::vector<Mat4>> restPalettes;
 };
 
 /// Camera and environment for one frame.
@@ -153,8 +164,11 @@ struct Instance3D {
 };
 
 /// Draws that share a mesh and material, rendered with one instanced call.
+/// A skinned draw is a batch of its own, with its joint matrices.
 struct Batch3D {
     std::uint32_t mesh = 0;
+    /// Index into Frame3D::palettes for a skinned mesh, or -1.
+    int palette = -1;
     std::uint32_t texture = 0; ///< 0 means untextured
     bool unlit = false;
     bool transparent = false;
@@ -170,6 +184,8 @@ struct Frame3D {
     std::vector<PointLight3D> pointLights;
     std::vector<Batch3D> batches;       ///< visible, opaque first
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
+    /// Joint matrices (model space) of each skinned draw.
+    std::vector<std::vector<Mat4>> palettes;
 };
 
 class Renderer3D {
@@ -207,7 +223,10 @@ public:
     void addPointLight(const PointLight3D& light);
     void draw(const Mesh& mesh, const Mat4& world, const Material3D& material = {});
     /// Draws every part of a model; `material.color` tints the parts' own colors.
-    void draw(const Model& model, const Mat4& world, const Material3D& material = {});
+    /// With a `pose` (render/Animation.hpp), animated nodes move their parts
+    /// and skinned parts follow their joints; without, the model is at rest.
+    void draw(const Model& model, const Mat4& world, const Material3D& material = {},
+              const ModelPose* pose = nullptr);
     /// Culls, batches, and stores the frame. Nothing is drawn yet.
     void endFrame();
     /// Draws the stored frame. The runtime calls this from the 2D renderer
@@ -234,7 +253,7 @@ private:
     void releaseMesh(std::uint32_t id);
     void releaseTexture(std::uint32_t id);
     void addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles, const Mat4& world,
-                 const Material3D& material, Color tint, std::uint32_t texture);
+                 const Material3D& material, Color tint, std::uint32_t texture, int palette = -1);
     [[nodiscard]] Mat4 fitSunShadow() const;
 
     struct Draw {
@@ -246,6 +265,7 @@ private:
         bool unlit = false;
         bool castShadows = true;
         float specular = 0.25f;
+        int palette = -1;
     };
 
     std::unique_ptr<detail::Backend3D> m_backend;
@@ -254,6 +274,8 @@ private:
     Vec2 m_offscreenSize{1280.0f, 720.0f};
     std::uint32_t m_nextId = 1;
     std::vector<Draw> m_draws;
+    /// Joint matrices of this frame's skinned draws (Draw::palette indexes it).
+    std::vector<std::vector<Mat4>> m_palettes;
     Frame3D m_frame;
     RenderStats3D m_stats;
 };
