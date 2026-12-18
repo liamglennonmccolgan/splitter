@@ -1,0 +1,480 @@
+{
+  "entities": [
+    {
+      "name": "camera",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 6.0, "z": 10.0},
+        "rotation": {"x": -30.0, "y": 0.0, "z": 0.0}
+      },
+      "Camera3D": {},
+      "OrbitCamera": {"target": "hero", "distance": 12.0}
+    },
+    {
+      "name": "sun",
+      "Transform3D": {"rotation": {"x": -50.0, "y": 30.0, "z": 0.0}},
+      "DirectionalLight": {}
+    },
+    {
+      "name": "world",
+      "Transform3D": {"position": {"x": 0.0, "y": 0.0, "z": -0.39230442}},
+      "HyperStructure": {"edgeLength": 20.0, "observer": "hero"}
+    },
+    {
+      "name": "village_ground",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -10.25, "z": 0.0},
+        "scale": {"x": 20.0, "y": 0.5, "z": 20.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.42, "g": 0.6, "b": 0.33, "a": 1.0}},
+      "Collider": {},
+      "HyperBody": {
+        "position": {"x": 0.0, "y": -10.25, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "desert_ground",
+      "Transform3D": {
+        "position": {"x": 20.0, "y": -10.25, "z": 0.0},
+        "scale": {"x": 20.0, "y": 0.5, "z": 20.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.86, "g": 0.74, "b": 0.48, "a": 1.0}},
+      "Collider": {},
+      "HyperBody": {
+        "cell": 5,
+        "position": {"x": 0.0, "y": -10.25, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "snow_ground",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -10.25, "z": -20.0},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0},
+        "scale": {"x": 20.0, "y": 0.5, "z": 20.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.93, "g": 0.95, "b": 0.98, "a": 1.0}},
+      "Collider": {},
+      "HyperBody": {
+        "cell": 3,
+        "position": {"x": 0.0, "y": -10.25, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "forest_ground",
+      "Transform3D": {
+        "position": {"x": -20.0, "y": -10.25, "z": 0.0},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0},
+        "scale": {"x": 20.0, "y": 0.5, "z": 20.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.2, "g": 0.4, "b": 0.2, "a": 1.0}},
+      "Collider": {},
+      "HyperBody": {
+        "cell": 2,
+        "position": {"x": 0.0, "y": -10.25, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "lake_ground",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -10.25, "z": 20.0},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0},
+        "scale": {"x": 20.0, "y": 0.5, "z": 20.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.25, "g": 0.5, "b": 0.85, "a": 1.0}},
+      "Collider": {},
+      "HyperBody": {
+        "cell": 4,
+        "position": {"x": 0.0, "y": -10.25, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "farside_ground",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -9.75, "z": 0.0},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 180.0},
+        "scale": {"x": 20.0, "y": 0.5, "z": 20.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.35, "b": 0.75, "a": 1.0}},
+      "Collider": {},
+      "HyperBody": {
+        "cell": 1,
+        "position": {"x": 0.0, "y": -10.25, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "tree",
+      "Transform3D": {"position": {"x": 5.0, "y": -10.0, "z": -5.0}},
+      "HyperBody": {
+        "position": {"x": 5.0, "y": -10.0, "z": -5.0},
+        "crossesCells": false
+      },
+      "children": [
+        {
+          "name": "trunk",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 1.5, "z": 0.0},
+            "scale": {"x": 0.6, "y": 3.0, "z": 0.6}
+          },
+          "MeshRenderer": {
+            "mesh": "cylinder",
+            "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}
+          }
+        },
+        {
+          "name": "leaves",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 3.8, "z": 0.0},
+            "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+          },
+          "MeshRenderer": {
+            "mesh": "sphere",
+            "color": {"r": 0.25, "g": 0.5, "b": 0.22, "a": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "tree 2",
+      "Transform3D": {"position": {"x": -6.0, "y": -10.0, "z": 5.0}},
+      "HyperBody": {
+        "position": {"x": -6.0, "y": -10.0, "z": 5.0},
+        "crossesCells": false
+      },
+      "children": [
+        {
+          "name": "trunk",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 1.5, "z": 0.0},
+            "scale": {"x": 0.6, "y": 3.0, "z": 0.6}
+          },
+          "MeshRenderer": {
+            "mesh": "cylinder",
+            "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}
+          }
+        },
+        {
+          "name": "leaves",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 3.8000002, "z": 0.0},
+            "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+          },
+          "MeshRenderer": {
+            "mesh": "sphere",
+            "color": {"r": 0.25, "g": 0.5, "b": 0.22, "a": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "tree 3",
+      "Transform3D": {
+        "position": {"x": -16.0, "y": -10.0, "z": 3.0},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      },
+      "HyperBody": {
+        "cell": 2,
+        "position": {"x": -4.0, "y": -10.0, "z": -3.0},
+        "crossesCells": false
+      },
+      "children": [
+        {
+          "name": "trunk",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 1.5, "z": 0.0},
+            "scale": {"x": 0.6, "y": 3.0, "z": 0.6}
+          },
+          "MeshRenderer": {
+            "mesh": "cylinder",
+            "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}
+          }
+        },
+        {
+          "name": "leaves",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 3.8000002, "z": 0.0},
+            "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+          },
+          "MeshRenderer": {
+            "mesh": "sphere",
+            "color": {"r": 0.25, "g": 0.5, "b": 0.22, "a": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "tree 4",
+      "Transform3D": {
+        "position": {"x": -24.0, "y": -10.0, "z": -5.0},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      },
+      "HyperBody": {
+        "cell": 2,
+        "position": {"x": 4.0, "y": -10.0, "z": 5.0},
+        "crossesCells": false
+      },
+      "children": [
+        {
+          "name": "trunk",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 1.5, "z": 0.0},
+            "scale": {"x": 0.6, "y": 3.0, "z": 0.6}
+          },
+          "MeshRenderer": {
+            "mesh": "cylinder",
+            "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}
+          }
+        },
+        {
+          "name": "leaves",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 3.8000002, "z": 0.0},
+            "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+          },
+          "MeshRenderer": {
+            "mesh": "sphere",
+            "color": {"r": 0.25, "g": 0.5, "b": 0.22, "a": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "tree 5",
+      "Transform3D": {
+        "position": {"x": -21.0, "y": -10.0, "z": 7.0},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      },
+      "HyperBody": {
+        "cell": 2,
+        "position": {"x": 1.0, "y": -10.0, "z": -7.0},
+        "crossesCells": false
+      },
+      "children": [
+        {
+          "name": "trunk",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 1.5, "z": 0.0},
+            "scale": {"x": 0.6, "y": 3.0, "z": 0.6}
+          },
+          "MeshRenderer": {
+            "mesh": "cylinder",
+            "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}
+          }
+        },
+        {
+          "name": "leaves",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 3.8000002, "z": 0.0},
+            "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+          },
+          "MeshRenderer": {
+            "mesh": "sphere",
+            "color": {"r": 0.25, "g": 0.5, "b": 0.22, "a": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "tree 6",
+      "Transform3D": {
+        "position": {"x": -14.0, "y": -10.0, "z": -6.0},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      },
+      "HyperBody": {
+        "cell": 2,
+        "position": {"x": -6.0, "y": -10.0, "z": 6.0},
+        "crossesCells": false
+      },
+      "children": [
+        {
+          "name": "trunk",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 1.5, "z": 0.0},
+            "scale": {"x": 0.6, "y": 3.0, "z": 0.6}
+          },
+          "MeshRenderer": {
+            "mesh": "cylinder",
+            "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}
+          }
+        },
+        {
+          "name": "leaves",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 3.8000002, "z": 0.0},
+            "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+          },
+          "MeshRenderer": {
+            "mesh": "sphere",
+            "color": {"r": 0.25, "g": 0.5, "b": 0.22, "a": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "tree 7",
+      "Transform3D": {
+        "position": {"x": -26.0, "y": -10.0, "z": 2.0},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      },
+      "HyperBody": {
+        "cell": 2,
+        "position": {"x": 6.0, "y": -10.0, "z": -2.0},
+        "crossesCells": false
+      },
+      "children": [
+        {
+          "name": "trunk",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 1.5, "z": 0.0},
+            "scale": {"x": 0.6, "y": 3.0, "z": 0.6}
+          },
+          "MeshRenderer": {
+            "mesh": "cylinder",
+            "color": {"r": 0.4, "g": 0.28, "b": 0.18, "a": 1.0}
+          }
+        },
+        {
+          "name": "leaves",
+          "Transform3D": {
+            "position": {"x": 0.0, "y": 3.8000002, "z": 0.0},
+            "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+          },
+          "MeshRenderer": {
+            "mesh": "sphere",
+            "color": {"r": 0.25, "g": 0.5, "b": 0.22, "a": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "cactus",
+      "Transform3D": {
+        "position": {"x": 23.0, "y": -8.0, "z": 2.0},
+        "scale": {"x": 0.9, "y": 4.0, "z": 0.9}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.3, "g": 0.55, "b": 0.25, "a": 1.0}
+      },
+      "HyperBody": {
+        "cell": 5,
+        "position": {"x": 3.0, "y": -8.0, "z": 2.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "cactus 2",
+      "Transform3D": {
+        "position": {"x": 16.0, "y": -8.5, "z": -5.0},
+        "scale": {"x": 0.9, "y": 4.0, "z": 0.9}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.3, "g": 0.55, "b": 0.25, "a": 1.0}
+      },
+      "HyperBody": {
+        "cell": 5,
+        "position": {"x": -4.0, "y": -8.5, "z": -5.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "cactus 3",
+      "Transform3D": {
+        "position": {"x": 26.0, "y": -8.0, "z": -6.0},
+        "scale": {"x": 0.9, "y": 4.0, "z": 0.9}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.3, "g": 0.55, "b": 0.25, "a": 1.0}
+      },
+      "HyperBody": {
+        "cell": 5,
+        "position": {"x": 6.0, "y": -8.0, "z": -6.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "snowball",
+      "Transform3D": {
+        "position": {"x": 3.0, "y": -8.6, "z": -16.0},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0},
+        "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.8, "g": 0.9, "b": 1.0, "a": 1.0}
+      },
+      "HyperBody": {
+        "cell": 3,
+        "position": {"x": -4.0, "y": -8.6, "z": 3.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "snowball 2",
+      "Transform3D": {
+        "position": {"x": -4.0, "y": -8.6, "z": -25.0},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0},
+        "scale": {"x": 3.0, "y": 3.0, "z": 3.0}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.8, "g": 0.9, "b": 1.0, "a": 1.0}
+      },
+      "HyperBody": {
+        "cell": 3,
+        "position": {"x": 5.0, "y": -8.6, "z": -4.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "rock",
+      "Transform3D": {
+        "position": {"x": -1.0, "y": -9.6, "z": 22.0},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0},
+        "scale": {"x": 4.0, "y": 2.0, "z": 3.0}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.5, "g": 0.5, "b": 0.52, "a": 1.0}
+      },
+      "HyperBody": {
+        "cell": 4,
+        "position": {"x": 2.0, "y": -9.6, "z": 1.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "crystal",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -13.5, "z": 0.0},
+        "rotation": {"x": 0.0, "y": 135.0, "z": 180.0},
+        "scale": {"x": 2.0, "y": 7.0, "z": 2.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.9, "g": 0.45, "b": 1.0, "a": 1.0}},
+      "HyperBody": {
+        "cell": 1,
+        "position": {"x": 0.0, "y": -6.5, "z": 0.0},
+        "rotation": {"x": 0.0, "y": 45.0, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "hero",
+      "Transform3D": {"position": {"x": 0.0, "y": -10.0, "z": 5.0}},
+      "Label3D": {"text": "Hero", "offset": {"x": 0.0, "y": 2.6, "z": 0.0}},
+      "MeshRenderer": {
+        "mesh": "capsule",
+        "color": {"r": 0.25, "g": 0.45, "b": 0.85, "a": 1.0},
+        "offset": {"x": 0.0, "y": 1.0, "z": 0.0}
+      },
+      "CharacterController": {},
+      "HyperBody": {"position": {"x": 0.0, "y": -10.0, "z": 5.0}}
+    }
+  ]
+}
