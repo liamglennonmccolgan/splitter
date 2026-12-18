@@ -2,6 +2,7 @@
 add_executable(splitter_tests
     test_main.cpp
     core/test_application.cpp
+    core/test_licenses.cpp
     core/test_math3d.cpp
     json/test_json.cpp
     platform/test_input.cpp

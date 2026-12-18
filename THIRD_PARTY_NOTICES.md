@@ -31,7 +31,12 @@ commercial games. The one file that is checked in is the Inter font.
 ## Shipping a game made with Splitter
 
 A released game contains the engine, so its credits or an included text file
-should carry these notices:
+should carry these notices. Splitter never adds them to a game on its own.
+The editor's Help > Third-Party Licenses lists them, generated from what is
+actually linked, with buttons to copy short credit lines (FreeType's included)
+or the full texts into your own credits, and `--headless --write-licenses
+FILE` writes the full texts to a file to ship beside the game. See "Credits
+and licenses" in `docs/ARCHITECTURE.md`. What the notices are:
 
 - **Splitter, and every MIT-licensed library above:** the copyright line and
   MIT text from each project's license file.

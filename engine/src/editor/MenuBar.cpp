@@ -160,6 +160,8 @@ void drawMenuBar(Context& ctx) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
+        ImGui::MenuItem("Third-Party Licenses...", nullptr, &ctx.showLicenses);
+        ImGui::Separator();
         ImGui::TextUnformatted(kShortcutHelp);
         ImGui::EndMenu();
     }

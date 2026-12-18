@@ -18,6 +18,11 @@ option(SPLITTER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
 include(Web)
+include(Licenses)
+# Splitter's own notice comes first on every game's credits screen.
+splitter_license(splitter NAME "Splitter" VERSION "${PROJECT_VERSION}" LICENSE "MIT"
+    URL "https://github.com/liamglennonmccolgan/splitter" PART engine
+    FILE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 include(Dependencies)
 include(EmbedFile)
 

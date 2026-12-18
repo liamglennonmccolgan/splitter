@@ -449,6 +449,44 @@ stop.
 
 RmlUi is a process-wide library, so one `UiSystem` exists at a time.
 
+## Credits and licenses
+
+A game built with Splitter contains the engine and its libraries, whose
+licenses ask that released games carry their notices (FreeType's asks for a
+credit line). Splitter never shows these to players on its own: no splash
+screen, no forced credits. It gives the game's author the exact notices to
+put in their own credits.
+
+- **Notices come from the dependencies themselves.** `cmake/Licenses.cmake`
+  defines `splitter_license()`, called next to each `FetchContent` in
+  `cmake/Dependencies.cmake` with the library's name, version, license, URL,
+  which programs contain it (`engine`, `editor`, or `tests`), and its own
+  license file in the download. Values that change with an update are read
+  from the source: FreeType's version and the year in its credit line come
+  from `freetype.h`, and Lua's license (it has no license file) is cut from
+  the end of `lua.h`. At configure time the notices are generated into C++
+  (`generated/EngineLicenses.cpp`, and `EditorLicenses.cpp` for the editor
+  library), so a version bump updates them with no hand edits.
+- **What is linked is what is listed.** `linkedLicenses()`
+  (`splitter/core/Licenses.hpp`) returns the engine's notices, Splitter's own
+  first, plus those optional libraries register: `Editor.cpp` registers Dear
+  ImGui and ImGuizmo (marked `part == "editor"`) from a static initializer, so
+  they appear only in programs that link the editor. Test-only libraries
+  (doctest) never appear.
+- **Editor: Help > Third-Party Licenses** (or `--licenses`) shows them with a
+  short disclaimer (a convenience, not legal advice; add notices for the
+  game's own fonts, art, and music). "Copy Credit Lines" copies one line per
+  library plus required credits (`licenseCreditLines`), for an on-screen
+  credits list; "Copy Full Notices" copies every license in full
+  (`licenseNoticesText`), for a text file shipped beside the game. Editor
+  libraries are left out unless asked for.
+- **Games: `--write-licenses FILE`** writes the full notices of exactly what
+  that executable links, then quits (add `--headless` to skip the window), for
+  a build script to drop beside a release.
+
+New dependencies must call `splitter_license()`; the `every library linked
+into the engine has its license notice` test lists the expected names.
+
 ## Physics
 
 3D physics is Jolt, hidden behind `physics/Physics.hpp` (no Jolt types in
@@ -619,7 +657,7 @@ and open the page; flags go after `?`, as in `splitter_rts.html?--frames&600`.
 Each module is a folder under `engine/include/splitter/<module>/` and
 `engine/src/<module>/`. A module may depend only on modules listed before it.
 
-1. `core`: logging, 2D and 3D math types, application loop with fixed timestep.
+1. `core`: logging, 2D and 3D math types, application loop with fixed timestep, license notices of linked code (`Licenses.hpp`).
 2. `platform`: input devices and action maps, filesystem (wraps SDL3).
 3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`, the parent/child hierarchy and its transforms.
 4. `assets`: asset paths, handles, caches, hot reload.
@@ -637,7 +675,8 @@ no public header, because public headers never expose third-party types.
 
 ## Dependencies
 
-All pinned in `cmake/Dependencies.cmake`.
+All pinned in `cmake/Dependencies.cmake`, each with a `splitter_license()`
+record for its license notice (see "Credits and licenses").
 
 | Library        | Version          | Used for |
 |----------------|------------------|----------|

@@ -170,6 +170,11 @@ Every Splitter app understands:
 | `--frames N` | Exit after N frames                            |
 | `--screenshot FILE` | Save the last frame as a PNG (use with `--frames`) |
 | `--editor`   | Open the game in the editor (samples; see above) |
+| `--write-licenses FILE` | Write the license notices of everything linked into the game to a text file, then quit |
+
+Splitter never shows its own credits to players. The editor's Help > Third-Party
+Licenses lists the notices a released game should carry, ready to copy into
+your own credits; see "Credits and licenses" in `docs/ARCHITECTURE.md`.
 
 ## Layout
 

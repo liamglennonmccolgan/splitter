@@ -1,6 +1,7 @@
 #include "splitter/runtime/Game.hpp"
 
 #include "splitter/camera/CameraRigs.hpp"
+#include "splitter/core/Licenses.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
@@ -9,6 +10,7 @@
 #include "splitter/nav/Navigation.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
+#include "splitter/platform/FileSystem.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/Model.hpp"
@@ -126,6 +128,16 @@ void Game::registerAll(ComponentRegistry& registry) {
 }
 
 bool Game::onStart() {
+    if (!config().licensesPath.empty()) {
+        // --write-licenses: the notices of exactly what this program links, then quit.
+        const auto notices = linkedLicenses();
+        if (!fs::writeFile(config().licensesPath, licenseNoticesText(notices))) {
+            log::error("Cannot write license notices to '{}'", config().licensesPath);
+            return false;
+        }
+        log::info("Wrote {} license notices to '{}'", notices.size(), config().licensesPath);
+        requestQuit();
+    }
     registerAll(m_world.registry());
     bindEngineScripts();
 
