@@ -9,6 +9,7 @@
 
 #include <ImGuizmo.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <cmath>
 #include <cstdio>
@@ -376,12 +377,26 @@ void drawScenePanel(Context& ctx) {
     const bool playing = ed.playing();
     const bool editorView = !playing || ctx.editorCameraInPlay;
 
-    // One invisible button over the whole view takes the clicks.
-    ImGui::InvisibleButton("view", ctx.viewSize,
-                           ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
-                               ImGuiButtonFlags_MouseButtonMiddle);
-    const bool hovered = ImGui::IsItemHovered();
-    const bool active = ImGui::IsItemActive();
+    // One invisible button over the whole view takes the clicks, except while
+    // the mouse is over a gizmo handle (as of last frame) or dragging one:
+    // ImGuizmo starts a drag only when no ImGui item is hovered or active, so
+    // the button must not exist then. A Dummy keeps the layout the same. A
+    // camera drag that started on the button keeps it while crossing a gizmo.
+    const bool onGizmo = editorView && ImGui::GetActiveID() != ImGui::GetID("view") &&
+                         (ImGuizmo::IsOver() || ImGuizmo::IsUsingAny());
+    bool hovered = false;
+    bool active = false;
+    if (onGizmo) {
+        ImGui::Dummy(ctx.viewSize);
+        hovered = ImGui::IsWindowHovered();
+    } else {
+        ImGui::InvisibleButton("view", ctx.viewSize,
+                               ImGuiButtonFlags_MouseButtonLeft |
+                                   ImGuiButtonFlags_MouseButtonRight |
+                                   ImGuiButtonFlags_MouseButtonMiddle);
+        hovered = ImGui::IsItemHovered();
+        active = ImGui::IsItemActive();
+    }
     ctx.sceneHovered = hovered;
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
