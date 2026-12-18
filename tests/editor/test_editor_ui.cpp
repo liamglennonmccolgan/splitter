@@ -9,10 +9,12 @@
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/editor/EditorCamera.hpp>
 
-#include <ImGuizmo.h>
 #include <doctest/doctest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
+
+// After imgui.h, which ImGuizmo.h needs but does not include.
+#include <ImGuizmo.h>
 
 #include <cmath>
 #include <map>
