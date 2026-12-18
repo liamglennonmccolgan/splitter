@@ -61,6 +61,8 @@ when they pass locally. Nothing reruns on main after a merge.
 - C++20. Follow `.clang-format`. Keep the warning set in `cmake/CompilerWarnings.cmake` clean.
 - Add new engine source files to `engine/CMakeLists.txt` and tests to `tests/CMakeLists.txt`.
 - Pin every new dependency to an exact tag in `cmake/Dependencies.cmake`, and note why in ARCHITECTURE.md.
+- New dependencies must be permissively licensed (MIT, BSD, zlib, Apache 2.0, or
+  similar; never GPL or LGPL). Add each one to `THIRD_PARTY_NOTICES.md`.
 - Public headers (`engine/include/`) must not include SDL or other third-party headers.
 - New features need a doctest test that runs headless.
 - Prefer plain-text data (JSON) over binary formats for anything a person or tool may edit.
