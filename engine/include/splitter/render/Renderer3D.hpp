@@ -157,6 +157,8 @@ struct ClipRegion3D {
     /// through a portal, the way back to the copy that casts, so both copies
     /// are lit and shadowed alike.
     Mat4 lightFrom;
+    /// Set by endFrame: shadows come from Frame3D's far shadow map.
+    bool farShadow = false;
 };
 
 /// What the last frame contained, for tests, debugging, and tuning.
@@ -196,6 +198,12 @@ struct Frame3D {
     std::vector<Batch3D> batches;       ///< visible, opaque first
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
     std::vector<ClipRegion3D> clipRegions;
+    /// A second shadow map, for the far end of a portal (see
+    /// Renderer3D::setFarShadow): on when farShadow is true; regions with
+    /// ClipRegion3D::farShadow sample it.
+    bool farShadow = false;
+    Mat4 farLightViewProjection;
+    std::vector<Batch3D> farShadowBatches;
 };
 
 class Renderer3D {
@@ -243,6 +251,11 @@ public:
     std::uint32_t addClipRegion(std::vector<Plane> planes,
                                 std::vector<std::vector<Plane>> holes = {},
                                 const Mat4& lightFrom = Mat4::identity());
+    /// Gives the far end of a portal its own shadow map: one fitted like the
+    /// main map, but around the camera moved by `region`'s lightFrom (where
+    /// what is seen through the portal really is). Every region with the
+    /// same lightFrom uses it. One per frame; the last call wins.
+    void setFarShadow(std::uint32_t region);
     void draw(const Mesh& mesh, const Mat4& world, const Material3D& material = {});
     /// Draws every part of a model; `material.color` tints the parts' own colors.
     void draw(const Model& model, const Mat4& world, const Material3D& material = {});
@@ -273,7 +286,11 @@ private:
     void releaseTexture(std::uint32_t id);
     void addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles, const Mat4& world,
                  const Material3D& material, Color tint, std::uint32_t texture);
-    [[nodiscard]] Mat4 fitSunShadow() const;
+    /// The sun's view-projection covering shadowDistance in front of the
+    /// camera, moved by `lightFrom`.
+    [[nodiscard]] Mat4 fitSunShadow(const Mat4& lightFrom = Mat4::identity()) const;
+    void collectShadowCasters(const Mat4& lightViewProjection, std::vector<Batch3D>& out);
+    std::uint32_t m_farShadowRegion = 0;
 
     struct Draw {
         std::uint32_t mesh = 0;

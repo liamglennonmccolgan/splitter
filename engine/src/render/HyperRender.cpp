@@ -328,6 +328,7 @@ HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hy
             }
         }
     }
+    int farView = -1;
     for (std::size_t i = 0; i < m_views.size(); ++i) {
         // A mouth seen in a view shows somewhere else: what lies behind it
         // in this view is left out.
@@ -344,6 +345,16 @@ HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hy
         const bool clipped = !m_views[i].clip.empty() || !holes.empty();
         m_regions.push_back(
             clipped ? renderer.addClipRegion(m_views[i].clip, std::move(holes), lightFrom) : 0);
+        // The nearest view whose far end lies beyond the main shadow map
+        // gets the second one.
+        const float reach = renderer.frame().sun.shadowDistance * 0.5f;
+        if (farView < 0 && m_regions.back() != 0 &&
+            distance(transformPoint(lightFrom, eye), eye) > reach) {
+            farView = static_cast<int>(i);
+        }
+    }
+    if (farView >= 0) {
+        renderer.setFarShadow(m_regions[static_cast<std::size_t>(farView)]);
     }
 }
 

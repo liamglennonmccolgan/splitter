@@ -384,3 +384,46 @@ TEST_CASE("draws in a clip region are lit where its lightFrom puts them") {
     const int flipped = render(Mat4::rotation(Quat::axisAngle({0.0f, 0.0f, 1.0f}, kPi)));
     CHECK(direct > flipped + 40);
 }
+
+TEST_CASE("the far end of a portal gets its own shadow map, fitted where it really is") {
+    Renderer3D r;
+    const Mesh cube = r.createMesh(primitives::box());
+    r.beginFrame(testView());
+    r.setSun({});
+    // A copy seen through a portal that really stands 200 meters away.
+    const Mat4 farAway = Mat4::translation({200.0f, 0.0f, 0.0f});
+    const std::uint32_t window = r.addClipRegion({Plane{{0.0f, 0.0f, 1.0f}, 5.0f}}, {}, farAway);
+    const std::uint32_t other = r.addClipRegion({Plane{{1.0f, 0.0f, 0.0f}, 5.0f}}, {}, farAway);
+    const std::uint32_t near = r.addClipRegion({Plane{{1.0f, 0.0f, 0.0f}, 5.0f}});
+    r.setFarShadow(window);
+    r.draw(cube, Mat4::identity());                        // here
+    r.draw(cube, Mat4::translation({200.0f, 0.0f, 0.0f})); // there: casts for the copy
+    Material3D copy;
+    copy.clipRegion = window;
+    r.draw(cube, Mat4::identity(), copy);
+    r.endFrame();
+    const Frame3D& f = r.frame();
+    CHECK(f.farShadow);
+    CHECK(f.clipRegions[window - 1].farShadow);
+    CHECK(f.clipRegions[other - 1].farShadow); // same far end
+    CHECK_FALSE(f.clipRegions[near - 1].farShadow);
+    // Each map holds only the casters around its own end.
+    auto count = [](const std::vector<Batch3D>& batches) {
+        std::size_t n = 0;
+        for (const Batch3D& b : batches) {
+            n += b.instances.size();
+        }
+        return n;
+    };
+    CHECK(count(f.shadowBatches) == 1);
+    REQUIRE(count(f.farShadowBatches) == 1);
+    CHECK(f.farShadowBatches[0].instances[0].world.m[12] == doctest::Approx(200.0f));
+
+    // Without a request there is no far map.
+    r.beginFrame(testView());
+    r.setSun({});
+    r.draw(cube, Mat4::identity());
+    r.endFrame();
+    CHECK_FALSE(r.frame().farShadow);
+    CHECK(r.frame().farShadowBatches.empty());
+}

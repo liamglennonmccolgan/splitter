@@ -345,6 +345,7 @@ namespace {
 // The walker heads -z at mouth A two meters ahead; mouth B is 60 meters away,
 // facing +x, with no rim, so the fold is invisible.
 constexpr const char* kFoldedScene = R"({"entities": [
+  {"name": "sun", "Transform3D": {"rotation": {"x": -50.0, "y": 30.0, "z": 0.0}}, "DirectionalLight": {}},
   {"name": "camera", "Transform3D": {}, "Camera3D": {},
    "FirstPersonCamera": {"follow": "walker"}},
   {"name": "walker", "Transform3D": {}, "Script": {"path": "scripts/walker.lua"}},
@@ -425,4 +426,12 @@ TEST_CASE("in a plain 3D scene, looking at a mouth shows what lies past the othe
     REQUIRE(through != nullptr);
     const Vec3 lit = transformPoint(through->lightFrom, {0.0f, 0.0f, -3.0f});
     CHECK(length(lit - Vec3{61.0f, 0.0f, -20.0f}) < 1e-3f);
+    // The far end, 60 meters off, has its own shadow map with the gem in it.
+    CHECK(through->farShadow);
+    CHECK(frame.farShadow);
+    std::size_t farCasters = 0;
+    for (const Batch3D& batch : frame.farShadowBatches) {
+        farCasters += batch.instances.size();
+    }
+    CHECK(farCasters >= 1);
 }

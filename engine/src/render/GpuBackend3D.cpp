@@ -92,6 +92,7 @@ public:
         destroyTargets();
         releaseIf(m_white);
         releaseIf(m_shadowMap);
+        releaseIf(m_farShadowMap);
         if (m_instanceBuffer != nullptr) {
             SDL_ReleaseGPUBuffer(m_device, m_instanceBuffer);
         }
@@ -126,12 +127,15 @@ public:
         m_white = uploadTexture(white);
         m_shadowMap = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, detail::kShadowMapSize,
                                     detail::kShadowMapSize, true);
-        if (m_white == nullptr || m_shadowMap == nullptr) {
+        m_farShadowMap = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, detail::kShadowMapSize,
+                                       detail::kShadowMapSize, true);
+        if (m_white == nullptr || m_shadowMap == nullptr || m_farShadowMap == nullptr) {
             return false;
         }
-        // Clear the shadow map once, so it is valid to sample before the first shadow pass.
+        // Clear the shadow maps once, so they are valid to sample before the first shadow pass.
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
-        clearShadowMap(cmd);
+        clearShadowMap(cmd, m_shadowMap);
+        clearShadowMap(cmd, m_farShadowMap);
         SDL_SubmitGPUCommandBuffer(cmd);
         return true;
     }
@@ -239,7 +243,14 @@ public:
 
         const bool shadows = frame.sun.shadows && frame.sun.intensity > 0.0f;
         if (shadows) {
-            renderShadows(cmd, frame, offsets);
+            renderShadows(cmd, m_shadowMap, frame.shadowBatches, frame.batches.size(), offsets);
+            if (frame.farShadow) {
+                // The far end of a portal: its own map, fitted where it really is.
+                const FrameUniforms far{uniforms.viewProjection, frame.farLightViewProjection};
+                SDL_PushGPUVertexUniformData(cmd, 0, &far, sizeof(far));
+                renderShadows(cmd, m_farShadowMap, frame.farShadowBatches,
+                              frame.batches.size() + frame.shadowBatches.size(), offsets);
+            }
         }
         renderScene(cmd, frame, offsets, shadows);
         SDL_SubmitGPUCommandBuffer(cmd);
@@ -349,7 +360,7 @@ private:
         SDL_GPUShader* meshVert =
             makeShader(SPLITTER_SHADER(kMeshVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         SDL_GPUShader* meshFrag =
-            makeShader(SPLITTER_SHADER(kMeshFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
+            makeShader(SPLITTER_SHADER(kMeshFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
         SDL_GPUShader* shadowVert =
             makeShader(SPLITTER_SHADER(kShadowVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         SDL_GPUShader* shadowFrag =
@@ -615,7 +626,7 @@ private:
     std::vector<std::size_t> uploadInstances(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
         std::vector<std::size_t> offsets;
         std::size_t total = 0;
-        for (const auto* list : {&frame.batches, &frame.shadowBatches}) {
+        for (const auto* list : {&frame.batches, &frame.shadowBatches, &frame.farShadowBatches}) {
             for (const Batch3D& b : *list) {
                 offsets.push_back(total);
                 total += b.instances.size();
@@ -646,7 +657,7 @@ private:
         auto* mapped =
             static_cast<Instance3D*>(SDL_MapGPUTransferBuffer(m_device, m_instanceTransfer, true));
         std::size_t at = 0;
-        for (const auto* list : {&frame.batches, &frame.shadowBatches}) {
+        for (const auto* list : {&frame.batches, &frame.shadowBatches, &frame.farShadowBatches}) {
             for (const Batch3D& b : *list) {
                 std::memcpy(mapped + at, b.instances.data(),
                             b.instances.size() * sizeof(Instance3D));
@@ -679,9 +690,9 @@ private:
                                      static_cast<std::uint32_t>(batch.instances.size()), 0, 0, 0);
     }
 
-    void clearShadowMap(SDL_GPUCommandBuffer* cmd) {
+    static void clearShadowMap(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* map) {
         SDL_GPUDepthStencilTargetInfo depth{};
-        depth.texture = m_shadowMap;
+        depth.texture = map;
         depth.clear_depth = 1.0f;
         depth.load_op = SDL_GPU_LOADOP_CLEAR;
         depth.store_op = SDL_GPU_STOREOP_STORE;
@@ -690,10 +701,11 @@ private:
         SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &depth));
     }
 
-    void renderShadows(SDL_GPUCommandBuffer* cmd, const Frame3D& frame,
+    void renderShadows(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* map,
+                       const std::vector<Batch3D>& casters, std::size_t first,
                        const std::vector<std::size_t>& offsets) {
         SDL_GPUDepthStencilTargetInfo depth{};
-        depth.texture = m_shadowMap;
+        depth.texture = map;
         depth.clear_depth = 1.0f;
         depth.load_op = SDL_GPU_LOADOP_CLEAR;
         depth.store_op = SDL_GPU_STOREOP_STORE;
@@ -702,9 +714,8 @@ private:
         depth.cycle = true;
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &depth);
         SDL_BindGPUGraphicsPipeline(pass, m_shadow);
-        const std::size_t first = frame.batches.size();
-        for (std::size_t i = 0; i < frame.shadowBatches.size(); ++i) {
-            drawBatch(pass, frame.shadowBatches[i], offsets[first + i]);
+        for (std::size_t i = 0; i < casters.size(); ++i) {
+            drawBatch(pass, casters[i], offsets[first + i]);
         }
         SDL_EndGPURenderPass(pass);
     }
@@ -750,20 +761,26 @@ private:
                     albedo = t->second;
                 }
             }
-            const SDL_GPUTextureSamplerBinding samplers[2] = {
+            const SDL_GPUTextureSamplerBinding samplers[3] = {
                 {albedo, m_linearSampler},
                 {m_shadowMap, m_shadowSampler},
+                {m_farShadowMap, m_shadowSampler},
             };
-            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 3);
             const Mat4* lightFrom = &identity;
+            bool far = false;
             if (batch.clipRegion != 0 && batch.clipRegion <= frame.clipRegions.size()) {
-                lightFrom = &frame.clipRegions[batch.clipRegion - 1].lightFrom;
+                const ClipRegion3D& region = frame.clipRegions[batch.clipRegion - 1];
+                lightFrom = &region.lightFrom;
+                far = frame.farShadow && region.farShadow;
             }
             if (lit == nullptr || lightFrom->m != lit->m) {
                 lit = lightFrom;
                 lighting = direct;
+                const Mat4& sunView =
+                    far ? frame.farLightViewProjection : frame.lightViewProjection;
                 const FrameUniforms moved{frame.view.projection * frame.view.view,
-                                          frame.lightViewProjection * *lightFrom};
+                                          sunView * *lightFrom};
                 SDL_PushGPUVertexUniformData(cmd, 0, &moved, sizeof(moved));
                 if (lightFrom->m != identity.m) {
                     moveLights(lighting, inverse(*lightFrom));
@@ -771,6 +788,7 @@ private:
             }
             lighting.material = {batch.unlit ? 1.0f : 0.0f, 0.0f, batch.specular, 0.0f};
             setClipPlanes(lighting, frame, batch.clipRegion);
+            lighting.counts.w = far ? 1.0f : 0.0f;
             SDL_PushGPUFragmentUniformData(cmd, 0, &lighting, sizeof(lighting));
             drawBatch(pass, batch, offsets[i]);
         }
@@ -856,6 +874,7 @@ private:
     SDL_GPUSampler* m_shadowSampler = nullptr;
     SDL_GPUTexture* m_white = nullptr;
     SDL_GPUTexture* m_shadowMap = nullptr;
+    SDL_GPUTexture* m_farShadowMap = nullptr; ///< the far end of a portal (Frame3D::farShadow)
 
     SDL_GPUTexture* m_color = nullptr;
     SDL_GPUTexture* m_depth = nullptr;

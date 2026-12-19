@@ -374,9 +374,13 @@ backend moves the lights the other way and looks shadows up through it,
 the software backend shades at the moved place. Hyperspaces and wormholes
 give every copy that does not cast the transform back to the copy that
 does, so the far side of a mouth is lit as it is up close and never picks
-up shadows from what stands on the near side. The shadow map still only
-covers `shadowDistance` around the camera, so a far end farther away than
-that shows no shadows until the eye goes through. The GPU backend discards
+up shadows from what stands on the near side. The main shadow map covers
+`shadowDistance` around the camera, so `Renderer3D::setFarShadow(region)`
+adds a second one, fitted around the camera moved by that region's
+`lightFrom`; every region with the same `lightFrom` samples it
+(`ClipRegion3D::farShadow`, the shader's `counts.w`). `HyperFrame` asks for
+it for the nearest view whose far end is more than half the shadow
+distance away. Only one far end per frame gets shadows; others show none. The GPU backend discards
 fragments outside the region; the software backend clips each triangle to it
 before the near plane. Portal rendering of hyperspaces is built on this, and
 anything else that needs to see "only through here" (mirrors, windows into

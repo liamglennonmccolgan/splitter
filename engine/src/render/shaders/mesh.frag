@@ -7,6 +7,8 @@
 
 layout(set = 2, binding = 0) uniform sampler2D albedoTexture;
 layout(set = 2, binding = 1) uniform sampler2DShadow shadowMap;
+// The far end of a portal, when it is beyond the main map (counts.w = 1).
+layout(set = 2, binding = 2) uniform sampler2DShadow farShadowMap;
 
 const int kMaxPointLights = 8;
 const int kMaxClipPlanes = 12;
@@ -21,7 +23,7 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 cameraPosition;
     vec4 shadowParams;  // x: shadow map texel size; y: depth bias
     vec4 material;      // x: 1 if unlit; z: specular strength
-    vec4 counts;        // x: number of point lights; y: number of clip planes; z: number of holes
+    vec4 counts;        // x: point lights; y: clip planes; z: holes; w: 1 for the far shadow map
     vec4 pointPosition[kMaxPointLights];  // xyz: position; w: range
     vec4 pointColor[kMaxPointLights];     // rgb: color * intensity
     vec4 clipPlanes[kMaxClipPlanes];      // keep where dot(xyz, p) + w >= 0
@@ -54,7 +56,9 @@ float sunShadow(vec3 normal, vec3 toSun) {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             // Level 0 explicitly: no derivatives, so it is legal inside branches.
-            sum += textureLod(shadowMap, vec3(uv + vec2(x, y) * texel, depth), 0.0);
+            vec3 at = vec3(uv + vec2(x, y) * texel, depth);
+            sum += lighting.counts.w > 0.5 ? textureLod(farShadowMap, at, 0.0)
+                                           : textureLod(shadowMap, at, 0.0);
         }
     }
     return sum / 9.0;
