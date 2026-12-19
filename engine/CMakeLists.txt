@@ -33,6 +33,7 @@ add_library(splitter_engine
     src/render/Mesh.cpp
     src/render/GltfLoader.cpp
     src/render/Animation.cpp
+    src/render/AnimationGraph.cpp
     src/render/Components3D.cpp
     src/render/Renderer3D.cpp
     src/render/GpuBackend3D.cpp

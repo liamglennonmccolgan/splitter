@@ -12,6 +12,7 @@
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
 #include "splitter/render/Animation.hpp"
+#include "splitter/render/AnimationGraph.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/Model.hpp"
@@ -588,10 +589,20 @@ const Model* Game::animatedModel(Entity e) {
 void Game::bindAnimationScripts() {
     // anim.play(entity, clip [, options]): cross-fades to a clip; false if the model has none
     // by that name. Options: blend (seconds), speed, loop; each kept until changed again.
+    // With an AnimationStateMachine, anim.play(entity, state) goes to that state instead.
     m_scripts->bind("anim", "play", [this](ScriptCall& call) {
         const Entity e = call.entity(1);
         const std::string clip = call.string(2);
         if (call.failed()) {
+            return;
+        }
+        if (auto* sm = m_world.get<AnimationStateMachine>(e)) {
+            const AnimationGraph* graph = animationGraphOf(m_world, *m_renderAssets3D, e);
+            const bool found = graph != nullptr && graph->state(clip) >= 0;
+            if (found) {
+                sm->state = clip;
+            }
+            call.push(found);
             return;
         }
         const Model* model = animatedModel(e);
@@ -636,6 +647,12 @@ void Game::bindAnimationScripts() {
         const Entity e = call.entity(1);
         const Model* model = call.failed() ? nullptr : animatedModel(e);
         std::string name = call.isNil(2) ? std::string() : call.string(2);
+        if (name.empty() && model != nullptr && m_world.has<AnimationStateMachine>(e)) {
+            if (const auto length = animationStateLength(m_world, *m_renderAssets3D, e)) {
+                call.push(static_cast<double>(*length));
+                return;
+            }
+        }
         if (name.empty() && m_world.has<Animator>(e)) {
             name = m_world.get<Animator>(e)->clip;
         }
@@ -645,6 +662,79 @@ void Game::bindAnimationScripts() {
             return;
         }
         call.push(static_cast<double>(clip->duration));
+    });
+    // anim.set(entity, parameter, value): sets a state machine parameter (a number, or
+    // true/false); false if there is no such parameter.
+    m_scripts->bind("anim", "set", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const std::string name = call.string(2);
+        const auto value = json::parse(call.json(3));
+        if (call.failed()) {
+            return;
+        }
+        float v = 0.0f;
+        if (value && value->is_boolean()) {
+            v = value->get<bool>() ? 1.0f : 0.0f;
+        } else if (value && value->is_number()) {
+            v = value->get<float>();
+        } else {
+            call.fail("anim.set: the value must be a number or true/false");
+            return;
+        }
+        call.push(m_renderAssets3D &&
+                  setAnimationParameter(m_world, *m_renderAssets3D, e, name, v));
+    });
+    // anim.trigger(entity, parameter): sets a trigger, which stays set until a transition uses it.
+    m_scripts->bind("anim", "trigger", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const std::string name = call.string(2);
+        if (call.failed()) {
+            return;
+        }
+        call.push(m_renderAssets3D &&
+                  setAnimationParameter(m_world, *m_renderAssets3D, e, name, 1.0f));
+    });
+    // anim.get(entity, parameter): a parameter's value (true/false for bools and triggers), or nil.
+    m_scripts->bind("anim", "get", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const std::string name = call.string(2);
+        if (call.failed() || !m_renderAssets3D) {
+            return;
+        }
+        const auto value = animationParameter(m_world, *m_renderAssets3D, e, name);
+        const AnimationGraph* graph = animationGraphOf(m_world, *m_renderAssets3D, e);
+        if (!value || graph == nullptr) {
+            call.pushNil();
+            return;
+        }
+        if (graph->parameters[static_cast<std::size_t>(graph->parameter(name))].type ==
+            AnimationGraph::Parameter::Type::Float) {
+            call.push(static_cast<double>(*value));
+        } else {
+            call.push(*value != 0.0f);
+        }
+    });
+    // anim.state(entity): the current state (or Animator clip) and how far through it is, 0 to 1.
+    m_scripts->bind("anim", "state", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        if (call.failed() || !m_renderAssets3D) {
+            return;
+        }
+        if (const auto state = animationState(m_world, *m_renderAssets3D, e)) {
+            call.push(std::string_view(state->first));
+            call.push(static_cast<double>(state->second));
+            return;
+        }
+        const auto* a = m_world.get<Animator>(e);
+        const Model* model = animatedModel(e);
+        const AnimationClip* clip =
+            a != nullptr && model != nullptr ? model->rig->clip(a->clip) : nullptr;
+        if (clip == nullptr) {
+            call.pushNil();
+            return;
+        }
+        call.push(std::string_view(a->clip));
+        call.push(static_cast<double>(clip->duration > 0.0f ? a->time / clip->duration : 0.0f));
     });
     // anim.bone(entity, name): a bone's world position and rotation in the current pose.
     m_scripts->bind("anim", "bone", [this](ScriptCall& call) {
@@ -941,9 +1031,19 @@ void Game::onFixedUpdate(double step) {
     m_scripts->update(gameDt);
     if (m_renderAssets3D) {
         // Clips advance and bone attachments move, before children are placed.
-        for (const AnimationEnd& end : updateAnimators(m_world, *m_renderAssets3D, gameDt)) {
-            if (m_world.alive(end.entity)) {
-                m_scripts->send(end.entity, "onAnimationEnd", {{"clip", end.clip}});
+        for (const AnimationEvent& event : updateAnimators(m_world, *m_renderAssets3D, gameDt)) {
+            if (!m_world.alive(event.entity)) {
+                continue;
+            }
+            if (event.kind == AnimationEvent::Kind::End) {
+                std::vector<std::pair<std::string, std::string>> fields{{"clip", event.clip}};
+                if (!event.state.empty()) {
+                    fields.emplace_back("state", event.state);
+                }
+                m_scripts->send(event.entity, "onAnimationEnd", fields);
+            } else {
+                m_scripts->send(event.entity, "onAnimationState",
+                                {{"state", event.state}, {"previous", event.previous}});
             }
         }
     }

@@ -4,6 +4,7 @@
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Animation.hpp"
+#include "splitter/render/AnimationGraph.hpp"
 #include "splitter/render/Components3D.hpp"
 
 #include "render/HyperRender.hpp"
@@ -64,18 +65,35 @@ RenderAssets3D::RenderAssets3D(Renderer3D& renderer, AssetManager& assets)
                    }
                    return m_renderer.createModel(*data);
                }),
-      m_textures(assets, [this](const std::string& path) -> std::optional<Texture3D> {
-          const auto bytes = m_assets.readText(path);
-          if (!bytes) {
-              return std::nullopt;
-          }
-          const auto image = decodeImage(*bytes);
-          if (!image) {
-              log::error("{}: not a PNG or JPEG image", path);
-              return std::nullopt;
-          }
-          return m_renderer.createTexture(*image);
-      }) {}
+      m_textures(assets,
+                 [this](const std::string& path) -> std::optional<Texture3D> {
+                     const auto bytes = m_assets.readText(path);
+                     if (!bytes) {
+                         return std::nullopt;
+                     }
+                     const auto image = decodeImage(*bytes);
+                     if (!image) {
+                         log::error("{}: not a PNG or JPEG image", path);
+                         return std::nullopt;
+                     }
+                     return m_renderer.createTexture(*image);
+                 }),
+      m_graphs(
+          assets,
+          [this](const std::string& path) -> std::optional<std::shared_ptr<const AnimationGraph>> {
+              const auto text = m_assets.readText(path);
+              if (!text) {
+                  log::error("Cannot read animation graph '{}'", path);
+                  return std::nullopt;
+              }
+              std::string error;
+              auto graph = parseAnimationGraph(*text, &error);
+              if (!graph) {
+                  log::error("{}: {}", path, error);
+                  return std::nullopt;
+              }
+              return std::make_shared<const AnimationGraph>(std::move(*graph));
+          }) {}
 
 const Model* RenderAssets3D::model(std::string_view name) {
     if (isModelPath(name)) {
@@ -100,6 +118,14 @@ const Model* RenderAssets3D::model(std::string_view name) {
 
 const Texture3D* RenderAssets3D::texture(std::string_view assetPath) {
     return m_textures.get(assetPath);
+}
+
+std::shared_ptr<const AnimationGraph> RenderAssets3D::animationGraph(std::string_view assetPath) {
+    if (assetPath.empty()) {
+        return nullptr;
+    }
+    const auto* graph = m_graphs.get(assetPath);
+    return graph != nullptr ? *graph : nullptr;
 }
 
 const Mesh* RenderAssets3D::dynamicMesh(std::uint64_t key, MeshData data) {
@@ -190,7 +216,8 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         if (lengthSquared(mr.offset) > 0.0f) {
             matrix = matrix * Mat4::translation(mr.offset);
         }
-        const bool posed = model->rig && world.has<Animator>(e) &&
+        const bool posed = model->rig &&
+                           (world.has<Animator>(e) || world.has<AnimationStateMachine>(e)) &&
                            animatedPose(world, e, *model->rig, alpha, pose);
         hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
     });

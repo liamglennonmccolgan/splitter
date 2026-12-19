@@ -8,6 +8,7 @@
 #include "splitter/render/Renderer3D.hpp"
 
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,7 @@ namespace splitter {
 class World;
 class AssetManager;
 class HyperSystem;
+struct AnimationGraph;
 
 /// Where an entity was before the latest simulation step, for smooth
 /// rendering between steps (see PreviousTransform2D). Not registered.
@@ -41,6 +43,9 @@ public:
     /// nullptr if it cannot be loaded (the error is logged once).
     [[nodiscard]] const Model* model(std::string_view name);
     [[nodiscard]] const Texture3D* texture(std::string_view assetPath);
+    /// An animation graph file (AnimationStateMachine), or nullptr if it
+    /// cannot be loaded. Reloading the file gives a new graph.
+    [[nodiscard]] std::shared_ptr<const AnimationGraph> animationGraph(std::string_view assetPath);
 
     /// A mesh rebuilt by code (projected N-dimensional faces, for example),
     /// kept under `key` until replaced. Returns nullptr for empty data.
@@ -54,6 +59,7 @@ private:
     std::map<std::string, Model, std::less<>> m_primitives;
     AssetCache<Model> m_models;
     AssetCache<Texture3D> m_textures;
+    AssetCache<std::shared_ptr<const AnimationGraph>> m_graphs;
     std::map<std::uint64_t, Mesh> m_dynamic;
 };
 

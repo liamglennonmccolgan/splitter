@@ -16,6 +16,7 @@ add_executable(splitter_tests
     render/test_mesh.cpp
     render/test_renderer3d.cpp
     render/test_animation.cpp
+    render/test_animation_graph.cpp
     camera/test_camera_rigs.cpp
     physics/test_physics.cpp
     physics/test_physics2d.cpp
@@ -28,6 +29,7 @@ add_executable(splitter_tests
     runtime/test_save_games.cpp
     runtime/test_hierarchy_game.cpp
     runtime/test_animation_game.cpp
+    runtime/test_animation_graph_game.cpp
     runtime/test_hyperspace_game.cpp
     audio/test_audio.cpp
     script/test_script.cpp
