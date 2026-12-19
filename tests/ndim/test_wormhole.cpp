@@ -220,3 +220,30 @@ TEST_CASE("portal views look through wormhole mouths from either side, and cut h
         }
     }
 }
+
+TEST_CASE("looking out of a mouth never looks back through the mouth it came out of") {
+    const HyperSpace space = tesseract();
+    const std::vector<Wormhole> holes{makeWormhole(
+        0, pose({}, 0.0f), 0, pose({3.0f, 0.0f, -3.0f}, 90.0f), wormholeWindow(2.0f, 2.0f))};
+    const Vec3 eye{0.0f, 0.0f, 4.0f};
+    const Frustum frustum =
+        Frustum::fromMatrix(Mat4::perspective(1.2f, 1.0f, 0.1f, 100.0f) * Mat4::lookAt(eye, {}));
+    PortalViewOptions options;
+    options.maxDepth = 3;
+    options.maxViews = 500;
+    const std::vector<PortalView> views =
+        portalViews(space, 0, Mat4::identity(), eye, frustum.planes, options, holes);
+    std::size_t mouthViews = 0;
+    for (std::size_t i = 0; i < views.size(); ++i) {
+        if (views[i].wormhole < 0) {
+            continue;
+        }
+        ++mouthViews;
+        for (const PortalView& child : views) {
+            if (child.parent == static_cast<int>(i) && child.wormhole == views[i].wormhole) {
+                CHECK(child.mouth == views[i].mouth); // never the exit mouth
+            }
+        }
+    }
+    CHECK(mouthViews >= 1);
+}

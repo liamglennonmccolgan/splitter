@@ -177,6 +177,12 @@ std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCe
                     if (mouth.cell != here.cell || mouth.outline.size() < 3) {
                         continue;
                     }
+                    // Looking out of a mouth, the mouth looked out of lies on
+                    // the window itself: it is the way back, not a new window.
+                    if (here.wormhole == static_cast<int>(w) &&
+                        here.mouth == static_cast<int>(1 - end)) {
+                        continue;
+                    }
                     Vec3 normal = normalize(transformDirection(here.transform, mouth.normal));
                     const Vec3 center = transformPoint(here.transform, mouth.center);
                     const float side = dot(normal, eye - center);
