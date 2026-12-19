@@ -157,11 +157,17 @@ private:
                 ? &frame.clipRegions[batch.clipRegion - 1]
                 : nullptr;
         m_vertices.clear();
+        // Lit where the lights see it (the copy that casts, for one seen
+        // through a portal).
+        const Mat4 lightFrom = region != nullptr ? region->lightFrom : Mat4::identity();
         for (const Vertex3D& v : mesh.vertices) {
             const Vec3 world = transformPoint(instance.world, v.position);
             const Vec3 normal = transformDirection(normalMatrix, v.normal);
-            m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
-                                  shade(frame, world, normal, instance.color, batch), v.uv});
+            const SDL_FColor color =
+                shade(frame, transformPoint(lightFrom, world),
+                      transformDirection(lightFrom, normal), instance.color, batch);
+            m_vertices.push_back(
+                {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world, color, v.uv});
         }
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             if (m_triangles.size() >= kMaxTriangles) {
@@ -205,8 +211,8 @@ private:
         std::swap(in, out);
     }
 
-    /// Clips a triangle against the clip region's planes and the near plane
-    /// (clip z >= 0), and queues the pieces.
+    /// Clips a triangle against the clip region's planes, its holes, and the
+    /// near plane (clip z >= 0), and queues the pieces.
     void clipAndAdd(const ClipVertex (&tri)[3], const ClipRegion3D* region, bool twoSided,
                     SDL_Texture* texture, Vec2 size) {
         m_poly.assign(std::begin(tri), std::end(tri));
@@ -219,9 +225,43 @@ private:
                 }
             }
         }
-        clipPolygon(m_poly, m_scratch, [](const ClipVertex& v) { return v.clip.z; });
-        for (std::size_t i = 1; i + 1 < m_poly.size(); ++i) {
-            addTriangle(m_poly[0], m_poly[i], m_poly[i + 1], twoSided, texture, size);
+        if (region == nullptr || region->holes.empty()) {
+            addPiece(m_poly, twoSided, texture, size);
+            return;
+        }
+        // Cut each hole out: the part outside a convex hole is the part
+        // outside its first plane, plus the part inside that and outside the
+        // second, and so on. What is left inside every plane is dropped.
+        std::vector<std::vector<ClipVertex>> pieces{m_poly};
+        for (const auto& hole : region->holes) {
+            std::vector<std::vector<ClipVertex>> kept;
+            for (std::vector<ClipVertex>& piece : pieces) {
+                for (const Plane& p : hole) {
+                    std::vector<ClipVertex> outside = piece;
+                    clipPolygon(outside, m_scratch,
+                                [&](const ClipVertex& v) { return -p.distanceTo(v.world); });
+                    if (outside.size() >= 3) {
+                        kept.push_back(std::move(outside));
+                    }
+                    clipPolygon(piece, m_scratch,
+                                [&](const ClipVertex& v) { return p.distanceTo(v.world); });
+                    if (piece.size() < 3) {
+                        break;
+                    }
+                }
+            }
+            pieces = std::move(kept);
+        }
+        for (std::vector<ClipVertex>& piece : pieces) {
+            addPiece(piece, twoSided, texture, size);
+        }
+    }
+
+    /// Clips a convex polygon against the near plane (clip z >= 0) and queues it.
+    void addPiece(std::vector<ClipVertex>& poly, bool twoSided, SDL_Texture* texture, Vec2 size) {
+        clipPolygon(poly, m_scratch, [](const ClipVertex& v) { return v.clip.z; });
+        for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+            addTriangle(poly[0], poly[i], poly[i + 1], twoSided, texture, size);
         }
     }
 

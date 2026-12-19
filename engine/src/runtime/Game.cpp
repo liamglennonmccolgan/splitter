@@ -31,6 +31,29 @@ namespace splitter {
 namespace {
 /// How often to check watched files, in seconds.
 constexpr double kReloadInterval = 0.25;
+
+/// The entity the camera rigs follow: the first OrbitCamera target or
+/// FirstPersonCamera follow found, or a free first-person camera itself.
+/// In a 3D world without a HyperStructure, wormholes report its jumps so
+/// rigs turn with it, and trace the eye from it.
+Entity followedEntity(World& world) {
+    for (const Entity e : world.query<FirstPersonCamera>()) {
+        const FirstPersonCamera& rig = *world.get<FirstPersonCamera>(e);
+        if (rig.follow.empty()) {
+            return e;
+        }
+        if (const Entity followed = world.findByName(rig.follow); followed.valid()) {
+            return followed;
+        }
+    }
+    for (const Entity e : world.query<OrbitCamera>()) {
+        const OrbitCamera& rig = *world.get<OrbitCamera>(e);
+        if (const Entity target = world.findByName(rig.target); target.valid()) {
+            return target;
+        }
+    }
+    return kNullEntity;
+}
 } // namespace
 
 // --- GameSettings ---------------------------------------------------------------------
@@ -281,6 +304,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     m_loadedEntities.clear();
     options.created = &m_loadedEntities;
     scene::load(m_world, json, nullptr, options);
+    m_hyper->setFollowed(followedEntity(m_world));
     m_hyper->sync(m_world); // the hyperspace exists, and bodies are placed, before scripts start
     if (m_ui) {
         m_ui->sync(m_world); // documents exist before scripts start
@@ -862,6 +886,7 @@ void Game::onFixedUpdate(double step) {
     // ...and what physics and navigation moved before cameras and rendering do.
     updateTransforms(m_world);
     // Bodies that walked through a cell's face continue in the next cell.
+    m_hyper->setFollowed(followedEntity(m_world));
     const HyperStepResult hyperStep = m_hyper->step(m_world, gameDt);
     applyHyperStep(hyperStep);
     CameraRigContext rigs;

@@ -9,6 +9,7 @@ add_executable(splitter_tests
     ecs/test_hierarchy.cpp
     ndim/test_polytope.cpp
     ndim/test_hyperspace.cpp
+    ndim/test_wormhole.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp
     render/test_text.cpp

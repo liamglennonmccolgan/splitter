@@ -195,14 +195,27 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_frame.sun.shadows = false;
     m_frame.pointLights.clear();
     m_frame.clipRegions.clear();
+    m_farShadowRegion = 0;
     m_draws.clear();
 }
 
-std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes) {
+void Renderer3D::setFarShadow(std::uint32_t region) {
+    m_farShadowRegion = region;
+}
+
+std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes,
+                                        std::vector<std::vector<Plane>> holes,
+                                        const Mat4& lightFrom) {
     if (planes.size() > kMaxClipPlanes) {
         planes.resize(kMaxClipPlanes);
     }
-    m_frame.clipRegions.push_back({std::move(planes)});
+    // Dropping a plane would make a hole bigger, so drop the whole hole.
+    std::erase_if(
+        holes, [](const std::vector<Plane>& h) { return h.empty() || h.size() > kMaxHolePlanes; });
+    if (holes.size() > kMaxClipHoles) {
+        holes.resize(kMaxClipHoles);
+    }
+    m_frame.clipRegions.push_back({std::move(planes), std::move(holes), lightFrom});
     return static_cast<std::uint32_t>(m_frame.clipRegions.size());
 }
 
@@ -255,7 +268,11 @@ void Renderer3D::addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t tri
     d.castShadows = material.castShadows;
     d.specular = material.specular;
     d.clipRegion = material.clipRegion <= m_frame.clipRegions.size() ? material.clipRegion : 0;
-    d.castShadows = d.castShadows && d.clipRegion == 0;
+    // A view through a portal is drawn once per view: only the direct view,
+    // or the copy marked as standing where the object really is,
+    // (no planes, perhaps holes) casts shadows.
+    d.castShadows = d.castShadows && (d.clipRegion == 0 || material.shadowsWhenClipped ||
+                                      m_frame.clipRegions[d.clipRegion - 1].planes.empty());
     m_draws.push_back(d);
 }
 
@@ -267,10 +284,11 @@ Ray Renderer3D::screenRay(Vec2 pixel) const {
     return splitter::screenRay(inverse(viewProjection()), pixel, outputSize());
 }
 
-Mat4 Renderer3D::fitSunShadow() const {
+Mat4 Renderer3D::fitSunShadow(const Mat4& lightFrom) const {
     const View3D& v = m_frame.view;
     const Mat4 viewProj = v.projection * v.view;
-    const Mat4 invViewProj = inverse(viewProj);
+    // The camera's slice, moved to where the lights see it.
+    const Mat4 invViewProj = lightFrom * inverse(viewProj);
     // Depth (in NDC) of the point `shadowDistance` in front of the camera.
     const Mat4 invView = inverse(v.view);
     const Vec3 forward = normalize(transformDirection(invView, kForward));
@@ -334,6 +352,9 @@ void Renderer3D::endFrame() {
     m_stats.submitted = m_draws.size();
     m_frame.batches.clear();
     m_frame.shadowBatches.clear();
+    m_frame.farShadowBatches.clear();
+    m_frame.farShadow = false;
+    m_frame.farLightViewProjection = Mat4::identity();
 
     const Frustum view = Frustum::fromMatrix(viewProjection());
 
@@ -389,23 +410,41 @@ void Renderer3D::endFrame() {
     // Shadow pass: casters inside the sun's view, whether or not the camera sees them.
     if (m_frame.sun.shadows && m_frame.sun.intensity > 0.0f) {
         m_frame.lightViewProjection = fitSunShadow();
-        const Frustum light = Frustum::fromMatrix(m_frame.lightViewProjection);
-        std::map<std::uint32_t, std::size_t> shadowIndex;
-        for (const Draw& d : m_draws) {
-            if (!d.castShadows || d.instance.color.a < 0.999f || !light.intersects(d.worldBounds)) {
-                continue;
+        collectShadowCasters(m_frame.lightViewProjection, m_frame.shadowBatches);
+        // The far end of a portal gets its own map, fitted where it really is.
+        if (m_farShadowRegion != 0 && m_farShadowRegion <= m_frame.clipRegions.size()) {
+            const Mat4 far = m_frame.clipRegions[m_farShadowRegion - 1].lightFrom;
+            m_frame.farShadow = true;
+            m_frame.farLightViewProjection = fitSunShadow(far);
+            collectShadowCasters(m_frame.farLightViewProjection, m_frame.farShadowBatches);
+            for (ClipRegion3D& region : m_frame.clipRegions) {
+                bool same = true;
+                for (std::size_t i = 0; i < 16; ++i) {
+                    same = same && std::abs(region.lightFrom.m[i] - far.m[i]) < 1e-3f;
+                }
+                region.farShadow = same;
             }
-            ++m_stats.shadowCasters;
-            auto [it, added] = shadowIndex.try_emplace(d.mesh, m_frame.shadowBatches.size());
-            if (added) {
-                Batch3D batch;
-                batch.mesh = d.mesh;
-                m_frame.shadowBatches.push_back(std::move(batch));
-            }
-            m_frame.shadowBatches[it->second].instances.push_back(d.instance);
         }
     } else {
         m_frame.lightViewProjection = Mat4::identity();
+    }
+}
+
+void Renderer3D::collectShadowCasters(const Mat4& lightViewProjection, std::vector<Batch3D>& out) {
+    const Frustum light = Frustum::fromMatrix(lightViewProjection);
+    std::map<std::uint32_t, std::size_t> shadowIndex;
+    for (const Draw& d : m_draws) {
+        if (!d.castShadows || d.instance.color.a < 0.999f || !light.intersects(d.worldBounds)) {
+            continue;
+        }
+        ++m_stats.shadowCasters;
+        auto [it, added] = shadowIndex.try_emplace(d.mesh, out.size());
+        if (added) {
+            Batch3D batch;
+            batch.mesh = d.mesh;
+            out.push_back(std::move(batch));
+        }
+        out[it->second].instances.push_back(d.instance);
     }
 }
 

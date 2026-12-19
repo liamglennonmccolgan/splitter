@@ -82,7 +82,7 @@ struct HyperStructure {
     /// Portals: the most faces a line of sight passes through.
     int portalDepth = 6;
     /// Portals: the most views of cells drawn per frame (each draws that
-    /// cell's objects once more); the nearest are kept.
+    /// cell's objects once more); nearer views first, then the biggest.
     int maxPortalViews = 64;
     /// Draw the cells' edges.
     bool showCells = true;
@@ -107,7 +107,33 @@ struct HyperBody {
     bool crossesCells = true;
 };
 
-/// Registers HyperShape, HyperStructure, and HyperBody.
+/// One mouth of a wormhole: a window glued to another mouth anywhere in the
+/// hyperspace, in another cell or elsewhere in the same one, through the 4D
+/// space around the cells (see ndim/Wormhole.hpp). Put it on an entity with a
+/// HyperBody; the body's place is the mouth's center, and the window lies in
+/// its local xy plane, its front facing local +z (both sides are open).
+/// In a scene without a HyperStructure, put it on a plain Transform3D: the
+/// one 3D world folds along an unseen fourth axis so the two windows touch,
+/// and with showRim off nothing shows where.
+/// Bodies that pass through the window come out of the other mouth, and
+/// with portal rendering each mouth shows what lies past the other.
+struct Wormhole {
+    /// Name of the entity with the other mouth. Naming it from one side is
+    /// enough; a pair takes its size from the first of the two in the scene
+    /// that names the other.
+    std::string target;
+    /// The window, in meters.
+    float width = 2.0f;
+    float height = 3.0f;
+    /// 4 is a rectangle; 3 to 8 give a polygon of that many sides.
+    int sides = 4;
+    /// Outline the window, so the mouth can be found.
+    bool showRim = true;
+    Color rimColor{0.65f, 0.4f, 1.0f, 1.0f};
+    float rimRadius = 0.06f;
+};
+
+/// Registers HyperShape, HyperStructure, HyperBody, and Wormhole.
 void registerNdimComponents(ComponentRegistry& registry);
 
 } // namespace splitter

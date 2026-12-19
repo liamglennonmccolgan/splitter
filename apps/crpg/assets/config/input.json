@@ -1,6 +1,10 @@
 {
   "actions": {
     "move": ["Mouse:Left"],
+    "walkForward": ["Key:W", "Key:Up", "Axis:LeftY-"],
+    "walkBack": ["Key:S", "Key:Down", "Axis:LeftY+"],
+    "walkLeft": ["Key:A", "Key:Left", "Axis:LeftX-"],
+    "walkRight": ["Key:D", "Key:Right", "Axis:LeftX+"],
     "rotateLeft": ["Key:Q", "Axis:RightX-"],
     "rotateRight": ["Key:E", "Axis:RightX+"],
     "gate": ["Key:G", "Pad:North"],

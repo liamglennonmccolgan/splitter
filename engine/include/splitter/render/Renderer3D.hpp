@@ -135,15 +135,30 @@ struct Material3D {
     /// Strength of highlights, 0 to 1.
     float specular = 0.25f;
     /// A clip region from Renderer3D::addClipRegion: only the part of the
-    /// draw inside it is drawn. 0 draws everything. Clipped draws cast no
-    /// shadows (they are views through portals, drawn more than once).
+    /// draw inside it (and outside its holes) is drawn. 0 draws everything.
+    /// Draws clipped by planes cast no shadows (they are views through
+    /// portals, drawn more than once); draws with only holes still do.
     std::uint32_t clipRegion = 0;
+    /// Cast shadows even when clipped by planes: for the one copy of an
+    /// object seen through portals that stands where it really is.
+    bool shadowsWhenClipped = false;
 };
 
 /// A convex region of space: the points on the positive side of every plane
-/// (Plane::distanceTo >= 0). Used to draw what is seen through a portal.
+/// (Plane::distanceTo >= 0), minus any holes, each also a convex region given
+/// by its planes. Used to draw what is seen through a portal, and to leave
+/// out what lies behind a portal that stands in the middle of a room.
 struct ClipRegion3D {
     std::vector<Plane> planes;
+    std::vector<std::vector<Plane>> holes;
+    /// Where the region's draws are lit and shadowed from: maps a drawn
+    /// position to the place the scene's lights and shadow casters see it at
+    /// (a rigid transform). Identity for a direct view; for a copy seen
+    /// through a portal, the way back to the copy that casts, so both copies
+    /// are lit and shadowed alike.
+    Mat4 lightFrom;
+    /// Set by endFrame: shadows come from Frame3D's far shadow map.
+    bool farShadow = false;
 };
 
 /// What the last frame contained, for tests, debugging, and tuning.
@@ -183,6 +198,12 @@ struct Frame3D {
     std::vector<Batch3D> batches;       ///< visible, opaque first
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
     std::vector<ClipRegion3D> clipRegions;
+    /// A second shadow map, for the far end of a portal (see
+    /// Renderer3D::setFarShadow): on when farShadow is true; regions with
+    /// ClipRegion3D::farShadow sample it.
+    bool farShadow = false;
+    Mat4 farLightViewProjection;
+    std::vector<Batch3D> farShadowBatches;
 };
 
 class Renderer3D {
@@ -193,6 +214,10 @@ public:
     static constexpr std::size_t kMaxPointLights = 8;
     /// Most planes in one clip region; extra planes are dropped.
     static constexpr std::size_t kMaxClipPlanes = 12;
+    /// Most holes in one clip region, and planes in one hole; extra holes
+    /// are dropped, and a hole with too many planes is left out entirely.
+    static constexpr std::size_t kMaxClipHoles = 4;
+    static constexpr std::size_t kMaxHolePlanes = 8;
 
     Renderer3D();
     ~Renderer3D();
@@ -221,8 +246,16 @@ public:
     void setSun(const SunLight& sun);
     void addPointLight(const PointLight3D& light);
     /// Adds a clip region for this frame and returns its id for
-    /// Material3D::clipRegion. Only the first kMaxClipPlanes planes are kept.
-    std::uint32_t addClipRegion(std::vector<Plane> planes);
+    /// Material3D::clipRegion. Only the first kMaxClipPlanes planes and
+    /// kMaxClipHoles holes are kept. `lightFrom`: see ClipRegion3D.
+    std::uint32_t addClipRegion(std::vector<Plane> planes,
+                                std::vector<std::vector<Plane>> holes = {},
+                                const Mat4& lightFrom = Mat4::identity());
+    /// Gives the far end of a portal its own shadow map: one fitted like the
+    /// main map, but around the camera moved by `region`'s lightFrom (where
+    /// what is seen through the portal really is). Every region with the
+    /// same lightFrom uses it. One per frame; the last call wins.
+    void setFarShadow(std::uint32_t region);
     void draw(const Mesh& mesh, const Mat4& world, const Material3D& material = {});
     /// Draws every part of a model; `material.color` tints the parts' own colors.
     void draw(const Model& model, const Mat4& world, const Material3D& material = {});
@@ -253,7 +286,11 @@ private:
     void releaseTexture(std::uint32_t id);
     void addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles, const Mat4& world,
                  const Material3D& material, Color tint, std::uint32_t texture);
-    [[nodiscard]] Mat4 fitSunShadow() const;
+    /// The sun's view-projection covering shadowDistance in front of the
+    /// camera, moved by `lightFrom`.
+    [[nodiscard]] Mat4 fitSunShadow(const Mat4& lightFrom = Mat4::identity()) const;
+    void collectShadowCasters(const Mat4& lightViewProjection, std::vector<Batch3D>& out);
+    std::uint32_t m_farShadowRegion = 0;
 
     struct Draw {
         std::uint32_t mesh = 0;

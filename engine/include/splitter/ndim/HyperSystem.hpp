@@ -5,7 +5,10 @@
 #include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/Entity.hpp"
 #include "splitter/ndim/HyperSpace.hpp"
+#include "splitter/ndim/Wormhole.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -32,6 +35,11 @@ struct HyperStepResult {
     /// observer should be turned by it).
     bool rebased = false;
     Mat4 rebase;
+    /// The observer was carried through a face or a wormhole (it is also in
+    /// `jumps`). Cameras that follow it turn by `observerJump`, which equals
+    /// `rebase` when the view moved.
+    bool observerJumped = false;
+    Mat4 observerJump;
     std::vector<HyperJump> jumps;
 };
 
@@ -43,6 +51,10 @@ public:
     /// game is paused (the editor).
     void sync(World& world);
 
+    /// Wormholes also work without one: a scene with Wormhole components and
+    /// no HyperStructure is an ordinary 3D world, one boundless cell 0 whose
+    /// frame is the world.
+    ///
     /// The current hyperspace, or nullptr when the scene has no
     /// HyperStructure (or its shape is not rank 3 or 4).
     [[nodiscard]] const ndim::HyperSpace* space() const { return m_space.get(); }
@@ -59,11 +71,30 @@ public:
     /// Whether the cell is laid out around the view cell (and so visible).
     [[nodiscard]] bool cellShown(std::uint32_t cell) const;
 
+    /// The wormholes made by pairs of Wormhole components, as of the last
+    /// step or sync, and the two mouth entities of each.
+    [[nodiscard]] const std::vector<ndim::Wormhole>& wormholes() const { return m_wormholes; }
+    [[nodiscard]] const std::vector<std::array<Entity, 2>>& wormholeMouths() const {
+        return m_wormholeMouths;
+    }
+    /// The wormhole a mouth entity belongs to, and which end it is; nullptr
+    /// if it is not part of a pair.
+    [[nodiscard]] const ndim::Wormhole* wormholeOf(Entity mouth, std::size_t* end = nullptr) const;
+
     /// Puts a body in `cell` at `position` (its frame) and moves its
     /// Transform3D there at once. False if there is no space or the cell
     /// does not exist.
     bool place(World& world, Entity entity, std::uint32_t cell, Vec3 position,
                std::optional<Quat> rotation = std::nullopt);
+
+    /// The entity a following camera looks from: the HyperStructure's
+    /// observer, or in an ordinary 3D world (no HyperStructure) the entity
+    /// set by setFollowed. Null if none.
+    [[nodiscard]] Entity observer(const World& world) const;
+    /// In an ordinary 3D world, the entity camera rigs follow (the Game sets
+    /// it each step): its jumps through wormholes are reported as
+    /// observerJump, and the eye is traced from it.
+    void setFollowed(Entity entity) { m_followed = entity; }
 
     /// Forgets all state (a new scene).
     void reset();
@@ -80,6 +111,8 @@ private:
     void refreshSpace(World& world);
     void layout(std::uint32_t center, int depth);
     HyperStepResult update(World& world, float dt, bool allowCrossing);
+    void rebuildWormholes(World& world);
+    void updateBorderless(World& world, bool allowCrossing, HyperStepResult& result);
 
     std::unique_ptr<ndim::HyperSpace> m_space;
     std::string m_shapeName;
@@ -90,6 +123,11 @@ private:
     std::vector<ndim::CellPlacement> m_placements;
     std::vector<int> m_placementOfCell;
     std::unordered_map<std::uint64_t, BodyRecord> m_bodies;
+    std::vector<ndim::Wormhole> m_wormholes;
+    std::vector<std::array<Entity, 2>> m_wormholeMouths;
+    /// Ordinary 3D worlds: where each root entity was last step.
+    std::unordered_map<std::uint64_t, Vec3> m_free;
+    Entity m_followed;
 };
 
 } // namespace splitter

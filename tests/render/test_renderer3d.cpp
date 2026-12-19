@@ -236,6 +236,84 @@ TEST_CASE("clip regions cull and batch draws separately and never cast shadows")
     CHECK(r.frame().clipRegions.back().planes.size() == Renderer3D::kMaxClipPlanes);
 }
 
+TEST_CASE("clip regions with only holes still cast shadows, and keep holes within budget") {
+    Renderer3D r;
+    const Mesh cube = r.createMesh(primitives::box());
+    r.beginFrame(testView());
+    r.setSun({});
+    const std::vector<Plane> hole{Plane{{1.0f, 0.0f, 0.0f}, 1.0f},
+                                  Plane{{-1.0f, 0.0f, 0.0f}, 1.0f}};
+    const std::uint32_t holed = r.addClipRegion({}, {hole});
+    Material3D material;
+    material.clipRegion = holed;
+    r.draw(cube, Mat4::translation({0.0f, 0.0f, 0.0f}), material);
+    r.endFrame();
+    CHECK(r.stats().visible == 1);
+    CHECK(r.stats().shadowCasters == 1);
+    REQUIRE(r.frame().clipRegions.size() == 1);
+    CHECK(r.frame().clipRegions[0].holes.size() == 1);
+
+    // A clipped copy marked as the real one casts shadows too.
+    r.beginFrame(testView());
+    r.setSun({});
+    const std::uint32_t window = r.addClipRegion({Plane{{1.0f, 0.0f, 0.0f}, 0.0f}});
+    Material3D real;
+    real.clipRegion = window;
+    real.shadowsWhenClipped = true;
+    r.draw(cube, Mat4::translation({2.0f, 0.0f, 0.0f}), real);
+    Material3D copy;
+    copy.clipRegion = window;
+    r.draw(cube, Mat4::translation({3.0f, 0.0f, 0.0f}), copy);
+    r.endFrame();
+    CHECK(r.stats().shadowCasters == 1);
+
+    // Extra holes are dropped, and so is a hole with too many planes (cutting
+    // it down would make it bigger).
+    r.beginFrame(testView());
+    std::vector<std::vector<Plane>> many(Renderer3D::kMaxClipHoles + 2, hole);
+    many.insert(many.begin(), std::vector<Plane>(Renderer3D::kMaxHolePlanes + 1, hole[0]));
+    r.addClipRegion({}, many);
+    CHECK(r.frame().clipRegions.back().holes.size() == Renderer3D::kMaxClipHoles);
+    CHECK(r.frame().clipRegions.back().holes[0].size() == 2);
+}
+
+TEST_CASE("the software backend leaves out what lies inside a clip region's holes") {
+    SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
+    REQUIRE(surface != nullptr);
+    SDL_Renderer* sdl = SDL_CreateSoftwareRenderer(surface);
+    REQUIRE(sdl != nullptr);
+    {
+        auto backend = detail::createSoftwareBackend(sdl);
+        backend->createMesh(1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
+        Frame3D frame;
+        frame.view = testView(320.0f / 180.0f);
+        // A hole where -2 <= x <= 2.
+        frame.clipRegions.push_back(
+            {{},
+             {{Plane{{1.0f, 0.0f, 0.0f}, 2.0f}, Plane{{-1.0f, 0.0f, 0.0f}, 2.0f}}},
+             Mat4::identity()});
+        Batch3D floorBatch;
+        floorBatch.mesh = 1;
+        floorBatch.unlit = true;
+        floorBatch.clipRegion = 1;
+        floorBatch.instances.push_back({Mat4::identity(), {0.6f, 0.6f, 0.6f, 1.0f}});
+        frame.batches = {floorBatch};
+        backend->render(frame);
+        SDL_FlushRenderer(sdl);
+    }
+    ImageData image{320, 180, {}};
+    image.rgba.assign(static_cast<const std::uint8_t*>(surface->pixels),
+                      static_cast<const std::uint8_t*>(surface->pixels) + 320 * 180 * 4);
+    maybeSave(image, "software-hole");
+    const Rgb middle = pixel(image, 160, 170);
+    CHECK(middle.b > 200); // the clear color, seen through the hole
+    CHECK(middle.r < 30);
+    CHECK(pixel(image, 20, 170).r > 100); // floor on both sides
+    CHECK(pixel(image, 300, 170).r > 100);
+    SDL_DestroyRenderer(sdl);
+    SDL_DestroySurface(surface);
+}
+
 TEST_CASE("the software backend clips triangles to a draw's clip region") {
     SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
     REQUIRE(surface != nullptr);
@@ -246,7 +324,8 @@ TEST_CASE("the software backend clips triangles to a draw's clip region") {
         backend->createMesh(1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
         Frame3D frame;
         frame.view = testView(320.0f / 180.0f);
-        frame.clipRegions.push_back({{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}}); // keep x >= 0
+        frame.clipRegions.push_back(
+            {{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}, {}, Mat4::identity()}); // keep x >= 0
         Batch3D floorBatch;
         floorBatch.mesh = 1;
         floorBatch.unlit = true;
@@ -268,4 +347,83 @@ TEST_CASE("the software backend clips triangles to a draw's clip region") {
     CHECK(rightSide.r == doctest::Approx(rightSide.b).epsilon(0.1));
     SDL_DestroyRenderer(sdl);
     SDL_DestroySurface(surface);
+}
+
+TEST_CASE("draws in a clip region are lit where its lightFrom puts them") {
+    // The same lit floor twice: as it is, and in a region whose lights see
+    // it turned upside down (facing away from the sun), so it is darker.
+    auto render = [](const Mat4& lightFrom) {
+        SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
+        REQUIRE(surface != nullptr);
+        SDL_Renderer* sdl = SDL_CreateSoftwareRenderer(surface);
+        REQUIRE(sdl != nullptr);
+        {
+            auto backend = detail::createSoftwareBackend(sdl);
+            backend->createMesh(
+                1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
+            Frame3D frame;
+            frame.view = testView(320.0f / 180.0f);
+            frame.sun.direction = -kUp;
+            frame.sun.intensity = 1.0f;
+            frame.clipRegions.push_back({{}, {}, lightFrom});
+            Batch3D floorBatch;
+            floorBatch.mesh = 1;
+            floorBatch.clipRegion = 1;
+            floorBatch.instances.push_back({Mat4::identity(), {0.6f, 0.6f, 0.6f, 1.0f}});
+            frame.batches = {floorBatch};
+            backend->render(frame);
+            SDL_FlushRenderer(sdl);
+        }
+        const auto* px = static_cast<const std::uint8_t*>(surface->pixels);
+        const int red = px[(170 * 320 + 160) * 4];
+        SDL_DestroyRenderer(sdl);
+        SDL_DestroySurface(surface);
+        return red;
+    };
+    const int direct = render(Mat4::identity());
+    const int flipped = render(Mat4::rotation(Quat::axisAngle({0.0f, 0.0f, 1.0f}, kPi)));
+    CHECK(direct > flipped + 40);
+}
+
+TEST_CASE("the far end of a portal gets its own shadow map, fitted where it really is") {
+    Renderer3D r;
+    const Mesh cube = r.createMesh(primitives::box());
+    r.beginFrame(testView());
+    r.setSun({});
+    // A copy seen through a portal that really stands 200 meters away.
+    const Mat4 farAway = Mat4::translation({200.0f, 0.0f, 0.0f});
+    const std::uint32_t window = r.addClipRegion({Plane{{0.0f, 0.0f, 1.0f}, 5.0f}}, {}, farAway);
+    const std::uint32_t other = r.addClipRegion({Plane{{1.0f, 0.0f, 0.0f}, 5.0f}}, {}, farAway);
+    const std::uint32_t near = r.addClipRegion({Plane{{1.0f, 0.0f, 0.0f}, 5.0f}});
+    r.setFarShadow(window);
+    r.draw(cube, Mat4::identity());                        // here
+    r.draw(cube, Mat4::translation({200.0f, 0.0f, 0.0f})); // there: casts for the copy
+    Material3D copy;
+    copy.clipRegion = window;
+    r.draw(cube, Mat4::identity(), copy);
+    r.endFrame();
+    const Frame3D& f = r.frame();
+    CHECK(f.farShadow);
+    CHECK(f.clipRegions[window - 1].farShadow);
+    CHECK(f.clipRegions[other - 1].farShadow); // same far end
+    CHECK_FALSE(f.clipRegions[near - 1].farShadow);
+    // Each map holds only the casters around its own end.
+    auto count = [](const std::vector<Batch3D>& batches) {
+        std::size_t n = 0;
+        for (const Batch3D& b : batches) {
+            n += b.instances.size();
+        }
+        return n;
+    };
+    CHECK(count(f.shadowBatches) == 1);
+    REQUIRE(count(f.farShadowBatches) == 1);
+    CHECK(f.farShadowBatches[0].instances[0].world.m[12] == doctest::Approx(200.0f));
+
+    // Without a request there is no far map.
+    r.beginFrame(testView());
+    r.setSun({});
+    r.draw(cube, Mat4::identity());
+    r.endFrame();
+    CHECK_FALSE(r.frame().farShadow);
+    CHECK(r.frame().farShadowBatches.empty());
 }

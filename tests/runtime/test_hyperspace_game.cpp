@@ -250,3 +250,188 @@ TEST_CASE("moving a body's Transform3D or its HyperBody moves the other") {
     hyper.sync(world);
     CHECK(length(world.get<Transform3D>(ant)->position - Vec3{1.0f, 0.25f, 0.0f}) < 1e-5f);
 }
+
+namespace {
+
+// A walker heading -z at a wormhole mouth two meters ahead; the other mouth
+// is elsewhere in the same cell, facing +x.
+constexpr const char* kWormholeScene = R"({"entities": [
+  {"name": "space", "HyperStructure": {"shape": "tesseract", "edgeLength": 10.0,
+                                       "observer": "walker", "showCells": false}},
+  {"name": "camera", "Transform3D": {}, "Camera3D": {},
+   "FirstPersonCamera": {"follow": "walker"}},
+  {"name": "walker", "Transform3D": {}, "HyperBody": {"cell": 0},
+   "Script": {"path": "scripts/walker.lua"}},
+  {"name": "mouthA", "Transform3D": {}, "Wormhole": {"target": "mouthB", "width": 2.0, "height": 3.0},
+   "HyperBody": {"position": {"x": 0.0, "y": 0.0, "z": -2.0}, "crossesCells": false}},
+  {"name": "mouthB", "Transform3D": {}, "Wormhole": {},
+   "HyperBody": {"position": {"x": 1.0, "y": 0.0, "z": 3.0}, "rotation": {"x": 0.0, "y": 90.0, "z": 0.0},
+                 "crossesCells": false}},
+  {"name": "gem", "Transform3D": {}, "HyperBody": {"position": {"x": 3.0, "y": 0.0, "z": 3.0},
+                                                    "crossesCells": false},
+   "MeshRenderer": {"mesh": "sphere"}}
+]})";
+
+constexpr const char* kWormholeWalker = R"(
+local W = {}
+function W:start()
+    local throat = ndim.throat(world.find("mouthA"), 8)
+    assert(#throat == 8 and #throat[1] == 4)
+    local back = ndim.throat(world.find("mouthB"), 8)
+    assert(math.abs(back[1][1] - throat[8][1]) < 1e-6) -- from this mouth to the other
+    assert(ndim.throat(self.entity) == nil)
+end
+function W:update(dt)
+    local t = world.get(self.entity, "Transform3D")
+    local f = math3d.forward(t.rotation)
+    world.set(self.entity, "Transform3D", {position = {
+        x = t.position.x + f.x * 0.5, y = t.position.y + f.y * 0.5, z = t.position.z + f.z * 0.5}})
+end
+return W
+)";
+
+std::unique_ptr<Game> runWormholeGame(const char* name, int frames) {
+    test::TempDir dir(name);
+    dir.write("game.json", R"({"startScene": "scenes/main.json", "graphics": "3d"})");
+    dir.write("scenes/main.json", kWormholeScene);
+    dir.write("scripts/walker.lua", kWormholeWalker);
+    return runGame(dir, frames);
+}
+
+} // namespace
+
+TEST_CASE(
+    "a wormhole carries a body to another place in the same cell, turning it and its camera") {
+    auto game = runWormholeGame("hyper-wormhole-walk", 8);
+    World& world = game->world();
+    CHECK(game->scripts().errorCount() == 0);
+    REQUIRE(game->hyper().wormholes().size() == 1);
+
+    // Into A heading -z, out of B heading +x, still in cell 0.
+    const Entity walker = world.findByName("walker");
+    const HyperBody* body = world.get<HyperBody>(walker);
+    CHECK(body->cell == 0);
+    CHECK(body->position.z == doctest::Approx(3.0f).epsilon(1e-3));
+    CHECK(body->position.x > 1.4f);
+    CHECK(game->hyper().viewCell() == 0);
+    const Vec3 heading = world.get<Transform3D>(walker)->forward();
+    CHECK(heading.x == doctest::Approx(1.0f).epsilon(1e-3));
+    const auto* rig = world.get<FirstPersonCamera>(world.findByName("camera"));
+    const Vec3 look = rotate(Quat::fromEuler({rig->pitch, rig->yaw, 0.0f}), kForward);
+    CHECK(dot(look, heading) == doctest::Approx(1.0f).epsilon(1e-3));
+}
+
+TEST_CASE("looking at a wormhole mouth draws what lies past the other mouth and cuts a hole") {
+    auto game = runWormholeGame("hyper-wormhole-view", 2);
+    CHECK(game->scripts().errorCount() == 0);
+    const Frame3D& frame = game->renderer3D().frame();
+    // The camera looks straight at mouth A: the direct view has a hole in it,
+    // and the gem (in front of B) is also drawn through A, clipped.
+    bool holed = false;
+    for (const ClipRegion3D& region : frame.clipRegions) {
+        holed = holed || (region.planes.empty() && region.holes.size() == 1);
+    }
+    CHECK(holed);
+    std::size_t gemDraws = 0;
+    for (const Batch3D& batch : frame.batches) {
+        gemDraws += batch.instances.size();
+    }
+    CHECK(gemDraws >= 2 + 8); // the gem twice, and each mouth's rim
+}
+
+namespace {
+
+// No HyperStructure: one ordinary, boundless 3D world folded by a wormhole.
+// The walker heads -z at mouth A two meters ahead; mouth B is 60 meters away,
+// facing +x, with no rim, so the fold is invisible.
+constexpr const char* kFoldedScene = R"({"entities": [
+  {"name": "sun", "Transform3D": {"rotation": {"x": -50.0, "y": 30.0, "z": 0.0}}, "DirectionalLight": {}},
+  {"name": "camera", "Transform3D": {}, "Camera3D": {},
+   "FirstPersonCamera": {"follow": "walker"}},
+  {"name": "walker", "Transform3D": {}, "Script": {"path": "scripts/walker.lua"}},
+  {"name": "mouthA", "Transform3D": {"position": {"x": 0.0, "y": 0.0, "z": -2.0}},
+   "Wormhole": {"target": "mouthB", "width": 2.0, "height": 3.0, "showRim": false}},
+  {"name": "mouthB", "Transform3D": {"position": {"x": 60.0, "y": 0.0, "z": -20.0},
+                                     "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}},
+   "Wormhole": {"showRim": false}},
+  {"name": "gem", "Transform3D": {"position": {"x": 62.0, "y": 0.0, "z": -20.0}},
+   "MeshRenderer": {"mesh": "sphere"}}
+]})";
+
+constexpr const char* kFoldedWalker = R"(
+local W = {}
+function W:start()
+    local throat = ndim.throat(world.find("mouthA"), 8)
+    assert(#throat == 8 and #throat[1] == 4)
+    assert(math.abs(throat[1][4]) < 1e-6 and throat[4][4] > 0) -- out along the hidden axis
+end
+function W:update(dt)
+    local t = world.get(self.entity, "Transform3D")
+    local f = math3d.forward(t.rotation)
+    world.set(self.entity, "Transform3D", {position = {
+        x = t.position.x + f.x * 0.5, y = t.position.y + f.y * 0.5, z = t.position.z + f.z * 0.5}})
+end
+return W
+)";
+
+std::unique_ptr<Game> runFoldedGame(const char* name, int frames) {
+    test::TempDir dir(name);
+    dir.write("game.json", R"({"startScene": "scenes/main.json", "graphics": "3d"})");
+    dir.write("scenes/main.json", kFoldedScene);
+    dir.write("scripts/walker.lua", kFoldedWalker);
+    return runGame(dir, frames);
+}
+
+} // namespace
+
+TEST_CASE("in a plain 3D scene a wormhole is an invisible fold to somewhere far away") {
+    auto game = runFoldedGame("hyper-folded-walk", 8);
+    World& world = game->world();
+    CHECK(game->scripts().errorCount() == 0);
+    CHECK(game->hyper().space() == nullptr);
+    REQUIRE(game->hyper().wormholes().size() == 1);
+    const Entity walker = world.findByName("walker");
+    CHECK(game->hyper().observer(world) == walker);
+
+    // Into A heading -z, out of B 60 meters away heading +x.
+    const Transform3D& t = *world.get<Transform3D>(walker);
+    CHECK(t.position.x > 60.0f);
+    CHECK(t.position.z == doctest::Approx(-20.0f).epsilon(1e-3));
+    const Vec3 heading = t.forward();
+    CHECK(heading.x == doctest::Approx(1.0f).epsilon(1e-3));
+    const auto* rig = world.get<FirstPersonCamera>(world.findByName("camera"));
+    const Vec3 look = rotate(Quat::fromEuler({rig->pitch, rig->yaw, 0.0f}), kForward);
+    CHECK(dot(look, heading) == doctest::Approx(1.0f).epsilon(1e-3));
+}
+
+TEST_CASE("in a plain 3D scene, looking at a mouth shows what lies past the other one") {
+    auto game = runFoldedGame("hyper-folded-view", 2);
+    CHECK(game->scripts().errorCount() == 0);
+    const Frame3D& frame = game->renderer3D().frame();
+    bool holed = false;
+    for (const ClipRegion3D& region : frame.clipRegions) {
+        holed = holed || (region.planes.empty() && region.holes.size() == 1);
+    }
+    CHECK(holed);
+    std::size_t gemDraws = 0;
+    for (const Batch3D& batch : frame.batches) {
+        gemDraws += batch.instances.size();
+    }
+    CHECK(gemDraws == 1); // only through A (the gem itself is out of view); no rims
+    // What is seen through A is lit where it really is, past B.
+    const ClipRegion3D* through = nullptr;
+    for (const ClipRegion3D& region : frame.clipRegions) {
+        through = region.planes.empty() ? through : &region;
+    }
+    REQUIRE(through != nullptr);
+    const Vec3 lit = transformPoint(through->lightFrom, {0.0f, 0.0f, -3.0f});
+    CHECK(length(lit - Vec3{61.0f, 0.0f, -20.0f}) < 1e-3f);
+    // The far end, 60 meters off, has its own shadow map with the gem in it.
+    CHECK(through->farShadow);
+    CHECK(frame.farShadow);
+    std::size_t farCasters = 0;
+    for (const Batch3D& batch : frame.farShadowBatches) {
+        farCasters += batch.instances.size();
+    }
+    CHECK(farCasters >= 1);
+}
