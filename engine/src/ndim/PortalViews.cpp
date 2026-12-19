@@ -67,6 +67,28 @@ std::vector<Plane> windowPlanes(const std::vector<Vec3>& window, Vec3 eye, std::
     return planes;
 }
 
+/// About how big a convex window looks from the eye: the area of its
+/// corners' directions on the unit sphere, as a fan of flat triangles.
+double solidAngle(const std::vector<Vec3>& window, Vec3 eye) {
+    if (window.size() < 3) {
+        return 0.0;
+    }
+    std::vector<Vec3> dirs;
+    dirs.reserve(window.size());
+    for (Vec3 p : window) {
+        const float len = length(p - eye);
+        if (len <= 1e-6f) {
+            return 4.0 * 3.14159265358979; // the eye is on the window
+        }
+        dirs.push_back((p - eye) / len);
+    }
+    double area = 0.0;
+    for (std::size_t i = 1; i + 1 < dirs.size(); ++i) {
+        area += 0.5 * static_cast<double>(length(cross(dirs[i] - dirs[0], dirs[i + 1] - dirs[0])));
+    }
+    return area;
+}
+
 } // namespace
 
 std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCell,
@@ -75,107 +97,133 @@ std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCe
                                     const PortalViewOptions& options,
                                     std::span<const Wormhole> wormholes) {
     std::vector<PortalView> views;
-    if (eyeCell >= space.cellCount()) {
+    if (eyeCell >= space.cellCount() || options.maxViews == 0) {
         return views;
     }
     views.push_back({eyeCell, eyeCellToWorld, {}, 0, -1});
     const std::size_t maxEdges = options.maxPlanes > 1 ? options.maxPlanes - 1 : 1;
     const std::size_t maxMouthEdges =
         std::min(maxEdges, options.maxMouthPlanes > 1 ? options.maxMouthPlanes - 1 : 1);
-    // Breadth first, so the nearest views are kept when the budget runs out.
-    for (std::size_t i = 0; i < views.size() && views.size() < options.maxViews; ++i) {
-        if (views[i].depth >= options.maxDepth) {
-            continue;
+
+    // The part of a window (in world space) seen from view `here`, or empty.
+    auto visible = [&](const PortalView& here, const std::vector<Vec3>& outline) {
+        std::vector<Vec3> window;
+        window.reserve(outline.size());
+        for (Vec3 p : outline) {
+            window.push_back(transformPoint(here.transform, p));
         }
-        const PortalView here = views[i];
-        const HyperCell& cell = space.cell(here.cell);
-        for (const CellPortal& portal : cell.portals) {
-            if (views.size() >= options.maxViews) {
-                break;
-            }
-            if (portal.outline.size() < 3) {
-                continue;
-            }
-            // The eye must be on this cell's side of the face to look through it.
-            const Vec3 normal = normalize(transformDirection(here.transform, portal.normal));
-            const Vec3 onFace = transformPoint(here.transform, portal.center);
-            if (dot(normal, eye - onFace) >= -1e-5f) {
-                continue;
-            }
-            std::vector<Vec3> window;
-            window.reserve(portal.outline.size());
-            for (Vec3 p : portal.outline) {
-                window.push_back(transformPoint(here.transform, p));
-            }
-            for (const Plane& p : frustum) {
-                window = clipPolygon(window, p);
-            }
-            for (const Plane& p : here.clip) {
-                window = clipPolygon(window, p);
-            }
-            if (window.size() < 3) {
-                continue;
-            }
-            const CellPortal* back = space.portal(portal.neighbor, here.cell);
-            if (back == nullptr) {
-                continue;
-            }
-            PortalView next;
-            next.cell = portal.neighbor;
-            next.transform = here.transform * back->toNeighbor;
-            next.clip = windowPlanes(window, eye, maxEdges);
-            // Only what lies beyond the face, plus a hair in front of it, so a
-            // floor lying exactly on the face is not cut away by rounding.
-            const float slack = std::max(1e-3f, 1e-4f * cell.inradius);
-            next.clip.push_back(Plane{normal, slack - dot(normal, onFace)});
-            next.depth = here.depth + 1;
-            next.parent = static_cast<int>(i);
-            views.push_back(std::move(next));
+        for (const Plane& p : frustum) {
+            window = clipPolygon(window, p);
         }
-        // Wormhole mouths in this cell: windows onto what lies past the other mouth.
-        for (std::size_t w = 0; w < wormholes.size(); ++w) {
-            for (std::size_t end = 0; end < 2; ++end) {
-                const WormholeMouth& mouth = wormholes[w].mouths[end];
-                if (mouth.cell != here.cell || mouth.outline.size() < 3 ||
-                    views.size() >= options.maxViews) {
+        for (const Plane& p : here.clip) {
+            window = clipPolygon(window, p);
+        }
+        return window;
+    };
+
+    struct Candidate {
+        PortalView view;
+        double size = 0.0;
+    };
+    // One depth at a time, so nearer views always win. Within a depth, the
+    // biggest windows win when the budget runs out, so what is dropped is
+    // what is least seen, and it changes little as the eye moves.
+    std::size_t levelStart = 0;
+    while (levelStart < views.size() && views.size() < options.maxViews) {
+        const std::size_t levelEnd = views.size();
+        std::vector<Candidate> next;
+        for (std::size_t i = levelStart; i < levelEnd; ++i) {
+            const PortalView& here = views[i];
+            if (here.depth >= options.maxDepth) {
+                continue;
+            }
+            const HyperCell& cell = space.cell(here.cell);
+            for (const CellPortal& portal : cell.portals) {
+                if (portal.outline.size() < 3) {
                     continue;
                 }
-                Vec3 normal = normalize(transformDirection(here.transform, mouth.normal));
-                const Vec3 center = transformPoint(here.transform, mouth.center);
-                const float side = dot(normal, eye - center);
-                if (std::abs(side) <= 1e-5f) {
-                    continue; // edge on: nothing to see through
-                }
-                // Both sides are open: face the clip plane away from the eye.
-                if (side > 0.0f) {
-                    normal = -normal;
-                }
-                std::vector<Vec3> window;
-                window.reserve(mouth.outline.size());
-                for (Vec3 p : mouth.outline) {
-                    window.push_back(transformPoint(here.transform, p));
-                }
-                for (const Plane& p : frustum) {
-                    window = clipPolygon(window, p);
-                }
-                for (const Plane& p : here.clip) {
-                    window = clipPolygon(window, p);
-                }
-                if (window.size() < 3) {
+                // The eye must be on this cell's side of the face to look through it.
+                const Vec3 normal = normalize(transformDirection(here.transform, portal.normal));
+                const Vec3 onFace = transformPoint(here.transform, portal.center);
+                if (dot(normal, eye - onFace) >= -1e-5f) {
                     continue;
                 }
-                PortalView next;
-                next.cell = wormholes[w].mouths[1 - end].cell;
-                next.transform = here.transform * wormholes[w].through[1 - end];
-                next.clip = windowPlanes(window, eye, maxMouthEdges);
-                next.clip.push_back(Plane{normal, -dot(normal, center)});
-                next.depth = here.depth + 1;
-                next.parent = static_cast<int>(i);
-                next.wormhole = static_cast<int>(w);
-                next.mouth = static_cast<int>(end);
-                views.push_back(std::move(next));
+                const std::vector<Vec3> window = visible(here, portal.outline);
+                const double size = solidAngle(window, eye);
+                if (window.size() < 3 || size < options.minSolidAngle) {
+                    continue;
+                }
+                const CellPortal* back = space.portal(portal.neighbor, here.cell);
+                if (back == nullptr) {
+                    continue;
+                }
+                Candidate c;
+                c.size = size;
+                c.view.cell = portal.neighbor;
+                c.view.transform = here.transform * back->toNeighbor;
+                c.view.clip = windowPlanes(window, eye, maxEdges);
+                // Only what lies beyond the face, plus a hair in front of it, so
+                // a floor lying exactly on the face is not cut away by rounding.
+                const float slack = std::max(1e-3f, 1e-4f * cell.inradius);
+                c.view.clip.push_back(Plane{normal, slack - dot(normal, onFace)});
+                c.view.depth = here.depth + 1;
+                c.view.parent = static_cast<int>(i);
+                next.push_back(std::move(c));
+            }
+            // Wormhole mouths in this cell: windows onto what lies past the other mouth.
+            for (std::size_t w = 0; w < wormholes.size(); ++w) {
+                for (std::size_t end = 0; end < 2; ++end) {
+                    const WormholeMouth& mouth = wormholes[w].mouths[end];
+                    if (mouth.cell != here.cell || mouth.outline.size() < 3) {
+                        continue;
+                    }
+                    Vec3 normal = normalize(transformDirection(here.transform, mouth.normal));
+                    const Vec3 center = transformPoint(here.transform, mouth.center);
+                    const float side = dot(normal, eye - center);
+                    if (std::abs(side) <= 1e-5f) {
+                        continue; // edge on: nothing to see through
+                    }
+                    // Both sides are open: face the clip plane away from the eye.
+                    if (side > 0.0f) {
+                        normal = -normal;
+                    }
+                    const std::vector<Vec3> window = visible(here, mouth.outline);
+                    const double size = solidAngle(window, eye);
+                    if (window.size() < 3 || size < options.minSolidAngle) {
+                        continue;
+                    }
+                    Candidate c;
+                    c.size = size;
+                    c.view.cell = wormholes[w].mouths[1 - end].cell;
+                    c.view.transform = here.transform * wormholes[w].through[1 - end];
+                    c.view.clip = windowPlanes(window, eye, maxMouthEdges);
+                    c.view.clip.push_back(Plane{normal, -dot(normal, center)});
+                    c.view.depth = here.depth + 1;
+                    c.view.parent = static_cast<int>(i);
+                    c.view.wormhole = static_cast<int>(w);
+                    c.view.mouth = static_cast<int>(end);
+                    next.push_back(std::move(c));
+                }
             }
         }
+        if (next.empty()) {
+            break;
+        }
+        const std::size_t room = options.maxViews - views.size();
+        if (next.size() > room) {
+            std::stable_sort(next.begin(), next.end(), [](const Candidate& x, const Candidate& y) {
+                return x.size > y.size;
+            });
+            next.resize(room);
+            // Back in the order they were found, so a view's children stay together.
+            std::stable_sort(next.begin(), next.end(), [](const Candidate& x, const Candidate& y) {
+                return x.view.parent < y.view.parent;
+            });
+        }
+        for (Candidate& c : next) {
+            views.push_back(std::move(c.view));
+        }
+        levelStart = levelEnd;
     }
     return views;
 }

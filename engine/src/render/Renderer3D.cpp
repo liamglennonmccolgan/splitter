@@ -262,10 +262,11 @@ void Renderer3D::addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t tri
     d.castShadows = material.castShadows;
     d.specular = material.specular;
     d.clipRegion = material.clipRegion <= m_frame.clipRegions.size() ? material.clipRegion : 0;
-    // A view through a portal is drawn once per view: only the direct view
+    // A view through a portal is drawn once per view: only the direct view,
+    // or the copy marked as standing where the object really is,
     // (no planes, perhaps holes) casts shadows.
-    d.castShadows = d.castShadows &&
-                    (d.clipRegion == 0 || m_frame.clipRegions[d.clipRegion - 1].planes.empty());
+    d.castShadows = d.castShadows && (d.clipRegion == 0 || material.shadowsWhenClipped ||
+                                      m_frame.clipRegions[d.clipRegion - 1].planes.empty());
     m_draws.push_back(d);
 }
 

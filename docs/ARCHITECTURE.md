@@ -365,7 +365,10 @@ opaque ones, blended, without sorting between them.
 `kMaxClipPlanes` (12) planes, and a draw that names the region shows only
 the part on the positive side of all of them. Culling tests a draw's box
 against its region too, and clipped draws are batched separately and cast no
-shadows (their shadow would ignore the clip). The GPU backend discards
+shadows (their shadow would ignore the clip), unless the material sets
+`shadowsWhenClipped`: hyperspaces set it on the one view of each laid-out
+cell that shows it where it is laid out, so every cell near the observer
+casts shadows once, where its bodies collide. The GPU backend discards
 fragments outside the region; the software backend clips each triangle to it
 before the near plane. Portal rendering of hyperspaces is built on this, and
 anything else that needs to see "only through here" (mirrors, windows into
@@ -462,6 +465,12 @@ to float only where it meets the 3D world.
   clip region of planes from the eye through the window's edges, plus the
   face itself. A cell can show up in several views at once (in a tesseract,
   around each edge). `portalDepth` and `maxPortalViews` bound the work.
+  Views are added one depth at a time; when a depth does not fit the
+  budget, its biggest windows (by solid angle from the eye) are kept, and
+  windows smaller than a few pixels are never looked through. In a closed
+  space like a tesseract's boundary light wraps all the way round, so an
+  open scene can see hundreds of views; ranking them keeps what is dropped
+  small and far, so it does not pop as the eye moves.
   `HyperFrame` does this for `MeshRenderer`s and `HyperShape`s on bodies, so
   games change nothing. Physics still uses the unfolded layout around the
   view cell, which is exact near the observer. `rendering: "unfolded"` draws

@@ -82,7 +82,7 @@ struct HyperStructure {
     /// Portals: the most faces a line of sight passes through.
     int portalDepth = 6;
     /// Portals: the most views of cells drawn per frame (each draws that
-    /// cell's objects once more); the nearest are kept.
+    /// cell's objects once more); nearer views first, then the biggest.
     int maxPortalViews = 64;
     /// Draw the cells' edges.
     bool showCells = true;

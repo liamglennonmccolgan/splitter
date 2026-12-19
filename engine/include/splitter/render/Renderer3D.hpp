@@ -139,6 +139,9 @@ struct Material3D {
     /// Draws clipped by planes cast no shadows (they are views through
     /// portals, drawn more than once); draws with only holes still do.
     std::uint32_t clipRegion = 0;
+    /// Cast shadows even when clipped by planes: for the one copy of an
+    /// object seen through portals that stands where it really is.
+    bool shadowsWhenClipped = false;
 };
 
 /// A convex region of space: the points on the positive side of every plane

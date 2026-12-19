@@ -55,6 +55,11 @@ struct PortalViewOptions {
     /// Most planes of a view through a wormhole mouth (that view is also a
     /// hole in its parent, and holes have a smaller budget).
     std::size_t maxMouthPlanes = 8;
+    /// Windows that look smaller than this from the eye (in steradians: a
+    /// pixel of a 1080p screen is about 1e-6) are not looked through. Slivers
+    /// at the edges of windows would otherwise use up maxViews, and which
+    /// far views fit would change from frame to frame.
+    double minSolidAngle = 0.0;
 };
 
 /// The views seen by an eye at `eye` (world space) in cell `eyeCell`, whose

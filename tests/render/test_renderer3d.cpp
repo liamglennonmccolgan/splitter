@@ -253,6 +253,20 @@ TEST_CASE("clip regions with only holes still cast shadows, and keep holes withi
     REQUIRE(r.frame().clipRegions.size() == 1);
     CHECK(r.frame().clipRegions[0].holes.size() == 1);
 
+    // A clipped copy marked as the real one casts shadows too.
+    r.beginFrame(testView());
+    r.setSun({});
+    const std::uint32_t window = r.addClipRegion({Plane{{1.0f, 0.0f, 0.0f}, 0.0f}});
+    Material3D real;
+    real.clipRegion = window;
+    real.shadowsWhenClipped = true;
+    r.draw(cube, Mat4::translation({2.0f, 0.0f, 0.0f}), real);
+    Material3D copy;
+    copy.clipRegion = window;
+    r.draw(cube, Mat4::translation({3.0f, 0.0f, 0.0f}), copy);
+    r.endFrame();
+    CHECK(r.stats().shadowCasters == 1);
+
     // Extra holes are dropped, and so is a hole with too many planes (cutting
     // it down would make it bigger).
     r.beginFrame(testView());

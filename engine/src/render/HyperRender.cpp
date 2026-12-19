@@ -219,6 +219,15 @@ void drawWormholeRims(World& world, RenderAssets3D& assets, HyperFrame& frame,
     }
 }
 
+bool sameTransform(const Mat4& a, const Mat4& b) {
+    for (std::size_t i = 0; i < 16; ++i) {
+        if (std::abs(a.m[i] - b.m[i]) > 1e-3f) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hyper)
@@ -262,6 +271,8 @@ HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hy
     options.maxViews = static_cast<std::size_t>(std::max(hs->maxPortalViews, 1));
     options.maxPlanes = Renderer3D::kMaxClipPlanes;
     options.maxMouthPlanes = Renderer3D::kMaxHolePlanes;
+    // A few pixels' worth: smaller windows show nothing anyone could see.
+    options.minSolidAngle = 4e-6;
     const Frustum frustum = Frustum::fromMatrix(renderer.viewProjection());
     m_views =
         ndim::portalViews(*space, at.cell, eyeCellToWorld, eye, frustum.planes, options, wormholes);
@@ -277,6 +288,27 @@ HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hy
         m_regions.push_back(clipped ? renderer.addClipRegion(m_views[i].clip, std::move(holes))
                                     : 0);
         m_viewsOfCell[m_views[i].cell].push_back(i);
+    }
+    // Shadows: each cell laid out around the view cell casts them from the
+    // one view that shows it where the layout has it relative to the eye's
+    // cell (where physics has it, unless the eye looks through a wormhole),
+    // so nothing casts twice and casters and receivers agree.
+    m_casts.assign(m_views.size(), false);
+    if (!hyper->cellShown(at.cell)) {
+        return;
+    }
+    const Mat4 layoutToDrawn = m_views[0].transform * inverse(hyper->cellToWorld(at.cell));
+    for (std::uint32_t cell = 0; cell < m_viewsOfCell.size(); ++cell) {
+        if (!hyper->cellShown(cell)) {
+            continue;
+        }
+        const Mat4 placed = layoutToDrawn * hyper->cellToWorld(cell);
+        for (std::size_t v : m_viewsOfCell[cell]) {
+            if (sameTransform(m_views[v].transform, placed)) {
+                m_casts[v] = true;
+                break;
+            }
+        }
     }
 }
 
@@ -315,6 +347,7 @@ void HyperFrame::drawThroughViews(Entity entity, const Drawable& item, const Mat
     Material3D through = material;
     for (std::size_t v : m_viewsOfCell[c]) {
         through.clipRegion = m_regions[v];
+        through.shadowsWhenClipped = m_casts[v];
         m_renderer.draw(item, m_views[v].transform * local, through);
     }
 }
