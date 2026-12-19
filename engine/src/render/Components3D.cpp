@@ -27,7 +27,17 @@ void registerRender3DComponents(ComponentRegistry& registry) {
         .field("unlit", &MeshRenderer::unlit)
         .field("specular", &MeshRenderer::specular)
         .field("visible", &MeshRenderer::visible)
-        .field("offset", &MeshRenderer::offset);
+        .field("offset", &MeshRenderer::offset)
+        .field("metallic", &MeshRenderer::metallic)
+        .field("roughness", &MeshRenderer::roughness)
+        .field("emissive", &MeshRenderer::emissive)
+        .field("emissiveStrength", &MeshRenderer::emissiveStrength)
+        .field("normalMap", &MeshRenderer::normalMap)
+        .field("metallicRoughnessMap", &MeshRenderer::metallicRoughnessMap)
+        .field("occlusionMap", &MeshRenderer::occlusionMap)
+        .field("emissiveMap", &MeshRenderer::emissiveMap)
+        .field("useModelMaterials", &MeshRenderer::useModelMaterials)
+        .field("uvScale", &MeshRenderer::uvScale);
     registry.add<Camera3D>("Camera3D")
         .field("orthographic", &Camera3D::orthographic)
         .angle("fieldOfView", &Camera3D::fieldOfView)

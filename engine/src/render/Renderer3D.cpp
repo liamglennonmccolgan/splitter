@@ -159,8 +159,19 @@ Model Renderer3D::createModel(const ModelData& data) {
         model.textures.push_back(createTexture(image));
     }
     for (const ModelPart& part : data.parts) {
-        model.parts.push_back({createMesh(part.mesh), part.color, part.image, part.node, part.skin,
-                               part.jointBounds});
+        Model::Part out;
+        out.mesh = createMesh(part.mesh);
+        out.color = part.color;
+        out.texture = part.image;
+        out.pbr = part.pbr;
+        out.normalTexture = part.normalImage;
+        out.metallicRoughnessTexture = part.metallicRoughnessImage;
+        out.occlusionTexture = part.occlusionImage;
+        out.emissiveTexture = part.emissiveImage;
+        out.node = part.node;
+        out.skin = part.skin;
+        out.jointBounds = part.jointBounds;
+        model.parts.push_back(std::move(out));
     }
     model.rig = std::make_shared<const ModelRig>(data.rig);
     ModelPose rest;
@@ -232,26 +243,76 @@ void Renderer3D::addPointLight(const PointLight3D& light) {
     m_frame.pointLights.push_back(light);
 }
 
+bool Surface3D::operator<(const Surface3D& o) const {
+    const auto key = [](const Surface3D& s) {
+        return std::tie(s.texture, s.normalTexture, s.metallicRoughnessTexture, s.occlusionTexture,
+                        s.emissiveTexture, s.unlit, s.specular, s.pbr.metallic, s.pbr.roughness,
+                        s.pbr.emissive.x, s.pbr.emissive.y, s.pbr.emissive.z, s.pbr.normalScale,
+                        s.pbr.occlusionStrength, s.uvScale.x, s.uvScale.y);
+    };
+    return key(*this) < key(o);
+}
+
+namespace {
+
+std::uint32_t idOf(const Texture3D* texture) {
+    return texture != nullptr ? texture->id() : 0;
+}
+
+/// The material's own surface, for meshes (and models that ignore their files' factors).
+Surface3D surfaceOf(const Material3D& m) {
+    Surface3D s;
+    s.texture = idOf(m.texture);
+    s.normalTexture = idOf(m.normalTexture);
+    s.metallicRoughnessTexture = idOf(m.metallicRoughnessTexture);
+    s.occlusionTexture = idOf(m.occlusionTexture);
+    s.emissiveTexture = idOf(m.emissiveTexture);
+    s.unlit = m.unlit;
+    s.specular = m.specular;
+    s.pbr.metallic = m.metallic;
+    s.pbr.roughness = m.roughness;
+    s.pbr.emissive = m.emissive;
+    s.pbr.normalScale = m.normalScale;
+    s.pbr.occlusionStrength = m.occlusionStrength;
+    s.uvScale = m.uvScale;
+    return s;
+}
+
+} // namespace
+
 void Renderer3D::draw(const Mesh& mesh, const Mat4& world, const Material3D& material) {
     if (!mesh.valid()) {
         return;
     }
     addDraw(mesh.id(), mesh.bounds(), mesh.data().triangleCount(), world, material, Color{},
-            material.texture != nullptr ? material.texture->id() : 0);
+            surfaceOf(material));
 }
 
 void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& material,
                       const ModelPose* pose) {
     const bool posed =
         pose != nullptr && model.rig && pose->world.size() == model.rig->nodes.size();
+    const Surface3D own = surfaceOf(material);
     for (const Model::Part& part : model.parts) {
-        std::uint32_t texture = 0;
-        if (material.texture != nullptr) {
-            texture = material.texture->id();
-        } else if (part.texture >= 0 &&
-                   static_cast<std::size_t>(part.texture) < model.textures.size()) {
-            texture = model.textures[static_cast<std::size_t>(part.texture)].id();
+        // The material's textures win; otherwise the part's own.
+        auto texture = [&](std::uint32_t override, int index) -> std::uint32_t {
+            if (override != 0) {
+                return override;
+            }
+            return index >= 0 && static_cast<std::size_t>(index) < model.textures.size()
+                       ? model.textures[static_cast<std::size_t>(index)].id()
+                       : 0;
+        };
+        Surface3D surface = own;
+        if (material.useModelFactors) {
+            surface.pbr = part.pbr;
         }
+        surface.texture = texture(own.texture, part.texture);
+        surface.normalTexture = texture(own.normalTexture, part.normalTexture);
+        surface.metallicRoughnessTexture =
+            texture(own.metallicRoughnessTexture, part.metallicRoughnessTexture);
+        surface.occlusionTexture = texture(own.occlusionTexture, part.occlusionTexture);
+        surface.emissiveTexture = texture(own.emissiveTexture, part.emissiveTexture);
         const auto triangles = part.mesh.data().triangleCount();
         if (part.skin >= 0 && static_cast<std::size_t>(part.skin) < model.restPalettes.size()) {
             const auto skin = static_cast<std::size_t>(part.skin);
@@ -277,7 +338,7 @@ void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& m
                 palette.assign(kMaxSkinJoints, Mat4::identity());
             }
             m_palettes.push_back(std::move(palette));
-            addDraw(part.mesh.id(), bounds, triangles, world, material, part.color, texture,
+            addDraw(part.mesh.id(), bounds, triangles, world, material, part.color, surface,
                     static_cast<int>(m_palettes.size() - 1));
             continue;
         }
@@ -288,25 +349,23 @@ void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& m
             partWorld = world * pose->world[n] * model.rig->restInverse[n];
         }
         addDraw(part.mesh.id(), part.mesh.bounds(), triangles, partWorld, material, part.color,
-                texture);
+                surface);
     }
 }
 
 void Renderer3D::addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles,
                          const Mat4& world, const Material3D& material, Color tint,
-                         std::uint32_t texture, int palette) {
+                         const Surface3D& surface, int palette) {
     Draw d;
     d.palette = palette;
     d.mesh = mesh;
-    d.texture = texture;
+    d.surface = surface;
     d.worldBounds = transformAabb(world, bounds);
     d.triangles = triangles;
     d.instance.world = world;
     d.instance.color = {material.color.r * tint.r, material.color.g * tint.g,
                         material.color.b * tint.b, material.color.a * tint.a};
-    d.unlit = material.unlit;
     d.castShadows = material.castShadows;
-    d.specular = material.specular;
     d.clipRegion = material.clipRegion <= m_frame.clipRegions.size() ? material.clipRegion : 0;
     d.castShadows = d.castShadows && d.clipRegion == 0;
     m_draws.push_back(d);
@@ -420,7 +479,7 @@ void Renderer3D::endFrame() {
         }
         return it->second;
     };
-    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, std::uint32_t, bool, float, int>;
+    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, Surface3D, int>;
     std::map<Key, std::size_t> batchIndex;
     for (const Draw& d : m_draws) {
         if (!view.intersects(d.worldBounds)) {
@@ -433,16 +492,14 @@ void Renderer3D::endFrame() {
         ++m_stats.visible;
         m_stats.triangles += d.triangles;
         const bool transparent = d.instance.color.a < 0.999f;
-        const Key key{transparent, d.clipRegion, d.mesh, d.texture, d.unlit, d.specular, d.palette};
+        const Key key{transparent, d.clipRegion, d.mesh, d.surface, d.palette};
         auto [it, added] = batchIndex.try_emplace(key, m_frame.batches.size());
         if (added) {
             Batch3D batch;
             batch.mesh = d.mesh;
             batch.palette = framePalette(d.palette);
-            batch.texture = d.texture;
-            batch.unlit = d.unlit;
+            batch.surface = d.surface;
             batch.transparent = transparent;
-            batch.specular = d.specular;
             batch.clipRegion = d.clipRegion;
             m_frame.batches.push_back(std::move(batch));
         }

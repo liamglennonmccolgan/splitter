@@ -34,7 +34,13 @@
         "position": {"x": 0.0, "y": -0.5, "z": 0.0},
         "scale": {"x": 24.0, "y": 1.0, "z": 24.0}
       },
-      "MeshRenderer": {"color": {"r": 0.42, "g": 0.45, "b": 0.4, "a": 1.0}},
+      "MeshRenderer": {
+        "color": {"r": 0.62, "g": 0.64, "b": 0.6, "a": 1.0},
+        "normalMap": "textures/tiles_normal.png",
+        "metallicRoughnessMap": "textures/tiles_orm.png",
+        "occlusionMap": "textures/tiles_orm.png",
+        "uvScale": {"x": 12.0, "y": 12.0}
+      },
       "Collider": {}
     },
     {
@@ -154,7 +160,9 @@
       },
       "MeshRenderer": {
         "mesh": "cylinder",
-        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0},
+        "metallic": 1.0,
+        "roughness": 0.3
       },
       "Collider": {"shape": "cylinder", "height": 1.0}
     },
@@ -166,7 +174,9 @@
       },
       "MeshRenderer": {
         "mesh": "cylinder",
-        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0},
+        "metallic": 1.0,
+        "roughness": 0.3
       },
       "Collider": {"shape": "cylinder", "height": 1.0}
     },
@@ -178,7 +188,9 @@
       },
       "MeshRenderer": {
         "mesh": "cylinder",
-        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0},
+        "metallic": 1.0,
+        "roughness": 0.3
       },
       "Collider": {"shape": "cylinder", "height": 1.0}
     },
@@ -190,7 +202,9 @@
       },
       "MeshRenderer": {
         "mesh": "cylinder",
-        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0}
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0},
+        "metallic": 1.0,
+        "roughness": 0.3
       },
       "Collider": {"shape": "cylinder", "height": 1.0}
     },
@@ -317,7 +331,7 @@
       "MeshRenderer": {
         "mesh": "sphere",
         "color": {"r": 0.85, "g": 0.2, "b": 0.2, "a": 1.0},
-        "specular": 0.8
+        "roughness": 0.2
       },
       "Collider": {"shape": "sphere"},
       "RigidBody": {"mass": 3.0}
@@ -331,7 +345,8 @@
       "MeshRenderer": {
         "mesh": "sphere",
         "color": {"r": 0.2, "g": 0.45, "b": 0.9, "a": 1.0},
-        "specular": 0.8
+        "metallic": 1.0,
+        "roughness": 0.45
       },
       "Collider": {"shape": "sphere"},
       "RigidBody": {"mass": 3.0}
@@ -344,8 +359,9 @@
       },
       "MeshRenderer": {
         "mesh": "sphere",
-        "color": {"r": 0.95, "g": 0.8, "b": 0.2, "a": 1.0},
-        "specular": 0.8
+        "color": {"r": 0.95, "g": 0.95, "b": 0.95, "a": 1.0},
+        "metallic": 1.0,
+        "roughness": 0.1
       },
       "Collider": {"shape": "sphere"},
       "RigidBody": {"mass": 3.0}
@@ -358,7 +374,9 @@
       },
       "MeshRenderer": {
         "color": {"r": 0.3, "g": 0.6, "b": 1.0, "a": 0.6},
-        "castShadows": false
+        "castShadows": false,
+        "emissive": {"r": 0.2, "g": 0.5, "b": 1.0, "a": 1.0},
+        "emissiveStrength": 0.6
       },
       "Collider": {"size": {"x": 1.0, "y": 20.0, "z": 1.0}, "trigger": true},
       "Script": {"path": "scripts/pad.lua"}

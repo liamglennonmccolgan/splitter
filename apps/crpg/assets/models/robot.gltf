@@ -221,8 +221,14 @@
      0.85,
      1.0
     ],
-    "metallicFactor": 0.0
-   }
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.35
+   },
+   "emissiveFactor": [
+    0.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "name": "limb",
@@ -233,8 +239,14 @@
      0.88,
      1.0
     ],
-    "metallicFactor": 0.0
-   }
+    "metallicFactor": 1.0,
+    "roughnessFactor": 0.35
+   },
+   "emissiveFactor": [
+    0.0,
+    0.0,
+    0.0
+   ]
   },
   {
    "name": "visor",
@@ -245,8 +257,14 @@
      0.14,
      1.0
     ],
-    "metallicFactor": 0.0
-   }
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.15
+   },
+   "emissiveFactor": [
+    0.2,
+    0.7,
+    1.0
+   ]
   }
  ],
  "animations": [
