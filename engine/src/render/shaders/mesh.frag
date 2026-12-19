@@ -1,7 +1,8 @@
 // Lit mesh fragment shader: hemisphere ambient, one directional light with
 // shadows (3x3 PCF), up to 8 point lights, Blinn-Phong highlights, and
 // exponential fog. Colors are linear; the output is gamma-encoded. Draws seen
-// through a portal keep only the fragments inside their clip planes.
+// through a portal keep only the fragments inside their clip planes, and
+// none inside a hole (the far side of a portal standing inside a room).
 #version 450
 
 layout(set = 2, binding = 0) uniform sampler2D albedoTexture;
@@ -9,6 +10,8 @@ layout(set = 2, binding = 1) uniform sampler2DShadow shadowMap;
 
 const int kMaxPointLights = 8;
 const int kMaxClipPlanes = 12;
+const int kMaxClipHoles = 4;
+const int kMaxHolePlanes = 8;
 
 layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 sunDirection;  // xyz: direction the light travels; w: 1 if shadows are on
@@ -18,10 +21,12 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 cameraPosition;
     vec4 shadowParams;  // x: shadow map texel size; y: depth bias
     vec4 material;      // x: 1 if unlit; z: specular strength
-    vec4 counts;        // x: number of point lights; y: number of clip planes
+    vec4 counts;        // x: number of point lights; y: number of clip planes; z: number of holes
     vec4 pointPosition[kMaxPointLights];  // xyz: position; w: range
     vec4 pointColor[kMaxPointLights];     // rgb: color * intensity
     vec4 clipPlanes[kMaxClipPlanes];      // keep where dot(xyz, p) + w >= 0
+    vec4 holeCounts;                      // planes in each hole
+    vec4 holePlanes[kMaxClipHoles * kMaxHolePlanes]; // hole h: from h * kMaxHolePlanes
 } lighting;
 
 layout(location = 0) in vec3 inWorldPosition;
@@ -62,6 +67,27 @@ void main() {
             break;
         }
         if (dot(lighting.clipPlanes[i].xyz, inWorldPosition) + lighting.clipPlanes[i].w < 0.0) {
+            discard;
+        }
+    }
+    int holes = int(lighting.counts.z);
+    for (int h = 0; h < kMaxClipHoles; ++h) {
+        if (h >= holes) {
+            break;
+        }
+        int planes = int(lighting.holeCounts[h]);
+        bool inside = true;
+        for (int i = 0; i < kMaxHolePlanes; ++i) {
+            if (i >= planes) {
+                break;
+            }
+            vec4 p = lighting.holePlanes[h * kMaxHolePlanes + i];
+            if (dot(p.xyz, inWorldPosition) + p.w < 0.0) {
+                inside = false;
+                break;
+            }
+        }
+        if (inside) {
             discard;
         }
     }

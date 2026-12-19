@@ -250,3 +250,91 @@ TEST_CASE("moving a body's Transform3D or its HyperBody moves the other") {
     hyper.sync(world);
     CHECK(length(world.get<Transform3D>(ant)->position - Vec3{1.0f, 0.25f, 0.0f}) < 1e-5f);
 }
+
+namespace {
+
+// A walker heading -z at a wormhole mouth two meters ahead; the other mouth
+// is elsewhere in the same cell, facing +x.
+constexpr const char* kWormholeScene = R"({"entities": [
+  {"name": "space", "HyperStructure": {"shape": "tesseract", "edgeLength": 10.0,
+                                       "observer": "walker", "showCells": false}},
+  {"name": "camera", "Transform3D": {}, "Camera3D": {},
+   "FirstPersonCamera": {"follow": "walker"}},
+  {"name": "walker", "Transform3D": {}, "HyperBody": {"cell": 0},
+   "Script": {"path": "scripts/walker.lua"}},
+  {"name": "mouthA", "Transform3D": {}, "Wormhole": {"target": "mouthB", "width": 2.0, "height": 3.0},
+   "HyperBody": {"position": {"x": 0.0, "y": 0.0, "z": -2.0}, "crossesCells": false}},
+  {"name": "mouthB", "Transform3D": {}, "Wormhole": {},
+   "HyperBody": {"position": {"x": 1.0, "y": 0.0, "z": 3.0}, "rotation": {"x": 0.0, "y": 90.0, "z": 0.0},
+                 "crossesCells": false}},
+  {"name": "gem", "Transform3D": {}, "HyperBody": {"position": {"x": 3.0, "y": 0.0, "z": 3.0},
+                                                    "crossesCells": false},
+   "MeshRenderer": {"mesh": "sphere"}}
+]})";
+
+constexpr const char* kWormholeWalker = R"(
+local W = {}
+function W:start()
+    local throat = ndim.throat(world.find("mouthA"), 8)
+    assert(#throat == 8 and #throat[1] == 4)
+    local back = ndim.throat(world.find("mouthB"), 8)
+    assert(math.abs(back[1][1] - throat[8][1]) < 1e-6) -- from this mouth to the other
+    assert(ndim.throat(self.entity) == nil)
+end
+function W:update(dt)
+    local t = world.get(self.entity, "Transform3D")
+    local f = math3d.forward(t.rotation)
+    world.set(self.entity, "Transform3D", {position = {
+        x = t.position.x + f.x * 0.5, y = t.position.y + f.y * 0.5, z = t.position.z + f.z * 0.5}})
+end
+return W
+)";
+
+std::unique_ptr<Game> runWormholeGame(const char* name, int frames) {
+    test::TempDir dir(name);
+    dir.write("game.json", R"({"startScene": "scenes/main.json", "graphics": "3d"})");
+    dir.write("scenes/main.json", kWormholeScene);
+    dir.write("scripts/walker.lua", kWormholeWalker);
+    return runGame(dir, frames);
+}
+
+} // namespace
+
+TEST_CASE(
+    "a wormhole carries a body to another place in the same cell, turning it and its camera") {
+    auto game = runWormholeGame("hyper-wormhole-walk", 8);
+    World& world = game->world();
+    CHECK(game->scripts().errorCount() == 0);
+    REQUIRE(game->hyper().wormholes().size() == 1);
+
+    // Into A heading -z, out of B heading +x, still in cell 0.
+    const Entity walker = world.findByName("walker");
+    const HyperBody* body = world.get<HyperBody>(walker);
+    CHECK(body->cell == 0);
+    CHECK(body->position.z == doctest::Approx(3.0f).epsilon(1e-3));
+    CHECK(body->position.x > 1.4f);
+    CHECK(game->hyper().viewCell() == 0);
+    const Vec3 heading = world.get<Transform3D>(walker)->forward();
+    CHECK(heading.x == doctest::Approx(1.0f).epsilon(1e-3));
+    const auto* rig = world.get<FirstPersonCamera>(world.findByName("camera"));
+    const Vec3 look = rotate(Quat::fromEuler({rig->pitch, rig->yaw, 0.0f}), kForward);
+    CHECK(dot(look, heading) == doctest::Approx(1.0f).epsilon(1e-3));
+}
+
+TEST_CASE("looking at a wormhole mouth draws what lies past the other mouth and cuts a hole") {
+    auto game = runWormholeGame("hyper-wormhole-view", 2);
+    CHECK(game->scripts().errorCount() == 0);
+    const Frame3D& frame = game->renderer3D().frame();
+    // The camera looks straight at mouth A: the direct view has a hole in it,
+    // and the gem (in front of B) is also drawn through A, clipped.
+    bool holed = false;
+    for (const ClipRegion3D& region : frame.clipRegions) {
+        holed = holed || (region.planes.empty() && region.holes.size() == 1);
+    }
+    CHECK(holed);
+    std::size_t gemDraws = 0;
+    for (const Batch3D& batch : frame.batches) {
+        gemDraws += batch.instances.size();
+    }
+    CHECK(gemDraws >= 2 + 8); // the gem twice, and each mouth's rim
+}

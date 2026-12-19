@@ -467,14 +467,55 @@ to float only where it meets the 3D world.
   view cell, which is exact near the observer. `rendering: "unfolded"` draws
   that layout instead, gaps and all.
 
+- **Wormholes.** A `Wormhole` component on a `HyperBody` makes it one
+  mouth of a wormhole; `target` names the other mouth, which can be in any
+  cell, the same one included. The tunnel runs through the 4D space outside
+  the cells, so for whoever lives in them it has no length: the two windows
+  are glued together (`ndim::makeWormhole`, a rigid map that turns half a
+  way round the window's up axis). Each mouth is a flat convex window
+  (`width`, `height`, `sides`), open on both sides: in at one front, out at
+  the other front; in at a back, out at the other back. The window shape is
+  symmetric about its up axis so it matches itself turned round.
+  `HyperSystem` builds the pairs every step and moves bodies with
+  `ndim::moveThrough`, which crosses mouths and cell faces in the order the
+  segment meets them; a mouth never passes through a wormhole itself. Jumps
+  through a mouth turn velocities like face crossings, and `Game` turns
+  camera rigs by `observerJump` whenever the observer jumps, through a face
+  or a mouth. `wormholeThroat` gives the tunnel as N-dimensional points (a
+  curve leaving each mouth along its cell's outward normal), for drawing
+  maps or timing a trip.
+- **Seeing through a mouth.** `portalViews` treats each mouth as a window
+  like a face, from either side. A face is the edge of its cell, so nothing
+  in the cell lies behind it; a mouth stands inside the cell, so the view it
+  is seen in must leave out what lies behind it. `ndim::holes` gives those
+  regions (the clip of each mouth view seen from a view, plus, for a view
+  through a face, its parent's holes, since a face is always farther than
+  every mouth of its cell). `ClipRegion3D::holes` carries them to the
+  renderer, where a fragment inside any hole is discarded (GPU) or the
+  triangle is cut around it (software), at most `kMaxClipHoles` holes of
+  `kMaxHolePlanes` planes. A region with holes but no planes still casts
+  shadows, so the direct view keeps its shadows. Known limits: two mouths
+  overlapping on screen from the same view can draw into each other, a body
+  half way through a mouth is cut at the window until its origin crosses,
+  and mouths are not seen with `rendering: "unfolded"`.
+- **Where the eye is.** With wormholes in the scene and an observer, the
+  camera's place in the hyperspace is found from the observer: level to
+  just below the camera, then up to it, through any mouth or face on the
+  way. A camera trailing the observer out of a mouth so keeps looking
+  through the mouth it came out of, as it would in the curved space, for
+  as long as it trails behind; when it swings out past the window's edge it
+  switches to seeing the observer directly.
+
 Lua's `ndim` table: `shape(name)` (vertices, 1-based edges, and face counts),
 `planes(n)`, `rotate(entity, "xw", radians)`, and, for the hyperspace,
 `cellCount`, `viewCell`, `cell(entity)`, `neighbors(cell)`, `path(from, to)`,
 `portal(from, to)` (the doorway's center and normal in `from`'s frame, for
 steering through it), `place(entity, cell, position, rotation)`,
 `locate(point)`, `position(entity)` (the body's N-dimensional point),
-`shown(cell)`, `toWorld(cell, point)`, and `toCell(cell, point)`. Cells are
-numbered from 0, like the `HyperBody.cell` field.
+`shown(cell)`, `toWorld(cell, point)`, `toCell(cell, point)`, and
+`throat(mouth, samples)` (a wormhole's tunnel from that mouth to the other,
+as N-dimensional points). Cells are numbered from 0, like the
+`HyperBody.cell` field.
 
 ## Text
 

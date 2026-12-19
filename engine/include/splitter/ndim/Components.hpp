@@ -107,7 +107,30 @@ struct HyperBody {
     bool crossesCells = true;
 };
 
-/// Registers HyperShape, HyperStructure, and HyperBody.
+/// One mouth of a wormhole: a window glued to another mouth anywhere in the
+/// hyperspace, in another cell or elsewhere in the same one, through the 4D
+/// space around the cells (see ndim/Wormhole.hpp). Put it on an entity with a
+/// HyperBody; the body's place is the mouth's center, and the window lies in
+/// its local xy plane, its front facing local +z (both sides are open).
+/// Bodies that pass through the window come out of the other mouth, and
+/// with portal rendering each mouth shows what lies past the other.
+struct Wormhole {
+    /// Name of the entity with the other mouth. Naming it from one side is
+    /// enough; a pair takes its size from the first of the two in the scene
+    /// that names the other.
+    std::string target;
+    /// The window, in meters.
+    float width = 2.0f;
+    float height = 3.0f;
+    /// 4 is a rectangle; 3 to 8 give a polygon of that many sides.
+    int sides = 4;
+    /// Outline the window, so the mouth can be found.
+    bool showRim = true;
+    Color rimColor{0.65f, 0.4f, 1.0f, 1.0f};
+    float rimRadius = 0.06f;
+};
+
+/// Registers HyperShape, HyperStructure, HyperBody, and Wormhole.
 void registerNdimComponents(ComponentRegistry& registry);
 
 } // namespace splitter

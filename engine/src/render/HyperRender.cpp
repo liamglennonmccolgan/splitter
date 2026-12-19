@@ -187,6 +187,38 @@ void drawCells(World& world, Renderer3D& renderer, RenderAssets3D& assets, Hyper
     }
 }
 
+/// Outlines each wormhole mouth whose Wormhole component asks for it. Drawn
+/// through the views like any object in a cell, so a mouth seen through
+/// another shows its rim too.
+void drawWormholeRims(World& world, RenderAssets3D& assets, HyperFrame& frame,
+                      const HyperSystem& hyper) {
+    const Model* cylinder = nullptr;
+    for (std::size_t i = 0; i < hyper.wormholes().size(); ++i) {
+        for (std::size_t end = 0; end < 2; ++end) {
+            const Entity e = hyper.wormholeMouths()[i][end];
+            const Wormhole* mouth = world.get<Wormhole>(e);
+            if (mouth == nullptr || !mouth->showRim) {
+                continue;
+            }
+            cylinder = cylinder != nullptr ? cylinder : assets.model("cylinder");
+            if (cylinder == nullptr) {
+                return;
+            }
+            const ndim::WormholeMouth& m = hyper.wormholes()[i].mouths[end];
+            const Mat4 toWorld = hyper.cellToWorld(m.cell);
+            Material3D material;
+            material.unlit = true;
+            material.castShadows = false;
+            material.color = mouth->rimColor;
+            for (std::size_t k = 0; k < m.outline.size(); ++k) {
+                const Vec3 a = m.outline[k];
+                const Vec3 b = m.outline[(k + 1) % m.outline.size()];
+                frame.draw(e, *cylinder, toWorld * segment(a, b, mouth->rimRadius), material);
+            }
+        }
+    }
+}
+
 } // namespace
 
 HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hyper)
@@ -200,17 +232,50 @@ HyperFrame::HyperFrame(World& world, Renderer3D& renderer, const HyperSystem* hy
     // Which cell the eye is in: the view cell's frame is the world, so walk
     // from there to wherever the camera actually stands.
     const Vec3 eye = renderer.view().eye;
-    const ndim::HyperLocation at = space->move(hyper->viewCell(), eye);
+    const std::vector<ndim::Wormhole>& wormholes = hyper->wormholes();
+    ndim::HyperLocation at = space->move(hyper->viewCell(), eye);
+    Mat4 eyeCellToWorld = inverse(at.jump);
+    const HyperBody* observer =
+        hs->observer.empty() ? nullptr : world.get<HyperBody>(world.findByName(hs->observer));
+    if (!wormholes.empty() && observer != nullptr &&
+        hyper->cellShown(static_cast<std::uint32_t>(observer->cell))) {
+        // A camera following the observer may see it through a wormhole.
+        // The eye is wherever the observer would get to by going level to
+        // just below the camera and then rising to it, through any mouth on
+        // the way. Going level first keeps a camera that rides above the
+        // observer looking through the mouth the observer came out of for
+        // as long as it trails behind it, even when it is higher than the
+        // mouth's top.
+        const auto cell = static_cast<std::uint32_t>(observer->cell);
+        const Mat4 cellToWorld = hyper->cellToWorld(cell);
+        const Vec3 start = observer->position;
+        const Vec3 end = transformPoint(inverse(cellToWorld), eye);
+        const ndim::HyperLocation level =
+            ndim::moveThrough(*space, wormholes, cell, start, {end.x, start.y, end.z});
+        at = ndim::moveThrough(*space, wormholes, level.cell, level.position,
+                               transformPoint(level.jump, end));
+        at.jump = at.jump * level.jump;
+        eyeCellToWorld = cellToWorld * inverse(at.jump);
+    }
     ndim::PortalViewOptions options;
     options.maxDepth = std::max(hs->portalDepth, 0);
     options.maxViews = static_cast<std::size_t>(std::max(hs->maxPortalViews, 1));
     options.maxPlanes = Renderer3D::kMaxClipPlanes;
+    options.maxMouthPlanes = Renderer3D::kMaxHolePlanes;
     const Frustum frustum = Frustum::fromMatrix(renderer.viewProjection());
-    m_views = ndim::portalViews(*space, at.cell, inverse(at.jump), eye, frustum.planes, options);
+    m_views =
+        ndim::portalViews(*space, at.cell, eyeCellToWorld, eye, frustum.planes, options, wormholes);
     m_portals = true;
     m_viewsOfCell.assign(space->cellCount(), {});
     for (std::size_t i = 0; i < m_views.size(); ++i) {
-        m_regions.push_back(m_views[i].clip.empty() ? 0 : renderer.addClipRegion(m_views[i].clip));
+        // A mouth seen in a view shows somewhere else: what lies behind it
+        // in this view is left out.
+        std::vector<std::vector<Plane>> holes =
+            wormholes.empty() ? std::vector<std::vector<Plane>>{}
+                              : ndim::holes(m_views, i, Renderer3D::kMaxClipHoles);
+        const bool clipped = !m_views[i].clip.empty() || !holes.empty();
+        m_regions.push_back(clipped ? renderer.addClipRegion(m_views[i].clip, std::move(holes))
+                                    : 0);
         m_viewsOfCell[m_views[i].cell].push_back(i);
     }
 }
@@ -270,6 +335,7 @@ void drawHyperGeometry(World& world, Renderer3D& renderer, RenderAssets3D& asset
     drawShapes(world, frame, assets, alpha, keep);
     if (frame.hyper() != nullptr) {
         drawCells(world, renderer, assets, frame, *frame.hyper());
+        drawWormholeRims(world, assets, frame, *frame.hyper());
     }
     assets.keepDynamicMeshes(keep);
 }

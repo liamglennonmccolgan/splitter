@@ -236,6 +236,68 @@ TEST_CASE("clip regions cull and batch draws separately and never cast shadows")
     CHECK(r.frame().clipRegions.back().planes.size() == Renderer3D::kMaxClipPlanes);
 }
 
+TEST_CASE("clip regions with only holes still cast shadows, and keep holes within budget") {
+    Renderer3D r;
+    const Mesh cube = r.createMesh(primitives::box());
+    r.beginFrame(testView());
+    r.setSun({});
+    const std::vector<Plane> hole{Plane{{1.0f, 0.0f, 0.0f}, 1.0f},
+                                  Plane{{-1.0f, 0.0f, 0.0f}, 1.0f}};
+    const std::uint32_t holed = r.addClipRegion({}, {hole});
+    Material3D material;
+    material.clipRegion = holed;
+    r.draw(cube, Mat4::translation({0.0f, 0.0f, 0.0f}), material);
+    r.endFrame();
+    CHECK(r.stats().visible == 1);
+    CHECK(r.stats().shadowCasters == 1);
+    REQUIRE(r.frame().clipRegions.size() == 1);
+    CHECK(r.frame().clipRegions[0].holes.size() == 1);
+
+    // Extra holes are dropped, and so is a hole with too many planes (cutting
+    // it down would make it bigger).
+    r.beginFrame(testView());
+    std::vector<std::vector<Plane>> many(Renderer3D::kMaxClipHoles + 2, hole);
+    many.insert(many.begin(), std::vector<Plane>(Renderer3D::kMaxHolePlanes + 1, hole[0]));
+    r.addClipRegion({}, many);
+    CHECK(r.frame().clipRegions.back().holes.size() == Renderer3D::kMaxClipHoles);
+    CHECK(r.frame().clipRegions.back().holes[0].size() == 2);
+}
+
+TEST_CASE("the software backend leaves out what lies inside a clip region's holes") {
+    SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
+    REQUIRE(surface != nullptr);
+    SDL_Renderer* sdl = SDL_CreateSoftwareRenderer(surface);
+    REQUIRE(sdl != nullptr);
+    {
+        auto backend = detail::createSoftwareBackend(sdl);
+        backend->createMesh(1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
+        Frame3D frame;
+        frame.view = testView(320.0f / 180.0f);
+        // A hole where -2 <= x <= 2.
+        frame.clipRegions.push_back(
+            {{}, {{Plane{{1.0f, 0.0f, 0.0f}, 2.0f}, Plane{{-1.0f, 0.0f, 0.0f}, 2.0f}}}});
+        Batch3D floorBatch;
+        floorBatch.mesh = 1;
+        floorBatch.unlit = true;
+        floorBatch.clipRegion = 1;
+        floorBatch.instances.push_back({Mat4::identity(), {0.6f, 0.6f, 0.6f, 1.0f}});
+        frame.batches = {floorBatch};
+        backend->render(frame);
+        SDL_FlushRenderer(sdl);
+    }
+    ImageData image{320, 180, {}};
+    image.rgba.assign(static_cast<const std::uint8_t*>(surface->pixels),
+                      static_cast<const std::uint8_t*>(surface->pixels) + 320 * 180 * 4);
+    maybeSave(image, "software-hole");
+    const Rgb middle = pixel(image, 160, 170);
+    CHECK(middle.b > 200); // the clear color, seen through the hole
+    CHECK(middle.r < 30);
+    CHECK(pixel(image, 20, 170).r > 100); // floor on both sides
+    CHECK(pixel(image, 300, 170).r > 100);
+    SDL_DestroyRenderer(sdl);
+    SDL_DestroySurface(surface);
+}
+
 TEST_CASE("the software backend clips triangles to a draw's clip region") {
     SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
     REQUIRE(surface != nullptr);
@@ -246,7 +308,7 @@ TEST_CASE("the software backend clips triangles to a draw's clip region") {
         backend->createMesh(1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
         Frame3D frame;
         frame.view = testView(320.0f / 180.0f);
-        frame.clipRegions.push_back({{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}}); // keep x >= 0
+        frame.clipRegions.push_back({{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}, {}}); // keep x >= 0
         Batch3D floorBatch;
         floorBatch.mesh = 1;
         floorBatch.unlit = true;

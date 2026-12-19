@@ -135,15 +135,19 @@ struct Material3D {
     /// Strength of highlights, 0 to 1.
     float specular = 0.25f;
     /// A clip region from Renderer3D::addClipRegion: only the part of the
-    /// draw inside it is drawn. 0 draws everything. Clipped draws cast no
-    /// shadows (they are views through portals, drawn more than once).
+    /// draw inside it (and outside its holes) is drawn. 0 draws everything.
+    /// Draws clipped by planes cast no shadows (they are views through
+    /// portals, drawn more than once); draws with only holes still do.
     std::uint32_t clipRegion = 0;
 };
 
 /// A convex region of space: the points on the positive side of every plane
-/// (Plane::distanceTo >= 0). Used to draw what is seen through a portal.
+/// (Plane::distanceTo >= 0), minus any holes, each also a convex region given
+/// by its planes. Used to draw what is seen through a portal, and to leave
+/// out what lies behind a portal that stands in the middle of a room.
 struct ClipRegion3D {
     std::vector<Plane> planes;
+    std::vector<std::vector<Plane>> holes;
 };
 
 /// What the last frame contained, for tests, debugging, and tuning.
@@ -193,6 +197,10 @@ public:
     static constexpr std::size_t kMaxPointLights = 8;
     /// Most planes in one clip region; extra planes are dropped.
     static constexpr std::size_t kMaxClipPlanes = 12;
+    /// Most holes in one clip region, and planes in one hole; extra holes
+    /// are dropped, and a hole with too many planes is left out entirely.
+    static constexpr std::size_t kMaxClipHoles = 4;
+    static constexpr std::size_t kMaxHolePlanes = 8;
 
     Renderer3D();
     ~Renderer3D();
@@ -221,8 +229,10 @@ public:
     void setSun(const SunLight& sun);
     void addPointLight(const PointLight3D& light);
     /// Adds a clip region for this frame and returns its id for
-    /// Material3D::clipRegion. Only the first kMaxClipPlanes planes are kept.
-    std::uint32_t addClipRegion(std::vector<Plane> planes);
+    /// Material3D::clipRegion. Only the first kMaxClipPlanes planes and
+    /// kMaxClipHoles holes are kept.
+    std::uint32_t addClipRegion(std::vector<Plane> planes,
+                                std::vector<std::vector<Plane>> holes = {});
     void draw(const Mesh& mesh, const Mat4& world, const Material3D& material = {});
     /// Draws every part of a model; `material.color` tints the parts' own colors.
     void draw(const Model& model, const Mat4& world, const Material3D& material = {});

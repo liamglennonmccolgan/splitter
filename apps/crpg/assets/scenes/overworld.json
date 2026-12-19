@@ -465,6 +465,28 @@
       }
     },
     {
+      "name": "wormhole A",
+      "Transform3D": {"position": {"x": 0.0, "y": -8.0, "z": 0.0}},
+      "Wormhole": {"target": "wormhole B", "width": 2.4, "height": 3.4},
+      "HyperBody": {
+        "position": {"x": 0.0, "y": -8.0, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
+      "name": "wormhole B",
+      "Transform3D": {
+        "position": {"x": -6.0, "y": -8.0, "z": 2.5},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      },
+      "Wormhole": {"width": 2.4, "height": 3.4},
+      "HyperBody": {
+        "position": {"x": -6.0, "y": -8.0, "z": 2.5},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0},
+        "crossesCells": false
+      }
+    },
+    {
       "name": "hero",
       "Transform3D": {"position": {"x": 0.0, "y": -9.5, "z": 5.0}},
       "Label3D": {"text": "Hero", "offset": {"x": 0.0, "y": 2.6, "z": 0.0}},
@@ -474,7 +496,8 @@
         "offset": {"x": 0.0, "y": 1.0, "z": 0.0}
       },
       "CharacterController": {},
-      "HyperBody": {"position": {"x": 0.0, "y": -9.5, "z": 5.0}}
+      "HyperBody": {"position": {"x": 0.0, "y": -9.5, "z": 5.0}},
+      "Script": {"path": "scripts/walk.lua"}
     }
   ]
 }

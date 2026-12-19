@@ -49,6 +49,14 @@ void registerNdimComponents(ComponentRegistry& registry) {
         .field("position", &HyperBody::position)
         .field("rotation", &HyperBody::rotation)
         .field("crossesCells", &HyperBody::crossesCells);
+    registry.add<Wormhole>("Wormhole")
+        .field("target", &Wormhole::target)
+        .field("width", &Wormhole::width)
+        .field("height", &Wormhole::height)
+        .field("sides", &Wormhole::sides)
+        .field("showRim", &Wormhole::showRim)
+        .field("rimColor", &Wormhole::rimColor)
+        .field("rimRadius", &Wormhole::rimRadius);
 }
 
 namespace {
@@ -92,6 +100,8 @@ void HyperSystem::reset() {
     m_placements.clear();
     m_placementOfCell.clear();
     m_bodies.clear();
+    m_wormholes.clear();
+    m_wormholeMouths.clear();
 }
 
 HyperStepResult HyperSystem::step(World& world, float dt) {
@@ -202,6 +212,8 @@ HyperStepResult HyperSystem::update(World& world, float dt, bool allowCrossing) 
 
     refreshSpace(world);
     if (!m_space || m_space->cellCount() == 0) {
+        m_wormholes.clear();
+        m_wormholeMouths.clear();
         return result;
     }
     HyperStructure& hs = *world.get<HyperStructure>(m_structure);
@@ -249,9 +261,13 @@ HyperStepResult HyperSystem::update(World& world, float dt, bool allowCrossing) 
         }
         if (allowCrossing && hb.crossesCells) {
             const auto cell = static_cast<std::uint32_t>(hb.cell);
+            // A mouth never passes through a wormhole (it would meet itself).
+            const bool mouth = world.has<Wormhole>(e);
             const ndim::HyperLocation loc =
-                from ? m_space->move(cell, *from, hb.position, hb.rotation)
-                     : m_space->move(cell, hb.position, hb.rotation);
+                !from   ? m_space->move(cell, hb.position, hb.rotation)
+                : mouth ? m_space->move(cell, *from, hb.position, hb.rotation)
+                        : ndim::moveThrough(*m_space, m_wormholes, cell, *from, hb.position,
+                                            hb.rotation);
             hb.cell = static_cast<int>(loc.cell);
             hb.position = loc.position;
             hb.rotation = loc.rotation;
@@ -290,11 +306,17 @@ HyperStepResult HyperSystem::update(World& world, float dt, bool allowCrossing) 
             if (!nearlyIdentity(jump)) {
                 result.jumps.push_back({p.entity, jump});
             }
-            if (p.entity == observer && result.rebased) {
-                result.rebase = jump;
+            if (p.entity == observer) {
+                result.observerJumped = true;
+                result.observerJump = jump;
+                if (result.rebased) {
+                    result.rebase = jump;
+                }
             }
         }
     }
+
+    rebuildWormholes(world);
 
     // Forget bodies that are gone.
     for (auto it = m_bodies.begin(); it != m_bodies.end();) {
@@ -306,6 +328,54 @@ HyperStepResult HyperSystem::update(World& world, float dt, bool allowCrossing) 
         }
     }
     return result;
+}
+
+void HyperSystem::rebuildWormholes(World& world) {
+    m_wormholes.clear();
+    m_wormholeMouths.clear();
+    const auto cellCount = static_cast<int>(m_space->cellCount());
+    auto inCell = [&](const HyperBody* hb) {
+        return hb != nullptr && hb->cell >= 0 && hb->cell < cellCount;
+    };
+    std::vector<Entity> paired;
+    auto isPaired = [&](Entity e) {
+        return std::find(paired.begin(), paired.end(), e) != paired.end();
+    };
+    world.each<Wormhole>([&](Entity e, Wormhole& mouth) {
+        if (mouth.target.empty() || isPaired(e)) {
+            return;
+        }
+        const Entity other = world.findByName(mouth.target);
+        if (!other.valid() || other == e || !world.has<Wormhole>(other) || isPaired(other)) {
+            return;
+        }
+        const HyperBody* a = world.get<HyperBody>(e);
+        const HyperBody* b = world.get<HyperBody>(other);
+        if (!inCell(a) || !inCell(b)) {
+            return;
+        }
+        m_wormholes.push_back(ndim::makeWormhole(
+            static_cast<std::uint32_t>(a->cell), rigid(a->position, normalize(a->rotation)),
+            static_cast<std::uint32_t>(b->cell), rigid(b->position, normalize(b->rotation)),
+            ndim::wormholeWindow(mouth.width, mouth.height, mouth.sides)));
+        m_wormholeMouths.push_back({e, other});
+        paired.push_back(e);
+        paired.push_back(other);
+    });
+}
+
+const ndim::Wormhole* HyperSystem::wormholeOf(Entity mouth, std::size_t* end) const {
+    for (std::size_t i = 0; i < m_wormholeMouths.size(); ++i) {
+        for (std::size_t k = 0; k < 2; ++k) {
+            if (m_wormholeMouths[i][k] == mouth) {
+                if (end != nullptr) {
+                    *end = k;
+                }
+                return &m_wormholes[i];
+            }
+        }
+    }
+    return nullptr;
 }
 
 } // namespace splitter

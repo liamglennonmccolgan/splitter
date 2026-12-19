@@ -198,11 +198,18 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_draws.clear();
 }
 
-std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes) {
+std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes,
+                                        std::vector<std::vector<Plane>> holes) {
     if (planes.size() > kMaxClipPlanes) {
         planes.resize(kMaxClipPlanes);
     }
-    m_frame.clipRegions.push_back({std::move(planes)});
+    // Dropping a plane would make a hole bigger, so drop the whole hole.
+    std::erase_if(
+        holes, [](const std::vector<Plane>& h) { return h.empty() || h.size() > kMaxHolePlanes; });
+    if (holes.size() > kMaxClipHoles) {
+        holes.resize(kMaxClipHoles);
+    }
+    m_frame.clipRegions.push_back({std::move(planes), std::move(holes)});
     return static_cast<std::uint32_t>(m_frame.clipRegions.size());
 }
 
@@ -255,7 +262,10 @@ void Renderer3D::addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t tri
     d.castShadows = material.castShadows;
     d.specular = material.specular;
     d.clipRegion = material.clipRegion <= m_frame.clipRegions.size() ? material.clipRegion : 0;
-    d.castShadows = d.castShadows && d.clipRegion == 0;
+    // A view through a portal is drawn once per view: only the direct view
+    // (no planes, perhaps holes) casts shadows.
+    d.castShadows = d.castShadows &&
+                    (d.clipRegion == 0 || m_frame.clipRegions[d.clipRegion - 1].planes.empty());
     m_draws.push_back(d);
 }
 

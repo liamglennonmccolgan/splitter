@@ -47,6 +47,8 @@ struct LightingUniforms {
     Vec4 pointPosition[Renderer3D::kMaxPointLights];
     Vec4 pointColor[Renderer3D::kMaxPointLights];
     Vec4 clipPlanes[Renderer3D::kMaxClipPlanes];
+    Vec4 holeCounts;
+    Vec4 holePlanes[Renderer3D::kMaxClipHoles * Renderer3D::kMaxHolePlanes];
 };
 
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -766,6 +768,24 @@ private:
             }
         }
         u.counts.y = static_cast<float>(count);
+        std::size_t holes = 0;
+        float holeCounts[Renderer3D::kMaxClipHoles] = {};
+        if (region != 0 && region <= frame.clipRegions.size()) {
+            for (const auto& hole : frame.clipRegions[region - 1].holes) {
+                if (holes == Renderer3D::kMaxClipHoles ||
+                    hole.size() > Renderer3D::kMaxHolePlanes) {
+                    break;
+                }
+                for (std::size_t i = 0; i < hole.size(); ++i) {
+                    const Plane& p = hole[i];
+                    u.holePlanes[holes * Renderer3D::kMaxHolePlanes + i] = {p.normal.x, p.normal.y,
+                                                                            p.normal.z, p.d};
+                }
+                holeCounts[holes++] = static_cast<float>(hole.size());
+            }
+        }
+        u.holeCounts = {holeCounts[0], holeCounts[1], holeCounts[2], holeCounts[3]};
+        u.counts.z = static_cast<float>(holes);
     }
 
     static LightingUniforms lightingFor(const Frame3D& frame, bool shadows) {

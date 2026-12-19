@@ -12,10 +12,12 @@
 
 #include "splitter/core/Math3D.hpp"
 #include "splitter/ndim/HyperSpace.hpp"
+#include "splitter/ndim/Wormhole.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace splitter::ndim {
@@ -34,6 +36,13 @@ struct PortalView {
     int depth = 0;
     /// Index of the view this one was seen through (-1 for the eye's cell).
     int parent = -1;
+    /// The wormhole (index into the list given to portalViews) whose mouth
+    /// this view looks through, or -1 for a cell face. A mouth sits inside its
+    /// cell, so the parent view must not draw what lies behind it: its `clip`
+    /// is a hole in the parent (see holes()).
+    int wormhole = -1;
+    /// Which of that wormhole's mouths (0 or 1) this view looks through.
+    int mouth = -1;
 };
 
 struct PortalViewOptions {
@@ -43,15 +52,28 @@ struct PortalViewOptions {
     std::size_t maxViews = 64;
     /// Most planes per view; a window with more edges keeps the longest ones.
     std::size_t maxPlanes = 12;
+    /// Most planes of a view through a wormhole mouth (that view is also a
+    /// hole in its parent, and holes have a smaller budget).
+    std::size_t maxMouthPlanes = 8;
 };
 
 /// The views seen by an eye at `eye` (world space) in cell `eyeCell`, whose
 /// frame is at `eyeCellToWorld`, looking through `frustum` (the camera's
 /// planes, normals inward; see Frustum). The first view is the eye's cell.
+/// Wormhole mouths are windows too, from either side.
 std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCell,
                                     const Mat4& eyeCellToWorld, Vec3 eye,
                                     const std::array<Plane, 6>& frustum,
-                                    const PortalViewOptions& options = {});
+                                    const PortalViewOptions& options = {},
+                                    std::span<const Wormhole> wormholes = {});
+
+/// The regions view `view` must not draw, because a wormhole mouth seen in it
+/// shows somewhere else there: the `clip` of each view through a mouth seen
+/// in this view, and, for a view through a cell face, those of the view it
+/// was seen through (a face is farther away than every mouth in its cell).
+/// The nearest come first; at most `maxHoles`.
+std::vector<std::vector<Plane>> holes(const std::vector<PortalView>& views, std::size_t view,
+                                      std::size_t maxHoles);
 
 /// Keeps the part of a convex polygon on the positive side of `plane`.
 std::vector<Vec3> clipPolygon(const std::vector<Vec3>& polygon, const Plane& plane);

@@ -61,12 +61,13 @@ void Game::applyHyperStep(const HyperStepResult& result) {
             cc->move = rotate(q, cc->move);
         }
     }
-    if (!result.rebased) {
+    if (!result.observerJumped) {
         return;
     }
     // Cameras live outside the hyperspace but look at it from the observer:
-    // turn them with the world so the view does not jump.
-    const Quat q = normalize(Quat::fromMatrix(result.rebase));
+    // turn them with it (through a face the whole world turns; through a
+    // wormhole only the observer moves) so the view does not jump.
+    const Quat q = normalize(Quat::fromMatrix(result.observerJump));
     const float yawDelta = yawOf(rotate(q, kForward));
     m_world.each<FirstPersonCamera>([&](Entity, FirstPersonCamera& rig) {
         const Vec3 f = rotate(q, rotate(Quat::fromEuler({rig.pitch, rig.yaw, 0.0f}), kForward));
@@ -74,11 +75,11 @@ void Game::applyHyperStep(const HyperStepResult& result) {
         rig.pitch = std::clamp(std::asin(clamp(f.y, -1.0f, 1.0f)), -rig.pitchLimit, rig.pitchLimit);
     });
     m_world.each<OrbitCamera>([&](Entity, OrbitCamera& rig) {
-        rig.focus = transformPoint(result.rebase, rig.focus);
+        rig.focus = transformPoint(result.observerJump, rig.focus);
         rig.yaw += yawDelta;
     });
     m_world.each<RtsCamera>([&](Entity, RtsCamera& rig) {
-        rig.focus = transformPoint(result.rebase, rig.focus);
+        rig.focus = transformPoint(result.observerJump, rig.focus);
         rig.yaw += yawDelta;
     });
 }
@@ -269,6 +270,29 @@ void Game::bindNdimScripts() {
         }
         call.pushJson(
             toJson(space->toGlobal(static_cast<std::uint32_t>(hb->cell), hb->position)).dump());
+    });
+    s.bind("ndim", "throat", [&hyper, needSpace](ScriptCall& call) {
+        const ndim::HyperSpace* space = needSpace(call);
+        if (space == nullptr) {
+            return;
+        }
+        std::size_t end = 0;
+        const ndim::Wormhole* wormhole = hyper.wormholeOf(call.entity(1), &end);
+        if (wormhole == nullptr) {
+            call.pushNil();
+            return;
+        }
+        const double samples = call.argCount() >= 2 ? call.number(2) : 32.0;
+        std::vector<ndim::VecN> points = ndim::wormholeThroat(
+            *space, *wormhole, static_cast<std::size_t>(std::clamp(samples, 2.0, 1024.0)));
+        if (end == 1) {
+            std::reverse(points.begin(), points.end()); // from this mouth to the other
+        }
+        json::Value out = json::Value::array();
+        for (const ndim::VecN& p : points) {
+            out.push_back(toJson(p));
+        }
+        call.pushJson(out.dump());
     });
     s.bind("ndim", "toWorld", [&hyper, needSpace, cellArg](ScriptCall& call) {
         const ndim::HyperSpace* space = needSpace(call);

@@ -205,8 +205,8 @@ private:
         std::swap(in, out);
     }
 
-    /// Clips a triangle against the clip region's planes and the near plane
-    /// (clip z >= 0), and queues the pieces.
+    /// Clips a triangle against the clip region's planes, its holes, and the
+    /// near plane (clip z >= 0), and queues the pieces.
     void clipAndAdd(const ClipVertex (&tri)[3], const ClipRegion3D* region, bool twoSided,
                     SDL_Texture* texture, Vec2 size) {
         m_poly.assign(std::begin(tri), std::end(tri));
@@ -219,9 +219,43 @@ private:
                 }
             }
         }
-        clipPolygon(m_poly, m_scratch, [](const ClipVertex& v) { return v.clip.z; });
-        for (std::size_t i = 1; i + 1 < m_poly.size(); ++i) {
-            addTriangle(m_poly[0], m_poly[i], m_poly[i + 1], twoSided, texture, size);
+        if (region == nullptr || region->holes.empty()) {
+            addPiece(m_poly, twoSided, texture, size);
+            return;
+        }
+        // Cut each hole out: the part outside a convex hole is the part
+        // outside its first plane, plus the part inside that and outside the
+        // second, and so on. What is left inside every plane is dropped.
+        std::vector<std::vector<ClipVertex>> pieces{m_poly};
+        for (const auto& hole : region->holes) {
+            std::vector<std::vector<ClipVertex>> kept;
+            for (std::vector<ClipVertex>& piece : pieces) {
+                for (const Plane& p : hole) {
+                    std::vector<ClipVertex> outside = piece;
+                    clipPolygon(outside, m_scratch,
+                                [&](const ClipVertex& v) { return -p.distanceTo(v.world); });
+                    if (outside.size() >= 3) {
+                        kept.push_back(std::move(outside));
+                    }
+                    clipPolygon(piece, m_scratch,
+                                [&](const ClipVertex& v) { return p.distanceTo(v.world); });
+                    if (piece.size() < 3) {
+                        break;
+                    }
+                }
+            }
+            pieces = std::move(kept);
+        }
+        for (std::vector<ClipVertex>& piece : pieces) {
+            addPiece(piece, twoSided, texture, size);
+        }
+    }
+
+    /// Clips a convex polygon against the near plane (clip z >= 0) and queues it.
+    void addPiece(std::vector<ClipVertex>& poly, bool twoSided, SDL_Texture* texture, Vec2 size) {
+        clipPolygon(poly, m_scratch, [](const ClipVertex& v) { return v.clip.z; });
+        for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
+            addTriangle(poly[0], poly[i], poly[i + 1], twoSided, texture, size);
         }
     }
 
