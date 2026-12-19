@@ -80,6 +80,36 @@ struct GltfDeleter {
     void operator()(cgltf_data* d) const { cgltf_free(d); }
 };
 
+/// Reads a glTF material's base color, metallic-roughness, normal, occlusion,
+/// and emissive values. `imageOf` loads a texture's image and returns its index.
+template <typename ImageOf>
+void readMaterial(const cgltf_material& m, ModelPart& part, const ImageOf& imageOf) {
+    if (m.has_pbr_metallic_roughness) {
+        const auto& pbr = m.pbr_metallic_roughness;
+        part.color = {pbr.base_color_factor[0], pbr.base_color_factor[1], pbr.base_color_factor[2],
+                      pbr.base_color_factor[3]};
+        part.image = imageOf(pbr.base_color_texture);
+        part.pbr.metallic = pbr.metallic_factor;
+        part.pbr.roughness = pbr.roughness_factor;
+        part.metallicRoughnessImage = imageOf(pbr.metallic_roughness_texture);
+    }
+    part.normalImage = imageOf(m.normal_texture);
+    if (part.normalImage >= 0) {
+        part.pbr.normalScale = m.normal_texture.scale;
+    }
+    part.occlusionImage = imageOf(m.occlusion_texture);
+    if (part.occlusionImage >= 0) {
+        part.pbr.occlusionStrength = m.occlusion_texture.scale;
+    }
+    part.emissiveImage = imageOf(m.emissive_texture);
+    float strength = 1.0f;
+    if (m.has_emissive_strength) {
+        strength = m.emissive_strength.emissive_strength;
+    }
+    part.pbr.emissive = {m.emissive_factor[0] * strength, m.emissive_factor[1] * strength,
+                         m.emissive_factor[2] * strength};
+}
+
 std::optional<ImageData> loadImage(const cgltf_image& image, const cgltf_options& options,
                                    std::string_view modelPath, const ModelFileReader& read) {
     if (image.buffer_view != nullptr) {
@@ -98,8 +128,11 @@ std::optional<ImageData> loadImage(const cgltf_image& image, const cgltf_options
         if (comma == std::string_view::npos) {
             return std::nullopt;
         }
-        const std::string_view base64 = uri.substr(comma + 8);
-        const cgltf_size size = base64.size() / 4 * 3;
+        std::string_view base64 = uri.substr(comma + 8);
+        while (!base64.empty() && base64.back() == '=') {
+            base64.remove_suffix(1); // cgltf's decoder rejects padding
+        }
+        const cgltf_size size = base64.size() * 3 / 4;
         void* data = nullptr;
         if (cgltf_load_buffer_base64(&options, size, base64.data(), &data) !=
             cgltf_result_success) {
@@ -441,22 +474,24 @@ std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view asset
             const cgltf_primitive& prim = node.mesh->primitives[p];
             ModelPart part;
             part.node = nodeIndex.at(&node);
-            if (prim.material != nullptr && prim.material->has_pbr_metallic_roughness) {
-                const auto& pbr = prim.material->pbr_metallic_roughness;
-                part.color = {pbr.base_color_factor[0], pbr.base_color_factor[1],
-                              pbr.base_color_factor[2], pbr.base_color_factor[3]};
-                const cgltf_texture* tex = pbr.base_color_texture.texture;
-                if (tex != nullptr && tex->image != nullptr) {
-                    const auto found = imageIndex.find(tex->image);
-                    if (found != imageIndex.end()) {
-                        part.image = found->second;
-                    } else if (auto image =
-                                   loadImage(*tex->image, options, assetPath, readFileFn)) {
-                        part.image = static_cast<int>(model.images.size());
-                        imageIndex.emplace(tex->image, part.image);
-                        model.images.push_back(std::move(*image));
+            if (prim.material != nullptr) {
+                readMaterial(*prim.material, part, [&](const cgltf_texture_view& view) {
+                    const cgltf_texture* tex = view.texture;
+                    if (tex == nullptr || tex->image == nullptr) {
+                        return -1;
                     }
-                }
+                    if (const auto found = imageIndex.find(tex->image); found != imageIndex.end()) {
+                        return found->second;
+                    }
+                    auto image = loadImage(*tex->image, options, assetPath, readFileFn);
+                    if (!image) {
+                        return -1;
+                    }
+                    const int index = static_cast<int>(model.images.size());
+                    imageIndex.emplace(tex->image, index);
+                    model.images.push_back(std::move(*image));
+                    return index;
+                });
             }
             if (!readPrimitive(prim, transform, part, node.skin != nullptr)) {
                 continue;

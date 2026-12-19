@@ -23,13 +23,35 @@ struct MeshRenderer {
     bool castShadows = true;
     /// Ignore lights: draw in flat color (markers, effects, UI in the world).
     bool unlit = false;
-    /// Strength of highlights, 0 to 1.
-    float specular = 0.25f;
+    /// Reflectance of non-metals, 0 to 1: 0.5 is typical (4% head-on), 0
+    /// has no highlights, 1 is gemstone-bright.
+    float specular = 0.5f;
     bool visible = true;
     /// Moves the mesh in the entity's own space, before scaling. For example,
     /// {0, 1, 0} stands the 2 m "capsule" on the entity's position, for
     /// characters whose position is at their feet.
     Vec3 offset;
+    /// Physically based surface for built-in shapes (and model files when
+    /// `useModelMaterials` is off): 0 metallic is plastic, wood, or stone; 1 is
+    /// bare metal. Roughness 0 is a mirror, 1 fully matte.
+    float metallic = 0.0f;
+    float roughness = 0.5f;
+    /// Light the surface gives off (black for none), times `emissiveStrength`.
+    Color emissive{0.0f, 0.0f, 0.0f, 1.0f};
+    float emissiveStrength = 1.0f;
+    /// Optional PNGs that replace the model's own maps: a tangent-space normal
+    /// map, a metallic-roughness map (G: roughness, B: metallic, scaling the
+    /// values above), an ambient occlusion map (R), and an emissive map.
+    std::string normalMap;
+    std::string metallicRoughnessMap;
+    std::string occlusionMap;
+    std::string emissiveMap;
+    /// Repeats every texture this many times across each face (tiles on a
+    /// floor scaled to 24 m, for example).
+    Vec2 uvScale{1.0f, 1.0f};
+    /// Model files: use each part's own metallic, roughness, and emissive
+    /// values from the file. Off, the values above apply to every part.
+    bool useModelMaterials = true;
 };
 
 /// Makes the entity a 3D camera, looking along its forward (-Z) axis.

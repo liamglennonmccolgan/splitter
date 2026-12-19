@@ -102,7 +102,7 @@ public:
                 continue;
             }
             SDL_Texture* texture = nullptr;
-            if (const auto t = m_textures.find(batch.texture); t != m_textures.end()) {
+            if (const auto t = m_textures.find(batch.surface.texture); t != m_textures.end()) {
                 texture = t->second;
             }
             for (const Instance3D& instance : batch.instances) {
@@ -115,17 +115,69 @@ public:
     }
 
 private:
+    // The GPU shader's physically based model, per vertex and without maps.
+    static float specularLobe(float ndh, float ndl, float ndv, float roughness) {
+        const float a = roughness * roughness;
+        const float a2 = a * a;
+        const float d = ndh * ndh * (a2 - 1.0f) + 1.0f;
+        const float gv = ndl * std::sqrt(ndv * ndv * (1.0f - a2) + a2);
+        const float gl = ndv * std::sqrt(ndl * ndl * (1.0f - a2) + a2);
+        return a2 / (d * d) * 0.5f / std::max(gv + gl, 1e-5f); // times pi, as on the GPU
+    }
+
+    static Vec3 environmentBrdf(Vec3 f0, float roughness, float ndv) {
+        const float rx = -roughness + 1.0f;
+        const float ry = -0.0275f * roughness + 0.0425f;
+        const float rz = -0.572f * roughness + 1.04f;
+        const float rw = 0.022f * roughness - 0.04f;
+        const float a004 = std::min(rx * rx, std::exp2(-9.28f * ndv)) * rx + ry;
+        const float a = -1.04f * a004 + rz;
+        const float b = 1.04f * a004 + rw;
+        return f0 * a + Vec3{b, b, b};
+    }
+
     SDL_FColor shade(const Frame3D& frame, Vec3 position, Vec3 normal, Color base,
                      const Batch3D& batch) const {
-        Vec3 lit{base.r, base.g, base.b};
-        if (!batch.unlit) {
+        const Surface3D& surface = batch.surface;
+        const Vec3 albedo{base.r, base.g, base.b};
+        Vec3 lit = albedo;
+        if (!surface.unlit) {
             const Vec3 n = normalize(normal);
+            const Vec3 v = normalize(frame.view.eye - position);
+            const float metallic = std::clamp(surface.pbr.metallic, 0.0f, 1.0f);
+            const float roughness = std::clamp(surface.pbr.roughness, 0.045f, 1.0f);
+            const float r0 = 0.16f * surface.specular * surface.specular;
+            const Vec3 f0 = lerp(Vec3{r0, r0, r0}, albedo, metallic);
+            const Vec3 diffuse = albedo * (1.0f - metallic);
+            const float ndv = std::max(dot(n, v), 1e-4f);
             const Color& a = frame.view.ambient;
-            const float sky = 0.65f + 0.35f * n.y;
-            Vec3 sum{a.r * sky, a.g * sky, a.b * sky};
+            auto hemisphere = [&](Vec3 d) {
+                const float sky = 0.65f + 0.35f * d.y;
+                return Vec3{a.r * sky, a.g * sky, a.b * sky};
+            };
+            const Vec3 r = n * (2.0f * dot(n, v)) - v;
+            const Color& c = frame.view.clearColor;
+            const Vec3 sky =
+                max(Vec3{std::pow(c.r, 2.2f), std::pow(c.g, 2.2f), std::pow(c.b, 2.2f)},
+                    Vec3{a.r, a.g, a.b});
+            const float up = std::clamp((r.y + 0.15f) / 0.4f, 0.0f, 1.0f);
+            const Vec3 mirror = lerp(Vec3{a.r, a.g, a.b} * 0.5f, sky, up * up * (3.0f - 2.0f * up));
+            const Vec3 env = lerp(mirror, hemisphere(r), roughness * roughness);
+            lit = mul(diffuse, hemisphere(n)) + mul(environmentBrdf(f0, roughness, ndv), env);
+            auto light = [&](Vec3 l, Vec3 radiance) {
+                const float ndl = dot(n, l);
+                if (ndl <= 0.0f) {
+                    return;
+                }
+                const Vec3 h = normalize(l + v);
+                const float vdh = std::max(dot(v, h), 0.0f);
+                const float k = std::pow(1.0f - vdh, 5.0f);
+                const Vec3 f = f0 + (Vec3{1.0f, 1.0f, 1.0f} - f0) * k;
+                const Vec3 spec = f * specularLobe(std::max(dot(n, h), 0.0f), ndl, ndv, roughness);
+                lit += mul(mul(Vec3{1.0f, 1.0f, 1.0f} - f, diffuse) + spec, radiance) * ndl;
+            };
             const SunLight& sun = frame.sun;
-            const float ndl = std::max(0.0f, dot(n, -sun.direction));
-            sum += Vec3{sun.color.r, sun.color.g, sun.color.b} * (ndl * sun.intensity);
+            light(-sun.direction, Vec3{sun.color.r, sun.color.g, sun.color.b} * sun.intensity);
             for (const PointLight3D& p : frame.pointLights) {
                 const Vec3 toLight = p.position - position;
                 const float d = length(toLight);
@@ -134,11 +186,10 @@ private:
                 }
                 float falloff = 1.0f - d / p.range;
                 falloff *= falloff;
-                const float pndl = std::max(0.0f, dot(n, toLight / d));
-                sum += Vec3{p.color.r, p.color.g, p.color.b} * (pndl * falloff * p.intensity);
+                light(toLight / d, Vec3{p.color.r, p.color.g, p.color.b} * (falloff * p.intensity));
             }
-            lit = mul(lit, sum);
         }
+        lit += surface.pbr.emissive;
         if (frame.view.fogDensity > 0.0f) {
             const float visibility =
                 std::exp(-frame.view.fogDensity * distance(frame.view.eye, position));
@@ -182,8 +233,10 @@ private:
             }
             const Vec3 world = transformPoint(instance.world, position);
             const Vec3 normal = transformDirection(normalMatrix, localNormal);
-            m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
-                                  shade(frame, world, normal, instance.color, batch), v.uv});
+            m_vertices.push_back(
+                {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
+                 shade(frame, world, normal, instance.color, batch),
+                 Vec2{v.uv.x * batch.surface.uvScale.x, v.uv.y * batch.surface.uvScale.y}});
         }
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             if (m_triangles.size() >= kMaxTriangles) {

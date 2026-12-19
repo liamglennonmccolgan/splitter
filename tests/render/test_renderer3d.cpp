@@ -255,7 +255,7 @@ TEST_CASE("the software backend clips triangles to a draw's clip region") {
         frame.clipRegions.push_back({{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}}); // keep x >= 0
         Batch3D floorBatch;
         floorBatch.mesh = 1;
-        floorBatch.unlit = true;
+        floorBatch.surface.unlit = true;
         floorBatch.clipRegion = 1;
         floorBatch.instances.push_back({Mat4::identity(), {0.6f, 0.6f, 0.6f, 1.0f}});
         frame.batches = {floorBatch};

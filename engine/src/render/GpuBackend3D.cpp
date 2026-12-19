@@ -52,6 +52,9 @@ struct LightingUniforms {
     Vec4 cameraPosition;
     Vec4 shadowParams;
     Vec4 material;
+    Vec4 surface;
+    Vec4 emissive;
+    Vec4 sky;
     Vec4 counts;
     Vec4 pointPosition[Renderer3D::kMaxPointLights];
     Vec4 pointColor[Renderer3D::kMaxPointLights];
@@ -103,6 +106,7 @@ public:
         }
         destroyTargets();
         releaseIf(m_white);
+        releaseIf(m_flatNormal);
         releaseIf(m_shadowMap);
         if (m_instanceBuffer != nullptr) {
             SDL_ReleaseGPUBuffer(m_device, m_instanceBuffer);
@@ -137,9 +141,11 @@ public:
         }
         const ImageData white{1, 1, {255, 255, 255, 255}};
         m_white = uploadTexture(white);
+        const ImageData flat{1, 1, {128, 128, 255, 255}}; // a normal map that changes nothing
+        m_flatNormal = uploadTexture(flat);
         m_shadowMap = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, detail::kShadowMapSize,
                                     detail::kShadowMapSize, true);
-        if (m_white == nullptr || m_shadowMap == nullptr) {
+        if (m_white == nullptr || m_flatNormal == nullptr || m_shadowMap == nullptr) {
             return false;
         }
         // Clear the shadow map once, so it is valid to sample before the first shadow pass.
@@ -471,7 +477,7 @@ private:
         SDL_GPUShader* skinnedVert =
             makeShader(SPLITTER_SHADER(kMeshSkinnedVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 2);
         SDL_GPUShader* meshFrag =
-            makeShader(SPLITTER_SHADER(kMeshFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
+            makeShader(SPLITTER_SHADER(kMeshFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 1);
         SDL_GPUShader* shadowVert =
             makeShader(SPLITTER_SHADER(kShadowVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         SDL_GPUShader* skinnedShadowVert =
@@ -842,18 +848,31 @@ private:
             const Batch3D& batch = frame.batches[i];
             bindFor(cmd, pass, frame, batch, batch.transparent ? m_transparent : m_opaque,
                     batch.transparent ? m_skinnedTransparent : m_skinnedOpaque, bound);
-            SDL_GPUTexture* albedo = m_white;
-            if (batch.texture != 0) {
-                if (const auto t = m_textures.find(batch.texture); t != m_textures.end()) {
-                    albedo = t->second;
+            const Surface3D& surface = batch.surface;
+            auto textureOr = [&](std::uint32_t id, SDL_GPUTexture* fallback) {
+                if (id != 0) {
+                    if (const auto t = m_textures.find(id); t != m_textures.end()) {
+                        return t->second;
+                    }
                 }
-            }
-            const SDL_GPUTextureSamplerBinding samplers[2] = {
-                {albedo, m_linearSampler},
-                {m_shadowMap, m_shadowSampler},
+                return fallback;
             };
-            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
-            lighting.material = {batch.unlit ? 1.0f : 0.0f, 0.0f, batch.specular, 0.0f};
+            SDL_GPUTexture* normal = textureOr(surface.normalTexture, nullptr);
+            const SDL_GPUTextureSamplerBinding samplers[6] = {
+                {textureOr(surface.texture, m_white), m_linearSampler},
+                {m_shadowMap, m_shadowSampler},
+                {normal != nullptr ? normal : m_flatNormal, m_linearSampler},
+                {textureOr(surface.metallicRoughnessTexture, m_white), m_linearSampler},
+                {textureOr(surface.occlusionTexture, m_white), m_linearSampler},
+                {textureOr(surface.emissiveTexture, m_white), m_linearSampler},
+            };
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 6);
+            const PbrFactors& pbr = surface.pbr;
+            lighting.material = {surface.unlit ? 1.0f : 0.0f, pbr.metallic, pbr.roughness,
+                                 surface.specular};
+            lighting.surface = {pbr.normalScale, pbr.occlusionStrength,
+                                normal != nullptr ? 1.0f : 0.0f, surface.uvScale.x};
+            lighting.emissive = {pbr.emissive.x, pbr.emissive.y, pbr.emissive.z, surface.uvScale.y};
             setClipPlanes(lighting, frame, batch.clipRegion);
             SDL_PushGPUFragmentUniformData(cmd, 0, &lighting, sizeof(lighting));
             drawBatch(pass, batch, offsets[i]);
@@ -882,6 +901,8 @@ private:
                       sun.color.b * sun.intensity, 0.0f};
         const Color& a = frame.view.ambient;
         u.ambient = {a.r, a.g, a.b, 0.0f};
+        const Color& sky = frame.view.clearColor; // seen on screen, so gamma-encoded
+        u.sky = {std::pow(sky.r, 2.2f), std::pow(sky.g, 2.2f), std::pow(sky.b, 2.2f), 0.0f};
         const Color& f = frame.view.fogColor;
         u.fog = {f.r, f.g, f.b, frame.view.fogDensity};
         u.cameraPosition = {frame.view.eye.x, frame.view.eye.y, frame.view.eye.z, 1.0f};
@@ -915,6 +936,7 @@ private:
     SDL_GPUSampler* m_linearSampler = nullptr;
     SDL_GPUSampler* m_shadowSampler = nullptr;
     SDL_GPUTexture* m_white = nullptr;
+    SDL_GPUTexture* m_flatNormal = nullptr;
     SDL_GPUTexture* m_shadowMap = nullptr;
 
     SDL_GPUTexture* m_color = nullptr;

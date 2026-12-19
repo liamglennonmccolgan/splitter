@@ -212,6 +212,19 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         material.unlit = mr.unlit;
         material.castShadows = mr.castShadows;
         material.specular = mr.specular;
+        material.metallic = mr.metallic;
+        material.roughness = mr.roughness;
+        material.emissive = Vec3{mr.emissive.r, mr.emissive.g, mr.emissive.b} * mr.emissiveStrength;
+        auto map = [&](const std::string& path) {
+            return path.empty() ? nullptr : assets.texture(path);
+        };
+        material.normalTexture = map(mr.normalMap);
+        material.metallicRoughnessTexture = map(mr.metallicRoughnessMap);
+        material.occlusionTexture = map(mr.occlusionMap);
+        material.emissiveTexture = map(mr.emissiveMap);
+        material.uvScale = mr.uvScale;
+        // Built-in shapes have no file materials (and no rig).
+        material.useModelFactors = mr.useModelMaterials && model->rig != nullptr;
         Mat4 matrix = blended(world, e, now, alpha).matrix();
         if (lengthSquared(mr.offset) > 0.0f) {
             matrix = matrix * Mat4::translation(mr.offset);

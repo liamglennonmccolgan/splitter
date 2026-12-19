@@ -88,6 +88,12 @@ struct Model {
         Color color;
         /// Index into `textures`, or -1.
         int texture = -1;
+        PbrFactors pbr;
+        /// Indices into `textures`, or -1 (see ModelPart).
+        int normalTexture = -1;
+        int metallicRoughnessTexture = -1;
+        int occlusionTexture = -1;
+        int emissiveTexture = -1;
         /// The rig node it hangs from, or -1 (see ModelPart).
         int node = -1;
         /// The rig skin it follows, or -1 for a rigid part.
@@ -140,15 +146,47 @@ struct Material3D {
     /// Multiplies the mesh or model color. Alpha below 1 draws the object
     /// blended, after opaque objects.
     Color color;
+    /// Textures replace a model's own when set.
     const Texture3D* texture = nullptr;
+    const Texture3D* normalTexture = nullptr;
+    const Texture3D* metallicRoughnessTexture = nullptr; ///< G: roughness, B: metallic
+    const Texture3D* occlusionTexture = nullptr;         ///< R
+    const Texture3D* emissiveTexture = nullptr;
     bool unlit = false;
     bool castShadows = true;
-    /// Strength of highlights, 0 to 1.
-    float specular = 0.25f;
+    /// Reflectance of non-metals, 0 to 1 (0.5 is typical: 4% at head-on view).
+    float specular = 0.5f;
+    /// Used for meshes, and for models when `useModelFactors` is false.
+    float metallic = 0.0f;
+    float roughness = 0.5f;
+    Vec3 emissive;
+    float normalScale = 1.0f;
+    float occlusionStrength = 1.0f;
+    /// Multiplies texture coordinates, to repeat textures.
+    Vec2 uvScale{1.0f, 1.0f};
+    /// Models: keep each part's own metallic, roughness, emissive, and map
+    /// strengths from its file. False uses the values above for every part.
+    bool useModelFactors = true;
     /// A clip region from Renderer3D::addClipRegion: only the part of the
     /// draw inside it is drawn. 0 draws everything. Clipped draws cast no
     /// shadows (they are views through portals, drawn more than once).
     std::uint32_t clipRegion = 0;
+};
+
+/// Everything about a batch's surface besides its instances' colors:
+/// texture ids (0 for none) and physically based factors.
+struct Surface3D {
+    std::uint32_t texture = 0; ///< base color
+    std::uint32_t normalTexture = 0;
+    std::uint32_t metallicRoughnessTexture = 0;
+    std::uint32_t occlusionTexture = 0;
+    std::uint32_t emissiveTexture = 0;
+    bool unlit = false;
+    float specular = 0.5f;
+    PbrFactors pbr;
+    Vec2 uvScale{1.0f, 1.0f};
+
+    [[nodiscard]] bool operator<(const Surface3D& other) const;
 };
 
 /// A convex region of space: the points on the positive side of every plane
@@ -179,10 +217,8 @@ struct Batch3D {
     std::uint32_t mesh = 0;
     /// Index into Frame3D::palettes for a skinned mesh, or -1.
     int palette = -1;
-    std::uint32_t texture = 0; ///< 0 means untextured
-    bool unlit = false;
+    Surface3D surface;
     bool transparent = false;
-    float specular = 0.25f;
     /// Index into Frame3D::clipRegions plus one; 0 for none.
     std::uint32_t clipRegion = 0;
     std::vector<Instance3D> instances;
@@ -271,18 +307,17 @@ private:
     void releaseMesh(std::uint32_t id);
     void releaseTexture(std::uint32_t id);
     void addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles, const Mat4& world,
-                 const Material3D& material, Color tint, std::uint32_t texture, int palette = -1);
+                 const Material3D& material, Color tint, const Surface3D& surface,
+                 int palette = -1);
     [[nodiscard]] Mat4 fitSunShadow() const;
 
     struct Draw {
         std::uint32_t mesh = 0;
-        std::uint32_t texture = 0;
+        Surface3D surface;
         Aabb worldBounds;
         std::size_t triangles = 0;
         Instance3D instance;
-        bool unlit = false;
         bool castShadows = true;
-        float specular = 0.25f;
         int palette = -1;
         std::uint32_t clipRegion = 0;
     };

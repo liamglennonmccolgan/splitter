@@ -41,10 +41,11 @@ JOINTS = [
 ]
 
 BODY, LIMB, DARK = 0, 1, 2
+# Name, base color, metallic, roughness, emissive (glTF metallic-roughness).
 MATERIALS = [
-    ("body", (0.3, 0.5, 0.85, 1.0)),
-    ("limb", (0.82, 0.84, 0.88, 1.0)),
-    ("visor", (0.08, 0.1, 0.14, 1.0)),
+    ("body", (0.3, 0.5, 0.85, 1.0), 0.0, 0.35, (0.0, 0.0, 0.0)),    # glossy paint
+    ("limb", (0.82, 0.84, 0.88, 1.0), 1.0, 0.35, (0.0, 0.0, 0.0)),  # brushed steel
+    ("visor", (0.08, 0.1, 0.14, 1.0), 0.0, 0.15, (0.2, 0.7, 1.0)),  # glowing glass
 ]
 
 # Boxes in model space (the bind pose): center, size, material, then either
@@ -281,9 +282,11 @@ def main():
         "meshes": [{"name": "robot", "primitives": primitives}],
         "skins": [{"joints": [i + 1 for i in range(len(JOINTS))], "inverseBindMatrices": ibm,
                    "skeleton": 1}],
-        "materials": [{"name": n, "pbrMetallicRoughness": {"baseColorFactor": list(c),
-                                                           "metallicFactor": 0.0}}
-                      for n, c in MATERIALS],
+        "materials": [{"name": n,
+                       "pbrMetallicRoughness": {"baseColorFactor": list(c), "metallicFactor": m,
+                                                "roughnessFactor": r},
+                       "emissiveFactor": list(e)}
+                      for n, c, m, r, e in MATERIALS],
         "animations": animations,
         "accessors": buf.accessors,
         "bufferViews": buf.views,

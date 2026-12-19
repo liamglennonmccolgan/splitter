@@ -42,6 +42,10 @@ when they pass locally. Nothing reruns on main after a merge.
 - Things made of parts are parents with children (`World::setParent`, nested
   `"children"` in files). Systems keep reading `Transform2D`/`Transform3D`,
   which is always the world transform; never add parent logic to a system.
+- Surface looks are PBR materials: glTF materials in the model file, or
+  `MeshRenderer` fields (`metallic`, `roughness`, `emissive`, `normalMap`,
+  `metallicRoughnessMap`, `occlusionMap`, `emissiveMap`, `uvScale`). Don't fake
+  shininess or glow with extra lights or textures baked with lighting.
 - Animated characters are glTF models with skins and clips, played by an
   `Animator` (`anim.play` in Lua), or by an `AnimationStateMachine` running a
   `*.anim.json` graph (`anim.set`/`anim.trigger` from Lua) once there are more

@@ -342,10 +342,11 @@ or a glTF file), `Camera3D`, `DirectionalLight`, `PointLight`, and
    - **GPU** (SDL GPU: Vulkan, Direct3D 12, Metal): uploads all instances to
      one buffer, renders a 2048x2048 sun shadow map fitted to a sphere around
      the visible area (texel-snapped so shadows do not shimmer), then draws the
-     scene with per-pixel light, 3x3 PCF shadows, Blinn-Phong highlights, and
+     scene with per-pixel PBR light (see "Materials"), 3x3 PCF shadows, and
      exponential fog into an off-screen target. One instanced draw call per
      batch keeps RTS-sized crowds cheap.
-   - **Software** (any `SDL_Renderer`): per-vertex lighting, near-plane
+   - **Software** (any `SDL_Renderer`): per-vertex lighting (the same PBR
+     model, without normal, metallic-roughness, occlusion, or emissive maps), near-plane
      clipping, back-to-front triangle sorting, no shadows. Correct enough to
      play and test with; it is the fallback, not a target.
    - **None** (headless): nothing is drawn.
@@ -358,6 +359,21 @@ GPU device: `Renderer2D` creates it and an SDL GPU renderer on top of it.
 Lighting is computed in linear color and gamma-encoded at the end; textures are
 treated as sRGB. Transparent objects (color alpha below 1) are drawn after
 opaque ones, blended, without sorting between them.
+
+**Materials.** Surfaces use the metallic-roughness PBR model of glTF 2.0:
+base color (map times color), `metallic`, `roughness`, `specular` (dielectric
+reflectance, 0.5 = 4%), `emissive` (times `emissiveStrength`), and maps for
+normals, metallic-roughness (glTF's G = roughness, B = metallic), ambient
+occlusion (R), and emission. Lights use GGX with correlated Smith visibility
+and Schlick Fresnel. glTF files bring their materials (including
+`KHR_materials_emissive_strength`); a `MeshRenderer`'s own maps and factors
+override or multiply them, and `useModelMaterials: false` ignores the file's
+factors. `uvScale` tiles every map. Choices made for now: tangents come from
+screen-space derivatives (the `TANGENT` attribute is not read), and there is
+no image-based lighting yet: ambient light is a sky/ground hemisphere and
+reflections show the clear color above the horizon and the ambient color
+below it. Environment maps belong with lighting and post-processing.
+`tools/make_pbr_textures.py` writes the FPS sample's tile maps.
 
 **Clip regions.** `Renderer3D::addClipRegion(planes)` registers up to
 `kMaxClipPlanes` (12) planes, and a draw that names the region shows only
@@ -830,4 +846,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; then PBR materials, lighting and post-processing, particles, networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; then lighting and post-processing, particles, networking.

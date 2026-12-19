@@ -20,6 +20,20 @@ struct ImageData {
     std::vector<std::uint8_t> rgba;
 };
 
+/// Physically based material values, as glTF defines them (metallic-roughness).
+struct PbrFactors {
+    /// 0 for dielectrics (plastic, wood, stone), 1 for bare metal.
+    float metallic = 0.0f;
+    /// 0 is mirror-smooth, 1 is fully rough.
+    float roughness = 0.5f;
+    /// Light the surface gives off, linear RGB (may exceed 1 for strong glows).
+    Vec3 emissive;
+    /// Strength of the normal map's bumps.
+    float normalScale = 1.0f;
+    /// How much the occlusion map darkens ambient light (0 to 1).
+    float occlusionStrength = 1.0f;
+};
+
 /// One mesh of a model with a single material. A rigid part has its node's
 /// rest transform applied, so it is in the model's own space; a skinned part
 /// (`skin` >= 0) is in bind space and placed by its joints.
@@ -29,6 +43,14 @@ struct ModelPart {
     Color color;
     /// Index into ModelData::images for the base color texture, or -1.
     int image = -1;
+    PbrFactors pbr;
+    /// Indices into ModelData::images, or -1: a tangent-space normal map, a
+    /// metallic-roughness map (G: roughness, B: metallic), an occlusion map
+    /// (R), and an emissive map.
+    int normalImage = -1;
+    int metallicRoughnessImage = -1;
+    int occlusionImage = -1;
+    int emissiveImage = -1;
     /// The node the part hangs from (index into ModelRig::nodes), so an
     /// animated node moves it.
     int node = -1;
