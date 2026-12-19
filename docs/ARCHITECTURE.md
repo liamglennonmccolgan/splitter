@@ -327,24 +327,27 @@ never lost or double-counted when frames and simulation steps do not line up.
 
 A game opts in with `"graphics": "3d"` in `game.json`. The scene is plain
 components on entities with a `Transform3D`: `MeshRenderer` (a built-in shape
-or a glTF file), `Camera3D`, `DirectionalLight`, `PointLight`, and
-`Environment` (ambient light and fog). Each frame:
+or a glTF file), `Camera3D`, `DirectionalLight`, `PointLight`, `SpotLight`,
+`Environment` (ambient light, sky, and fog), and `PostProcess`. Each frame:
 
 1. **Extraction** (`renderWorld3D`) reads those components, blending
    transforms by `fixedAlpha()`, and submits draws to `Renderer3D`.
 2. **Culling and batching** (`Renderer3D::endFrame`) drops draws outside the
-   camera's frustum, keeps the 8 nearest visible point lights, and groups draws
-   by mesh and material into instanced batches, opaque first. Shadow casters
-   are culled against the sun's view instead, since an object off screen can
-   still cast a shadow onto it. This step is backend-independent, so headless
+   camera's frustum, keeps the 8 nearest visible point and spot lights, and
+   groups draws by mesh and material into instanced batches, opaque first.
+   Shadow casters are culled against the sun's view instead, since an object
+   off screen can still cast a shadow onto it, and against each point or spot
+   light's shadow views. This step is backend-independent, so headless
    tests check it through `Renderer3D::stats()` and `frame()`.
 3. **Drawing** by one backend:
    - **GPU** (SDL GPU: Vulkan, Direct3D 12, Metal): uploads all instances to
      one buffer, renders a 2048x2048 sun shadow map fitted to a sphere around
-     the visible area (texel-snapped so shadows do not shimmer), then draws the
-     scene with per-pixel PBR light (see "Materials"), 3x3 PCF shadows, and
-     exponential fog into an off-screen target. One instanced draw call per
-     batch keeps RTS-sized crowds cheap.
+     the visible area (texel-snapped so shadows do not shimmer) and the point
+     and spot light shadow atlas, then draws the sky and the scene with
+     per-pixel PBR light (see "Materials"), 3x3 PCF shadows, and exponential
+     fog into an HDR (16-bit float) target, and post-processes that into the
+     8-bit image (see "Lighting and post-processing"). One instanced draw call
+     per batch keeps RTS-sized crowds cheap.
    - **Software** (any `SDL_Renderer`): per-vertex lighting (the same PBR
      model, without normal, metallic-roughness, occlusion, or emissive maps), near-plane
      clipping, back-to-front triangle sorting, no shadows. Correct enough to
@@ -356,8 +359,9 @@ In a window the 3D image is drawn by the 2D renderer as its first layer
 (`Renderer2D::drawScreenRect`) draw on top with no extra work. Both share one
 GPU device: `Renderer2D` creates it and an SDL GPU renderer on top of it.
 
-Lighting is computed in linear color and gamma-encoded at the end; textures are
-treated as sRGB. Transparent objects (color alpha below 1) are drawn after
+Lighting is computed in linear color, tone mapped, and gamma-encoded at the
+end; textures and colors people pick (clear color, sky colors) are treated as
+sRGB. Transparent objects (color alpha below 1) are drawn after
 opaque ones, blended, without sorting between them.
 
 **Materials.** Surfaces use the metallic-roughness PBR model of glTF 2.0:
@@ -368,12 +372,42 @@ occlusion (R), and emission. Lights use GGX with correlated Smith visibility
 and Schlick Fresnel. glTF files bring their materials (including
 `KHR_materials_emissive_strength`); a `MeshRenderer`'s own maps and factors
 override or multiply them, and `useModelMaterials: false` ignores the file's
-factors. `uvScale` tiles every map. Choices made for now: tangents come from
-screen-space derivatives (the `TANGENT` attribute is not read), and there is
-no image-based lighting yet: ambient light is a sky/ground hemisphere and
-reflections show the clear color above the horizon and the ambient color
-below it. Environment maps belong with lighting and post-processing.
-`tools/make_pbr_textures.py` writes the FPS sample's tile maps.
+factors. `uvScale` tiles every map. Tangents come from screen-space
+derivatives (the `TANGENT` attribute is not read). Ambient light and
+reflections come from the sky (see below). `tools/make_pbr_textures.py` writes
+the FPS sample's tile maps.
+
+**Lighting and post-processing.**
+
+- *Lights*: one `DirectionalLight` (the sun), and up to 8 `PointLight`s and
+  `SpotLight`s per frame (the nearest to the camera). Spot lights shine along
+  the entity's forward axis with a soft edge between `innerAngle` and
+  `outerAngle`. Any of them can cast shadows: point and spot lights share a
+  2048x2048 atlas of 16 tiles (`Renderer3D::kShadowAtlasTiles`), one per spot
+  light and six per point light (a cube, one perspective view per face),
+  handed out nearest light first; lights past the budget still light, without
+  shadows. Lookups use a normal offset and 3x3 PCF.
+- *Skies* (`render/Sky.hpp`): `Environment.sky` is "color" (the camera's
+  clear color behind the scene and the `ambient` color as light, as before),
+  "gradient" (a procedural sky with a sun disk placed where the
+  `DirectionalLight` shines from), or "image" (an equirectangular .hdr, .png,
+  or .jpg). Gradient and image skies are drawn behind the scene and light it:
+  diffuse light from 9 spherical-harmonic coefficients, reflections from a
+  chain of halved, box-filtered copies picked by roughness (a cheap stand-in
+  for GGX prefiltering). `skyIntensity` scales both; `skyRotation` turns the
+  sky. The gradient is rebuilt only when its inputs (including the sun's
+  direction) change; image skies hot-reload.
+- *Post-processing* (`PostProcess` component, or its defaults when there is
+  none): exposure, then tone mapping (Khronos PBR Neutral by default, which
+  leaves colors up to about 0.8 alone; ACES, Reinhard, or none), bloom
+  (13-tap downsample and tent upsample chain, Jimenez 2014, with a soft
+  threshold), screen-space ambient occlusion (a depth prepass, 16 samples at
+  half resolution, blurred, applied to ambient light only), and FXAA. Each
+  pass is skipped when its strength is 0.
+- The software backend (and so the web build) applies exposure and tone
+  mapping per vertex, lights with spot cones and sky light, and fills the
+  background with the sky's color; it draws no shadows, sky image, bloom,
+  ambient occlusion, or FXAA.
 
 **Clip regions.** `Renderer3D::addClipRegion(planes)` registers up to
 `kMaxClipPlanes` (12) planes, and a draw that names the region shows only
@@ -846,4 +880,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; then lighting and post-processing, particles, networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; then particles, networking.

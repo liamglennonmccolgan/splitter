@@ -99,12 +99,12 @@ TEST_CASE("only the nearest visible point lights are kept") {
     Renderer3D r;
     r.beginFrame(testView());
     for (int i = 0; i < 12; ++i) {
-        r.addPointLight({{static_cast<float>(i), 0.0f, 0.0f}, {}, 1.0f, 2.0f});
+        r.addLight({{static_cast<float>(i), 0.0f, 0.0f}, {}, 1.0f, 2.0f});
     }
-    r.addPointLight({{0.0f, 0.0f, 50.0f}, {}, 1.0f, 2.0f}); // behind the camera
+    r.addLight({{0.0f, 0.0f, 50.0f}, {}, 1.0f, 2.0f}); // behind the camera
     r.endFrame();
-    CHECK(r.stats().pointLights == Renderer3D::kMaxPointLights);
-    CHECK(r.frame().pointLights[0].position.x == doctest::Approx(0.0f));
+    CHECK(r.stats().lights == Renderer3D::kMaxLights);
+    CHECK(r.frame().lights[0].position.x == doctest::Approx(0.0f));
 }
 
 TEST_CASE("models draw every part with their own colors, tinted") {

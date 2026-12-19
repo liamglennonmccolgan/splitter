@@ -21,6 +21,9 @@ public:
     virtual void destroyMesh(std::uint32_t id) = 0;
     virtual bool createTexture(std::uint32_t id, const ImageData& image) = 0;
     virtual void destroyTexture(std::uint32_t id) = 0;
+    virtual bool createEnvironment(std::uint32_t id,
+                                   std::shared_ptr<const EnvironmentData> data) = 0;
+    virtual void destroyEnvironment(std::uint32_t id) = 0;
     [[nodiscard]] virtual Vec2 outputSize() const = 0;
     virtual void render(const Frame3D& frame) = 0;
     virtual std::optional<ImageData> readPixels() { return std::nullopt; }

@@ -1,18 +1,21 @@
 #pragma once
-// The 3D renderer: meshes, models, a sun with shadows, point lights, fog.
+// The 3D renderer: meshes, models, a sun, point and spot lights (all with
+// optional shadows), skies with image-based lighting, fog, and
+// post-processing (HDR tone mapping, bloom, ambient occlusion, anti-aliasing).
 //
 // It picks one of three backends at init():
 //   - GPU: the SDL GPU API (Vulkan, Direct3D 12, or Metal). Instanced draws,
-//     shadow mapping, per-pixel lighting.
+//     shadow mapping, per-pixel lighting, an HDR image post-processed to the screen.
 //   - Software: SDL_Renderer triangles, sorted back to front, lit per vertex,
-//     no shadows. Used when no GPU device is available (CI machines, old
-//     drivers), so every game still runs and shows its scene.
+//     no shadows, sky, or post effects besides exposure and tone mapping. Used when no GPU device
+//     is available (CI machines, old drivers), so every game still runs and shows its scene.
 //   - None (headless): nothing is drawn, but culling, batching, and stats
 //     still happen, so tests can check what would be drawn.
 
 #include "splitter/core/Math3D.hpp"
 #include "splitter/render/Mesh.hpp"
 #include "splitter/render/Model.hpp"
+#include "splitter/render/Sky.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -79,6 +82,29 @@ private:
     int m_height = 0;
 };
 
+/// A sky uploaded for image-based lighting (see render/Sky.hpp). Move-only, like Mesh.
+class EnvironmentMap3D {
+public:
+    EnvironmentMap3D() = default;
+    ~EnvironmentMap3D();
+    EnvironmentMap3D(EnvironmentMap3D&& other) noexcept;
+    EnvironmentMap3D& operator=(EnvironmentMap3D&& other) noexcept;
+    EnvironmentMap3D(const EnvironmentMap3D&) = delete;
+    EnvironmentMap3D& operator=(const EnvironmentMap3D&) = delete;
+
+    [[nodiscard]] std::uint32_t id() const { return m_id; }
+    /// The CPU copy: blurred levels and diffuse light.
+    [[nodiscard]] const EnvironmentData& data() const { return *m_data; }
+
+private:
+    friend class Renderer3D;
+    void release();
+
+    Renderer3D* m_owner = nullptr;
+    std::uint32_t m_id = 0;
+    std::shared_ptr<const EnvironmentData> m_data = std::make_shared<EnvironmentData>();
+};
+
 struct ModelPose;
 
 /// A loaded model: its meshes, base colors, textures, and rig.
@@ -109,6 +135,30 @@ struct Model {
     std::vector<std::vector<Mat4>> restPalettes;
 };
 
+/// How the lit scene becomes the final image. The GPU backend renders in
+/// high dynamic range and applies all of it; the software backend applies
+/// exposure and tone mapping only.
+struct PostProcess3D {
+    enum class Tonemap { None, Neutral, Aces, Reinhard };
+    enum class Antialiasing { None, Fxaa };
+
+    /// Multiplies the scene's light before tone mapping (2 is one stop brighter).
+    float exposure = 1.0f;
+    /// Neutral (Khronos PBR Neutral) keeps colors up to about 0.8 unchanged and
+    /// rolls brighter light off smoothly; Aces is filmic and more contrasty;
+    /// None clips at white.
+    Tonemap tonemap = Tonemap::Neutral;
+    /// Glow around light brighter than `bloomThreshold`; 0 turns bloom off.
+    float bloom = 0.04f;
+    float bloomThreshold = 1.0f;
+    /// Darkening of ambient light in creases and corners (screen-space
+    /// ambient occlusion); 0 turns it off.
+    float ambientOcclusion = 0.6f;
+    /// How far, in meters, occluders count.
+    float aoRadius = 0.5f;
+    Antialiasing antialiasing = Antialiasing::Fxaa;
+};
+
 /// Camera and environment for one frame.
 struct View3D {
     Mat4 view;
@@ -120,6 +170,13 @@ struct View3D {
     Color fogColor{0.45f, 0.58f, 0.75f, 1.0f};
     /// 0 disables fog; 0.02 fades distant objects noticeably by 100 m.
     float fogDensity = 0.0f;
+    /// An EnvironmentMap3D id, or 0. With one, the sky is drawn behind the
+    /// scene (if `showSky`) and provides the ambient light and reflections
+    /// (times `environmentIntensity`) in place of `ambient` and `clearColor`.
+    std::uint32_t environment = 0;
+    float environmentIntensity = 1.0f;
+    bool showSky = true;
+    PostProcess3D post;
 };
 
 /// The directional light (one per frame).
@@ -133,12 +190,25 @@ struct SunLight {
     float shadowDistance = 40.0f;
 };
 
-struct PointLight3D {
+/// A light at a point: shining every way, or a spot light when `outerAngle` is set.
+struct LocalLight3D {
     Vec3 position;
     Color color;
     float intensity = 1.0f;
     /// Light fades to nothing at this distance.
     float range = 8.0f;
+    /// Spot lights: the direction the cone points, and its half-angles in
+    /// degrees: full light inside `innerAngle`, fading to none at `outerAngle`.
+    /// An `outerAngle` of 0 makes a point light.
+    Vec3 direction{0.0f, -1.0f, 0.0f};
+    float innerAngle = 0.0f;
+    float outerAngle = 0.0f;
+    bool shadows = false;
+    /// Set by endFrame(): the first of this light's shadow views
+    /// (Frame3D::localShadows), or -1. Point lights use six in a row.
+    int shadowView = -1;
+
+    [[nodiscard]] bool spot() const { return outerAngle > 0.0f; }
 };
 
 /// How one draw looks.
@@ -201,8 +271,9 @@ struct RenderStats3D {
     std::size_t visible = 0;   ///< draws that passed frustum culling
     std::size_t batches = 0;   ///< instanced draw calls in the main pass
     std::size_t shadowCasters = 0;
-    std::size_t pointLights = 0;
-    std::size_t triangles = 0; ///< triangles in visible draws
+    std::size_t lights = 0;      ///< point and spot lights kept
+    std::size_t shadowViews = 0; ///< point and spot light shadow views rendered
+    std::size_t triangles = 0;   ///< triangles in visible draws
 };
 
 /// One instance in a batch.
@@ -224,12 +295,22 @@ struct Batch3D {
     std::vector<Instance3D> instances;
 };
 
+/// One shadow map tile of a point or spot light: a spot light has one, a
+/// point light six (one per cube face, in the order +X, -X, +Y, -Y, +Z, -Z).
+struct ShadowView3D {
+    Mat4 viewProjection;
+    /// Tile index in the shadow atlas (kShadowAtlasTiles a side).
+    int tile = 0;
+    std::vector<Batch3D> batches;
+};
+
 /// Everything a backend needs to draw one frame. Built by endFrame().
 struct Frame3D {
     View3D view;
     SunLight sun;
     Mat4 lightViewProjection;
-    std::vector<PointLight3D> pointLights;
+    std::vector<LocalLight3D> lights;
+    std::vector<ShadowView3D> localShadows;
     std::vector<Batch3D> batches;       ///< visible, opaque first
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
     /// Joint matrices (model space) of each skinned draw.
@@ -241,8 +322,13 @@ class Renderer3D {
 public:
     enum class Backend { None, Gpu, Software };
 
-    /// Most point lights affecting one frame; the nearest to the camera win.
-    static constexpr std::size_t kMaxPointLights = 8;
+    /// Most point and spot lights affecting one frame; the nearest to the camera win.
+    static constexpr std::size_t kMaxLights = 8;
+    /// Point and spot light shadows share an atlas of this many tiles a side
+    /// (16 tiles of 512x512): a spot light takes one, a point light six. Lights
+    /// nearest the camera get theirs first; the rest light without shadows.
+    static constexpr int kShadowAtlasTiles = 4;
+    static constexpr int kShadowTileSize = 512;
     /// Most planes in one clip region; extra planes are dropped.
     static constexpr std::size_t kMaxClipPlanes = 12;
 
@@ -267,11 +353,12 @@ public:
     [[nodiscard]] Mesh createMesh(MeshData data);
     [[nodiscard]] Texture3D createTexture(const ImageData& image);
     [[nodiscard]] Model createModel(const ModelData& data);
+    [[nodiscard]] EnvironmentMap3D createEnvironment(std::shared_ptr<const EnvironmentData> data);
 
     /// Starts collecting a frame.
     void beginFrame(const View3D& view);
     void setSun(const SunLight& sun);
-    void addPointLight(const PointLight3D& light);
+    void addLight(const LocalLight3D& light);
     /// Adds a clip region for this frame and returns its id for
     /// Material3D::clipRegion. Only the first kMaxClipPlanes planes are kept.
     std::uint32_t addClipRegion(std::vector<Plane> planes);
@@ -304,8 +391,10 @@ public:
 private:
     friend class Mesh;
     friend class Texture3D;
+    friend class EnvironmentMap3D;
     void releaseMesh(std::uint32_t id);
     void releaseTexture(std::uint32_t id);
+    void releaseEnvironment(std::uint32_t id);
     void addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles, const Mat4& world,
                  const Material3D& material, Color tint, const Surface3D& surface,
                  int palette = -1);

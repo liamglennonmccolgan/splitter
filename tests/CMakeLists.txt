@@ -18,6 +18,7 @@ add_executable(splitter_tests
     render/test_animation.cpp
     render/test_animation_graph.cpp
     render/test_pbr.cpp
+    render/test_lighting.cpp
     camera/test_camera_rigs.cpp
     physics/test_physics.cpp
     physics/test_physics2d.cpp

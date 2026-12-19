@@ -25,8 +25,10 @@
       "name": "environment",
       "Environment": {
         "fogColor": {"r": 0.55, "g": 0.7, "b": 0.9, "a": 1.0},
-        "fogDensity": 0.01
-      }
+        "fogDensity": 0.01,
+        "sky": "gradient"
+      },
+      "PostProcess": {"bloom": 0.06}
     },
     {
       "name": "floor",
@@ -376,7 +378,7 @@
         "color": {"r": 0.3, "g": 0.6, "b": 1.0, "a": 0.6},
         "castShadows": false,
         "emissive": {"r": 0.2, "g": 0.5, "b": 1.0, "a": 1.0},
-        "emissiveStrength": 0.6
+        "emissiveStrength": 3.0
       },
       "Collider": {"size": {"x": 1.0, "y": 20.0, "z": 1.0}, "trigger": true},
       "Script": {"path": "scripts/pad.lua"}
@@ -386,7 +388,21 @@
       "Transform3D": {"position": {"x": -8.0, "y": 3.0, "z": -6.0}},
       "PointLight": {
         "color": {"r": 1.0, "g": 0.7, "b": 0.4, "a": 1.0},
-        "intensity": 3.0
+        "intensity": 3.0,
+        "shadows": true
+      }
+    },
+    {
+      "name": "spotlight",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 7.0, "z": -1.0},
+        "rotation": {"x": -65.0, "y": 0.0, "z": 0.0}
+      },
+      "SpotLight": {
+        "intensity": 3.0,
+        "range": 16.0,
+        "innerAngle": 18.0,
+        "outerAngle": 28.0
       }
     },
     {

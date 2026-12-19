@@ -19,6 +19,7 @@ class World;
 class AssetManager;
 class HyperSystem;
 struct AnimationGraph;
+struct Environment;
 
 /// Where an entity was before the latest simulation step, for smooth
 /// rendering between steps (see PreviousTransform2D). Not registered.
@@ -47,6 +48,12 @@ public:
     /// cannot be loaded. Reloading the file gives a new graph.
     [[nodiscard]] std::shared_ptr<const AnimationGraph> animationGraph(std::string_view assetPath);
 
+    /// The sky for an Environment component: built from its gradient (with
+    /// the sun of `sun`, if any) or its image, and rebuilt only when they
+    /// change. nullptr for a "color" sky or an image that cannot be loaded.
+    [[nodiscard]] const EnvironmentMap3D* environment(const Environment& environment,
+                                                      const SunLight* sun);
+
     /// A mesh rebuilt by code (projected N-dimensional faces, for example),
     /// kept under `key` until replaced. Returns nullptr for empty data.
     const Mesh* dynamicMesh(std::uint64_t key, MeshData data);
@@ -60,11 +67,15 @@ private:
     AssetCache<Model> m_models;
     AssetCache<Texture3D> m_textures;
     AssetCache<std::shared_ptr<const AnimationGraph>> m_graphs;
+    AssetCache<std::shared_ptr<const SkyImage>> m_skyImages;
+    EnvironmentMap3D m_environment;
+    std::string m_environmentKey;
     std::map<std::uint64_t, Mesh> m_dynamic;
 };
 
-/// Submits one frame: the first Camera3D, the first Environment and
-/// DirectionalLight, every PointLight, and every visible MeshRenderer.
+/// Submits one frame: the first Camera3D, the first Environment (and its sky),
+/// PostProcess, and DirectionalLight, every PointLight and SpotLight, and every
+/// visible MeshRenderer.
 /// `alpha` blends transforms from the previous step (0) to the current one (1).
 /// `view`, if given, replaces the Camera3D's view, projection, eye, and clear
 /// color (an editor camera); the Environment still sets ambient light and fog.
@@ -73,6 +84,10 @@ private:
 /// HyperShapes are drawn either way.
 bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
                    const View3D* view = nullptr, const HyperSystem* hyper = nullptr);
+
+struct PostProcess;
+/// The renderer's settings for a PostProcess component (names resolved, values clamped).
+[[nodiscard]] PostProcess3D postProcess3D(const PostProcess& post);
 
 /// Transform3D blended between the previous and current simulation step.
 Mat4 blendedMatrix(World& world, Entity entity, float alpha);

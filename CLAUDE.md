@@ -46,6 +46,11 @@ when they pass locally. Nothing reruns on main after a merge.
   `MeshRenderer` fields (`metallic`, `roughness`, `emissive`, `normalMap`,
   `metallicRoughnessMap`, `occlusionMap`, `emissiveMap`, `uvScale`). Don't fake
   shininess or glow with extra lights or textures baked with lighting.
+- Scene lighting and the final look are components: `DirectionalLight`,
+  `PointLight`, `SpotLight` (each with `shadows`), `Environment` (`sky`:
+  "color", "gradient", or "image" for image-based lighting), and `PostProcess`
+  (exposure, tone mapping, bloom, ambient occlusion, FXAA). Render
+  passes go in `GpuBackend3D.cpp` as full-screen shaders.
 - Animated characters are glTF models with skins and clips, played by an
   `Animator` (`anim.play` in Lua), or by an `AnimationStateMachine` running a
   `*.anim.json` graph (`anim.set`/`anim.trigger` from Lua) once there are more

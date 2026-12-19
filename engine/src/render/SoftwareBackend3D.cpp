@@ -6,6 +6,7 @@
 // any SDL renderer, including SDL's pure-software one, so a 3D game always
 // shows its scene even without a GPU.
 #include "render/Backend3D.hpp"
+#include "render/Tonemap.hpp"
 #include "splitter/core/Log.hpp"
 
 #include <SDL3/SDL.h>
@@ -77,6 +78,13 @@ public:
         }
     }
 
+    bool createEnvironment(std::uint32_t id, std::shared_ptr<const EnvironmentData> data) override {
+        m_environments[id] = std::move(data);
+        return true;
+    }
+
+    void destroyEnvironment(std::uint32_t id) override { m_environments.erase(id); }
+
     [[nodiscard]] Vec2 outputSize() const override {
         // The viewport, which is the whole output unless Renderer2D narrowed it.
         SDL_Rect area{};
@@ -88,10 +96,27 @@ public:
 
     void render(const Frame3D& frame) override {
         const Vec2 size = outputSize();
-        const Color& clear = frame.view.clearColor;
+        m_environment = nullptr;
+        if (const auto e = m_environments.find(frame.view.environment);
+            e != m_environments.end() && !e->second->levels.empty()) {
+            m_environment = e->second.get();
+        }
+        Color clear = frame.view.clearColor;
+        if (m_environment != nullptr && frame.view.showSky) {
+            // No sky is drawn here: fill with the sky's average color ahead of the camera.
+            const Vec3 forward{-frame.view.view.at(2, 0), 0.0f, -frame.view.view.at(2, 2)};
+            const Vec3 sky = detail::tonemap(
+                sampleEnvironment(*m_environment, forward + Vec3{0.0f, 0.3f, 0.0f},
+                                  static_cast<float>(m_environment->levels.size())) *
+                    frame.view.environmentIntensity,
+                frame.view.post);
+            clear = {encode(sky.x), encode(sky.y), encode(sky.z), 1.0f};
+        } else {
+            // The clear color is a display color: it skips exposure and tone mapping.
+            clear = {encode(clear.r), encode(clear.g), encode(clear.b), 1.0f};
+        }
         SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_NONE);
-        SDL_SetRenderDrawColorFloat(m_renderer, encode(clear.r), encode(clear.g), encode(clear.b),
-                                    1.0f);
+        SDL_SetRenderDrawColorFloat(m_renderer, clear.r, clear.g, clear.b, 1.0f);
         SDL_RenderFillRect(m_renderer, nullptr);
 
         m_triangles.clear();
@@ -136,6 +161,23 @@ private:
         return f0 * a + Vec3{b, b, b};
     }
 
+public:
+    /// How much of a spot light's cone reaches along `toLight` (1 for point lights).
+    static float spotFactor(const LocalLight3D& light, Vec3 toLight) {
+        if (!light.spot()) {
+            return 1.0f;
+        }
+        const float cosAngle = dot(-toLight, light.direction);
+        const float cosOuter = std::cos(degreesToRadians(light.outerAngle));
+        const float cosInner = std::cos(degreesToRadians(light.innerAngle));
+        if (cosInner - cosOuter <= 1e-5f) {
+            return cosAngle >= cosOuter ? 1.0f : 0.0f;
+        }
+        const float t = std::clamp((cosAngle - cosOuter) / (cosInner - cosOuter), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+
+private:
     SDL_FColor shade(const Frame3D& frame, Vec3 position, Vec3 normal, Color base,
                      const Batch3D& batch) const {
         const Surface3D& surface = batch.surface;
@@ -151,19 +193,30 @@ private:
             const Vec3 diffuse = albedo * (1.0f - metallic);
             const float ndv = std::max(dot(n, v), 1e-4f);
             const Color& a = frame.view.ambient;
-            auto hemisphere = [&](Vec3 d) {
-                const float sky = 0.65f + 0.35f * d.y;
-                return Vec3{a.r * sky, a.g * sky, a.b * sky};
-            };
             const Vec3 r = n * (2.0f * dot(n, v)) - v;
-            const Color& c = frame.view.clearColor;
-            const Vec3 sky =
-                max(Vec3{std::pow(c.r, 2.2f), std::pow(c.g, 2.2f), std::pow(c.b, 2.2f)},
-                    Vec3{a.r, a.g, a.b});
-            const float up = std::clamp((r.y + 0.15f) / 0.4f, 0.0f, 1.0f);
-            const Vec3 mirror = lerp(Vec3{a.r, a.g, a.b} * 0.5f, sky, up * up * (3.0f - 2.0f * up));
-            const Vec3 env = lerp(mirror, hemisphere(r), roughness * roughness);
-            lit = mul(diffuse, hemisphere(n)) + mul(environmentBrdf(f0, roughness, ndv), env);
+            Vec3 ambient;
+            Vec3 env;
+            if (m_environment != nullptr) {
+                const float k = frame.view.environmentIntensity;
+                ambient = irradianceAt(m_environment->irradiance, n) * k;
+                const float top = static_cast<float>(m_environment->levels.size() - 1);
+                env = sampleEnvironment(*m_environment, r, roughness * top) * k;
+            } else {
+                auto hemisphere = [&](Vec3 d) {
+                    const float sky = 0.65f + 0.35f * d.y;
+                    return Vec3{a.r * sky, a.g * sky, a.b * sky};
+                };
+                const Color& c = frame.view.clearColor;
+                const Vec3 sky =
+                    max(Vec3{std::pow(c.r, 2.2f), std::pow(c.g, 2.2f), std::pow(c.b, 2.2f)},
+                        Vec3{a.r, a.g, a.b});
+                const float up = std::clamp((r.y + 0.15f) / 0.4f, 0.0f, 1.0f);
+                const Vec3 mirror =
+                    lerp(Vec3{a.r, a.g, a.b} * 0.5f, sky, up * up * (3.0f - 2.0f * up));
+                ambient = hemisphere(n);
+                env = lerp(mirror, hemisphere(r), roughness * roughness);
+            }
+            lit = mul(diffuse, ambient) + mul(environmentBrdf(f0, roughness, ndv), env);
             auto light = [&](Vec3 l, Vec3 radiance) {
                 const float ndl = dot(n, l);
                 if (ndl <= 0.0f) {
@@ -178,7 +231,7 @@ private:
             };
             const SunLight& sun = frame.sun;
             light(-sun.direction, Vec3{sun.color.r, sun.color.g, sun.color.b} * sun.intensity);
-            for (const PointLight3D& p : frame.pointLights) {
+            for (const LocalLight3D& p : frame.lights) {
                 const Vec3 toLight = p.position - position;
                 const float d = length(toLight);
                 if (d >= p.range || d <= 1e-4f) {
@@ -186,6 +239,7 @@ private:
                 }
                 float falloff = 1.0f - d / p.range;
                 falloff *= falloff;
+                falloff *= spotFactor(p, toLight / d);
                 light(toLight / d, Vec3{p.color.r, p.color.g, p.color.b} * (falloff * p.intensity));
             }
         }
@@ -196,6 +250,7 @@ private:
             const Color& f = frame.view.fogColor;
             lit = lerp(Vec3{f.r, f.g, f.b}, lit, visibility);
         }
+        lit = detail::tonemap(lit, frame.view.post);
         return {encode(lit.x), encode(lit.y), encode(lit.z), base.a};
     }
 
@@ -355,6 +410,9 @@ private:
     SDL_Renderer* m_renderer;
     std::unordered_map<std::uint32_t, std::shared_ptr<const MeshData>> m_meshes;
     std::unordered_map<std::uint32_t, SDL_Texture*> m_textures;
+    std::unordered_map<std::uint32_t, std::shared_ptr<const EnvironmentData>> m_environments;
+    /// This frame's sky, or null.
+    const EnvironmentData* m_environment = nullptr;
     std::vector<ClipVertex> m_vertices;
     std::vector<ClipVertex> m_poly;
     std::vector<ClipVertex> m_scratch;

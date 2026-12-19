@@ -1,9 +1,12 @@
 // The SDL GPU backend for Renderer3D: Vulkan, Direct3D 12, or Metal.
 //
 // Each frame: upload every instance (model matrix + color) into one buffer,
-// render the sun's shadow map, then render the scene into an off-screen color
-// target. In a window, that target is wrapped as an SDL_Texture and drawn by
-// the 2D renderer underneath sprites and UI.
+// render the sun's shadow map and the point and spot light shadow atlas,
+// optionally a depth prepass for ambient occlusion, then the sky and the
+// scene into an HDR target. Post-processing (bloom, tone mapping, FXAA)
+// turns that into the final 8-bit color target. In a window, that target is
+// wrapped as an SDL_Texture and drawn by the 2D renderer underneath sprites
+// and UI.
 #include "render/Backend3D.hpp"
 #include "render/ShaderCompilerD3D.hpp"
 #include "splitter/core/Log.hpp"
@@ -12,25 +15,40 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include <unordered_map>
 
 namespace splitter::detail {
 
 namespace {
 
+#include "render/shaders/generated/ao_blur_frag.inl"
+#include "render/shaders/generated/bloom_down_frag.inl"
+#include "render/shaders/generated/bloom_up_frag.inl"
+#include "render/shaders/generated/fullscreen_vert.inl"
+#include "render/shaders/generated/fxaa_frag.inl"
 #include "render/shaders/generated/mesh_frag.inl"
 #include "render/shaders/generated/mesh_skinned_vert.inl"
 #include "render/shaders/generated/mesh_vert.inl"
+#include "render/shaders/generated/post_frag.inl"
 #include "render/shaders/generated/shadow_frag.inl"
 #include "render/shaders/generated/shadow_skinned_vert.inl"
 #include "render/shaders/generated/shadow_vert.inl"
+#include "render/shaders/generated/sky_frag.inl"
+#include "render/shaders/generated/ssao_frag.inl"
 
 static_assert(sizeof(Vertex3D) == 32, "vertex layout must match mesh.vert");
 static_assert(sizeof(Instance3D) == 80, "instance layout must match mesh.vert");
 static_assert(sizeof(SkinWeights) == 24, "skin layout must match mesh_skinned.vert");
+
+constexpr std::size_t kMaxShadowViews =
+    static_cast<std::size_t>(Renderer3D::kShadowAtlasTiles * Renderer3D::kShadowAtlasTiles);
+constexpr std::uint32_t kAtlasSize =
+    static_cast<std::uint32_t>(Renderer3D::kShadowAtlasTiles * Renderer3D::kShadowTileSize);
 
 /// Vertex uniforms (mesh_skinned.vert `Skin`), std140.
 struct SkinUniforms {
@@ -56,12 +74,57 @@ struct LightingUniforms {
     Vec4 emissive;
     Vec4 sky;
     Vec4 counts;
-    Vec4 pointPosition[Renderer3D::kMaxPointLights];
-    Vec4 pointColor[Renderer3D::kMaxPointLights];
+    Vec4 environment;
+    Vec4 screen;
+    Vec4 irradiance[9];
+    Vec4 lightPosition[Renderer3D::kMaxLights];
+    Vec4 lightColor[Renderer3D::kMaxLights];
+    Vec4 lightSpot[Renderer3D::kMaxLights];
+    Vec4 lightCone[Renderer3D::kMaxLights];
+    Mat4 shadowViews[kMaxShadowViews];
     Vec4 clipPlanes[Renderer3D::kMaxClipPlanes];
 };
 
+/// Uniforms of the sky, SSAO, and post-processing passes (std140).
+struct SkyUniforms {
+    Mat4 inverseViewProjection;
+    Vec4 params;
+};
+struct AoUniforms {
+    Mat4 projection;
+    Mat4 inverseProjection;
+    Vec4 params;
+};
+struct PassUniforms {
+    Vec4 params;
+};
+
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+/// The scene is lit into this, then tone mapped into kColorFormat.
+constexpr SDL_GPUTextureFormat kHdrFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+/// Bloom halves the image this many times at most.
+constexpr std::size_t kMaxBloomLevels = 6;
+
+/// IEEE half-precision bits of a float (round toward zero, clamped to the finite range).
+std::uint16_t toHalf(float value) {
+    const auto bits = std::bit_cast<std::uint32_t>(value);
+    const auto sign = static_cast<std::uint16_t>((bits >> 16) & 0x8000u);
+    const float magnitude = std::fabs(value);
+    if (!(magnitude == magnitude)) {
+        return static_cast<std::uint16_t>(sign | 0x7E00u); // NaN
+    }
+    if (magnitude >= 65504.0f) {
+        return static_cast<std::uint16_t>(sign | 0x7BFFu);
+    }
+    if (magnitude < 6.1035156e-05f) {
+        // Subnormal: magnitude / 2^-24.
+        return static_cast<std::uint16_t>(sign |
+                                          static_cast<std::uint16_t>(magnitude * 16777216.0f));
+    }
+    const std::uint32_t exponent = ((bits >> 23) & 0xFFu) - 127u + 15u;
+    const std::uint32_t mantissa = (bits >> 13) & 0x3FFu;
+    return static_cast<std::uint16_t>(sign | (exponent << 10) | mantissa);
+}
 
 struct ShaderSource {
     const unsigned char* spirv;
@@ -75,6 +138,12 @@ struct ShaderSource {
     ShaderSource {                                                                                 \
         name##Spirv, sizeof(name##Spirv), name##Msl, name##Hlsl, sizeof(name##Hlsl) - 1            \
     }
+
+struct GpuEnvironment {
+    SDL_GPUTexture* texture = nullptr;
+    std::uint32_t levels = 0;
+    std::array<Vec3, 9> irradiance{};
+};
 
 struct GpuMesh {
     SDL_GPUBuffer* vertices = nullptr;
@@ -104,23 +173,31 @@ public:
         for (auto& [id, texture] : m_textures) {
             SDL_ReleaseGPUTexture(m_device, texture);
         }
+        for (auto& [id, environment] : m_environments) {
+            SDL_ReleaseGPUTexture(m_device, environment.texture);
+        }
         destroyTargets();
         releaseIf(m_white);
         releaseIf(m_flatNormal);
+        releaseIf(m_blackEnvironment);
         releaseIf(m_shadowMap);
+        releaseIf(m_shadowAtlas);
         if (m_instanceBuffer != nullptr) {
             SDL_ReleaseGPUBuffer(m_device, m_instanceBuffer);
         }
         if (m_instanceTransfer != nullptr) {
             SDL_ReleaseGPUTransferBuffer(m_device, m_instanceTransfer);
         }
-        for (SDL_GPUGraphicsPipeline* p : {m_opaque, m_transparent, m_shadow, m_skinnedOpaque,
-                                           m_skinnedTransparent, m_skinnedShadow}) {
+        for (SDL_GPUGraphicsPipeline* p :
+             {m_opaque, m_transparent, m_shadow, m_depthOnly, m_skinnedOpaque, m_skinnedTransparent,
+              m_skinnedShadow, m_skinnedDepthOnly, m_sky, m_ssao, m_aoBlur, m_bloomDown, m_bloomUp,
+              m_post, m_fxaa}) {
             if (p != nullptr) {
                 SDL_ReleaseGPUGraphicsPipeline(m_device, p);
             }
         }
-        for (SDL_GPUSampler* s : {m_linearSampler, m_shadowSampler}) {
+        for (SDL_GPUSampler* s :
+             {m_linearSampler, m_shadowSampler, m_clampSampler, m_environmentSampler}) {
             if (s != nullptr) {
                 SDL_ReleaseGPUSampler(m_device, s);
             }
@@ -145,12 +222,18 @@ public:
         m_flatNormal = uploadTexture(flat);
         m_shadowMap = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, detail::kShadowMapSize,
                                     detail::kShadowMapSize, true);
-        if (m_white == nullptr || m_flatNormal == nullptr || m_shadowMap == nullptr) {
+        m_shadowAtlas = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, kAtlasSize, kAtlasSize, true);
+        EnvironmentData black;
+        black.levels.push_back(SkyImage{1, 1, {0.0f, 0.0f, 0.0f}});
+        m_blackEnvironment = uploadEnvironment(black).texture;
+        if (m_white == nullptr || m_flatNormal == nullptr || m_shadowMap == nullptr ||
+            m_shadowAtlas == nullptr || m_blackEnvironment == nullptr) {
             return false;
         }
-        // Clear the shadow map once, so it is valid to sample before the first shadow pass.
+        // Clear the shadow maps once, so they are valid to sample before the first shadow pass.
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
-        clearShadowMap(cmd);
+        clearDepth(cmd, m_shadowMap);
+        clearDepth(cmd, m_shadowAtlas);
         SDL_SubmitGPUCommandBuffer(cmd);
         return true;
     }
@@ -249,6 +332,24 @@ public:
         }
     }
 
+    bool createEnvironment(std::uint32_t id, std::shared_ptr<const EnvironmentData> data) override {
+        const GpuEnvironment environment = uploadEnvironment(*data);
+        if (environment.texture == nullptr) {
+            return false;
+        }
+        destroyEnvironment(id);
+        m_environments[id] = environment;
+        return true;
+    }
+
+    void destroyEnvironment(std::uint32_t id) override {
+        const auto it = m_environments.find(id);
+        if (it != m_environments.end()) {
+            SDL_ReleaseGPUTexture(m_device, it->second.texture);
+            m_environments.erase(it);
+        }
+    }
+
     [[nodiscard]] Vec2 outputSize() const override {
         if (m_present != nullptr) {
             // The viewport, which is the whole output unless Renderer2D narrowed it.
@@ -272,15 +373,30 @@ public:
             return;
         }
         const std::vector<std::size_t> offsets = uploadInstances(cmd, frame);
+        const Mat4 viewProjection = frame.view.projection * frame.view.view;
 
-        FrameUniforms uniforms{frame.view.projection * frame.view.view, frame.lightViewProjection};
+        FrameUniforms uniforms{viewProjection, frame.lightViewProjection};
         SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
 
         const bool shadows = frame.sun.shadows && frame.sun.intensity > 0.0f;
         if (shadows) {
             renderShadows(cmd, frame, offsets);
         }
-        renderScene(cmd, frame, offsets, shadows);
+        if (!frame.localShadows.empty()) {
+            renderLocalShadows(cmd, frame, offsets);
+        }
+        const PostProcess3D& post = frame.view.post;
+        const bool ao = post.ambientOcclusion > 0.0f && renderOcclusion(cmd, frame, offsets);
+        SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+        renderScene(cmd, frame, offsets, shadows, ao);
+        const std::size_t bloomLevels = post.bloom > 0.0f ? renderBloom(cmd, post) : 0;
+        const bool fxaa = post.antialiasing == PostProcess3D::Antialiasing::Fxaa;
+        composite(cmd, post, bloomLevels, fxaa ? m_ldr : m_color);
+        if (fxaa) {
+            fullscreen(cmd, m_fxaa, m_color, {{m_ldr, m_clampSampler}},
+                       PassUniforms{{1.0f / static_cast<float>(m_targetWidth),
+                                     1.0f / static_cast<float>(m_targetHeight), 0.0f, 0.0f}});
+        }
         SDL_SubmitGPUCommandBuffer(cmd);
 
         if (m_present != nullptr && m_presentTexture != nullptr) {
@@ -390,6 +506,8 @@ private:
         SDL_GPUGraphicsPipeline* opaque = nullptr;
         SDL_GPUGraphicsPipeline* transparent = nullptr;
         SDL_GPUGraphicsPipeline* shadow = nullptr;
+        /// The camera's depth only, for ambient occlusion.
+        SDL_GPUGraphicsPipeline* depthOnly = nullptr;
     };
 
     PipelineSet createPipelineSet(SDL_GPUShader* meshVert, SDL_GPUShader* meshFrag,
@@ -423,7 +541,7 @@ private:
 
         PipelineSet set;
         SDL_GPUColorTargetDescription color{};
-        color.format = kColorFormat;
+        color.format = kHdrFormat;
         SDL_GPUGraphicsPipelineCreateInfo info{};
         info.vertex_shader = meshVert;
         info.fragment_shader = meshFrag;
@@ -468,7 +586,49 @@ private:
         shadow.target_info.depth_stencil_format = m_depthFormat;
         shadow.target_info.has_depth_stencil_target = true;
         set.shadow = SDL_CreateGPUGraphicsPipeline(m_device, &shadow);
+
+        shadow.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
+        shadow.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+        shadow.rasterizer_state.enable_depth_bias = false;
+        set.depthOnly = SDL_CreateGPUGraphicsPipeline(m_device, &shadow);
         return set;
+    }
+
+    /// A pipeline that draws one full-screen triangle with `fragment`.
+    SDL_GPUGraphicsPipeline* fullscreenPipeline(SDL_GPUShader* vertex, SDL_GPUShader* fragment,
+                                                SDL_GPUTextureFormat format, bool additive,
+                                                bool sceneDepth) {
+        if (vertex == nullptr || fragment == nullptr) {
+            return nullptr;
+        }
+        SDL_GPUColorTargetDescription color{};
+        color.format = format;
+        if (additive) {
+            color.blend_state.enable_blend = true;
+            color.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        }
+        SDL_GPUGraphicsPipelineCreateInfo info{};
+        info.vertex_shader = vertex;
+        info.fragment_shader = fragment;
+        info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        info.target_info.color_target_descriptions = &color;
+        info.target_info.num_color_targets = 1;
+        if (sceneDepth) {
+            // Drawn inside the scene pass (the sky): the pass has depth, unused here.
+            info.target_info.depth_stencil_format = m_depthFormat;
+            info.target_info.has_depth_stencil_target = true;
+        }
+        SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        if (pipeline == nullptr) {
+            log::error("SDL_CreateGPUGraphicsPipeline (full screen) failed: {}", SDL_GetError());
+        }
+        return pipeline;
     }
 
     bool createPipelines() {
@@ -477,7 +637,7 @@ private:
         SDL_GPUShader* skinnedVert =
             makeShader(SPLITTER_SHADER(kMeshSkinnedVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 2);
         SDL_GPUShader* meshFrag =
-            makeShader(SPLITTER_SHADER(kMeshFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 1);
+            makeShader(SPLITTER_SHADER(kMeshFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 1);
         SDL_GPUShader* shadowVert =
             makeShader(SPLITTER_SHADER(kShadowVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         SDL_GPUShader* skinnedShadowVert =
@@ -492,7 +652,9 @@ private:
             m_opaque = rigid.opaque;
             m_transparent = rigid.transparent;
             m_shadow = rigid.shadow;
-            ok = m_opaque != nullptr && m_transparent != nullptr && m_shadow != nullptr;
+            m_depthOnly = rigid.depthOnly;
+            ok = m_opaque != nullptr && m_transparent != nullptr && m_shadow != nullptr &&
+                 m_depthOnly != nullptr;
             if (!ok) {
                 log::error("SDL_CreateGPUGraphicsPipeline failed: {}", SDL_GetError());
             }
@@ -504,8 +666,9 @@ private:
             m_skinnedOpaque = skinned.opaque;
             m_skinnedTransparent = skinned.transparent;
             m_skinnedShadow = skinned.shadow;
+            m_skinnedDepthOnly = skinned.depthOnly;
             if (m_skinnedOpaque == nullptr || m_skinnedTransparent == nullptr ||
-                m_skinnedShadow == nullptr) {
+                m_skinnedShadow == nullptr || m_skinnedDepthOnly == nullptr) {
                 log::warn("Skinned mesh pipelines unavailable ({}); skinned models draw at rest",
                           SDL_GetError());
             }
@@ -516,7 +679,37 @@ private:
                 SDL_ReleaseGPUShader(m_device, sh);
             }
         }
-        return ok;
+        return ok && createPostPipelines();
+    }
+
+    bool createPostPipelines() {
+        const auto frag = [&](const ShaderSource& src, std::uint32_t samplers) {
+            return makeShader(src, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1);
+        };
+        SDL_GPUShader* vertex =
+            makeShader(SPLITTER_SHADER(kFullscreenVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
+        SDL_GPUShader* sky = frag(SPLITTER_SHADER(kSkyFrag), 1);
+        SDL_GPUShader* ssao = frag(SPLITTER_SHADER(kSsaoFrag), 1);
+        SDL_GPUShader* aoBlur = frag(SPLITTER_SHADER(kAoBlurFrag), 1);
+        SDL_GPUShader* down = frag(SPLITTER_SHADER(kBloomDownFrag), 1);
+        SDL_GPUShader* up = frag(SPLITTER_SHADER(kBloomUpFrag), 1);
+        SDL_GPUShader* post = frag(SPLITTER_SHADER(kPostFrag), 2);
+        SDL_GPUShader* fxaa = frag(SPLITTER_SHADER(kFxaaFrag), 1);
+        m_sky = fullscreenPipeline(vertex, sky, kHdrFormat, false, true);
+        m_ssao = fullscreenPipeline(vertex, ssao, kColorFormat, false, false);
+        m_aoBlur = fullscreenPipeline(vertex, aoBlur, kColorFormat, false, false);
+        m_bloomDown = fullscreenPipeline(vertex, down, kHdrFormat, false, false);
+        m_bloomUp = fullscreenPipeline(vertex, up, kHdrFormat, true, false);
+        m_post = fullscreenPipeline(vertex, post, kColorFormat, false, false);
+        m_fxaa = fullscreenPipeline(vertex, fxaa, kColorFormat, false, false);
+        for (SDL_GPUShader* sh : {vertex, sky, ssao, aoBlur, down, up, post, fxaa}) {
+            if (sh != nullptr) {
+                SDL_ReleaseGPUShader(m_device, sh);
+            }
+        }
+        return m_sky != nullptr && m_ssao != nullptr && m_aoBlur != nullptr &&
+               m_bloomDown != nullptr && m_bloomUp != nullptr && m_post != nullptr &&
+               m_fxaa != nullptr;
     }
 
     bool createSamplers() {
@@ -540,7 +733,20 @@ private:
         shadow.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
         shadow.enable_compare = true;
         m_shadowSampler = SDL_CreateGPUSampler(m_device, &shadow);
-        if (m_linearSampler == nullptr || m_shadowSampler == nullptr) {
+
+        SDL_GPUSamplerCreateInfo clamped = linear;
+        clamped.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        clamped.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        clamped.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        clamped.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        m_clampSampler = SDL_CreateGPUSampler(m_device, &clamped);
+
+        // Around the horizon the sky wraps; at the poles it stops.
+        SDL_GPUSamplerCreateInfo sky = linear;
+        sky.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        m_environmentSampler = SDL_CreateGPUSampler(m_device, &sky);
+        if (m_linearSampler == nullptr || m_shadowSampler == nullptr || m_clampSampler == nullptr ||
+            m_environmentSampler == nullptr) {
             log::error("SDL_CreateGPUSampler failed: {}", SDL_GetError());
             return false;
         }
@@ -636,6 +842,89 @@ private:
         return texture;
     }
 
+    /// Uploads an environment's levels as one RGBA16F texture with a mip each.
+    GpuEnvironment uploadEnvironment(const EnvironmentData& data) {
+        GpuEnvironment out;
+        if (data.levels.empty() || !data.levels[0].valid()) {
+            return out;
+        }
+        const auto w = static_cast<std::uint32_t>(data.levels[0].width);
+        const auto h = static_cast<std::uint32_t>(data.levels[0].height);
+        // Only as many levels as a full chain from this size allows.
+        const auto maxLevels = static_cast<std::uint32_t>(std::bit_width(std::max(w, h)));
+        const auto levels = std::min(static_cast<std::uint32_t>(data.levels.size()), maxLevels);
+        SDL_GPUTextureCreateInfo info{};
+        info.type = SDL_GPU_TEXTURETYPE_2D;
+        info.format = kHdrFormat;
+        info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        info.width = w;
+        info.height = h;
+        info.layer_count_or_depth = 1;
+        info.num_levels = levels;
+        SDL_GPUTexture* texture = SDL_CreateGPUTexture(m_device, &info);
+        if (texture == nullptr) {
+            log::error("SDL_CreateGPUTexture (environment) failed: {}", SDL_GetError());
+            return out;
+        }
+        std::uint32_t bytes = 0;
+        for (std::uint32_t l = 0; l < levels; ++l) {
+            bytes += std::max(w >> l, 1u) * std::max(h >> l, 1u) * 8u;
+        }
+        SDL_GPUTransferBufferCreateInfo tinfo{};
+        tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tinfo.size = bytes;
+        SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &tinfo);
+        if (transfer == nullptr) {
+            SDL_ReleaseGPUTexture(m_device, texture);
+            return out;
+        }
+        auto* mapped =
+            static_cast<std::uint16_t*>(SDL_MapGPUTransferBuffer(m_device, transfer, false));
+        std::size_t at = 0;
+        for (std::uint32_t l = 0; l < levels; ++l) {
+            const std::uint32_t lw = std::max(w >> l, 1u);
+            const std::uint32_t lh = std::max(h >> l, 1u);
+            const SkyImage& image = data.levels[l];
+            for (std::uint32_t y = 0; y < lh; ++y) {
+                for (std::uint32_t x = 0; x < lw; ++x) {
+                    // Levels are built by halving, so sizes match; clamp in case they do not.
+                    const Vec3 c = image.at(std::min(static_cast<int>(x), image.width - 1),
+                                            std::min(static_cast<int>(y), image.height - 1));
+                    mapped[at++] = toHalf(c.x);
+                    mapped[at++] = toHalf(c.y);
+                    mapped[at++] = toHalf(c.z);
+                    mapped[at++] = toHalf(1.0f);
+                }
+            }
+        }
+        SDL_UnmapGPUTransferBuffer(m_device, transfer);
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        std::uint32_t offset = 0;
+        for (std::uint32_t l = 0; l < levels; ++l) {
+            const std::uint32_t lw = std::max(w >> l, 1u);
+            const std::uint32_t lh = std::max(h >> l, 1u);
+            SDL_GPUTextureTransferInfo src{};
+            src.transfer_buffer = transfer;
+            src.offset = offset;
+            SDL_GPUTextureRegion dst{};
+            dst.texture = texture;
+            dst.mip_level = l;
+            dst.w = lw;
+            dst.h = lh;
+            dst.d = 1;
+            SDL_UploadToGPUTexture(copy, &src, &dst, false);
+            offset += lw * lh * 8u;
+        }
+        SDL_EndGPUCopyPass(copy);
+        SDL_SubmitGPUCommandBuffer(cmd);
+        SDL_ReleaseGPUTransferBuffer(m_device, transfer);
+        out.texture = texture;
+        out.levels = levels;
+        out.irradiance = data.irradiance;
+        return out;
+    }
+
     void releaseIf(SDL_GPUTexture*& texture) {
         if (texture != nullptr) {
             SDL_ReleaseGPUTexture(m_device, texture);
@@ -650,6 +939,16 @@ private:
         }
         releaseIf(m_color);
         releaseIf(m_depth);
+        releaseIf(m_hdr);
+        releaseIf(m_ldr);
+        releaseIf(m_prepassDepth);
+        releaseIf(m_ao);
+        releaseIf(m_aoBlurred);
+        for (SDL_GPUTexture*& level : m_bloom) {
+            releaseIf(level);
+        }
+        m_bloom.clear();
+        m_bloomSizes.clear();
     }
 
     /// (Re)creates the color and depth targets when the output size changes.
@@ -662,7 +961,26 @@ private:
         destroyTargets();
         m_color = createTexture(kColorFormat, w, h, false);
         m_depth = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, w, h, false);
-        if (m_color == nullptr || m_depth == nullptr) {
+        m_hdr = createTexture(kHdrFormat, w, h, false);
+        m_ldr = createTexture(kColorFormat, w, h, false);
+        m_prepassDepth = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, w, h, true);
+        const std::uint32_t halfW = std::max((w + 1) / 2, 1u);
+        const std::uint32_t halfH = std::max((h + 1) / 2, 1u);
+        m_ao = createTexture(kColorFormat, halfW, halfH, false);
+        m_aoBlurred = createTexture(kColorFormat, halfW, halfH, false);
+        // Bloom levels: half size, then halving while both sides stay at least 8.
+        std::uint32_t bw = halfW;
+        std::uint32_t bh = halfH;
+        while (m_bloom.size() < kMaxBloomLevels && (m_bloom.empty() || (bw >= 8 && bh >= 8))) {
+            m_bloom.push_back(createTexture(kHdrFormat, bw, bh, false));
+            m_bloomSizes.resize(m_bloom.size());
+            m_bloomSizes.back() = {bw, bh};
+            bw = std::max(bw / 2, 1u);
+            bh = std::max(bh / 2, 1u);
+        }
+        const bool bloomOk = std::ranges::all_of(m_bloom, [](auto* t) { return t != nullptr; });
+        if (m_color == nullptr || m_depth == nullptr || m_hdr == nullptr || m_ldr == nullptr ||
+            m_prepassDepth == nullptr || m_ao == nullptr || m_aoBlurred == nullptr || !bloomOk) {
             destroyTargets();
             return false;
         }
@@ -692,12 +1010,17 @@ private:
 
     // --- Per frame ---------------------------------------------------------------------
 
-    /// Copies every instance of every batch (main pass, then shadow pass) into
-    /// one GPU buffer. Returns each batch's first instance, in that order.
+    /// Copies every instance of every batch (main pass, sun shadows, then each
+    /// light shadow view) into one GPU buffer. Returns each batch's first
+    /// instance, in that order.
     std::vector<std::size_t> uploadInstances(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
+        std::vector<const std::vector<Batch3D>*> lists{&frame.batches, &frame.shadowBatches};
+        for (const ShadowView3D& view : frame.localShadows) {
+            lists.push_back(&view.batches);
+        }
         std::vector<std::size_t> offsets;
         std::size_t total = 0;
-        for (const auto* list : {&frame.batches, &frame.shadowBatches}) {
+        for (const auto* list : lists) {
             for (const Batch3D& b : *list) {
                 offsets.push_back(total);
                 total += b.instances.size();
@@ -728,7 +1051,7 @@ private:
         auto* mapped =
             static_cast<Instance3D*>(SDL_MapGPUTransferBuffer(m_device, m_instanceTransfer, true));
         std::size_t at = 0;
-        for (const auto* list : {&frame.batches, &frame.shadowBatches}) {
+        for (const auto* list : lists) {
             for (const Batch3D& b : *list) {
                 std::memcpy(mapped + at, b.instances.data(),
                             b.instances.size() * sizeof(Instance3D));
@@ -791,9 +1114,9 @@ private:
                                      static_cast<std::uint32_t>(batch.instances.size()), 0, 0, 0);
     }
 
-    void clearShadowMap(SDL_GPUCommandBuffer* cmd) {
+    void clearDepth(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture) {
         SDL_GPUDepthStencilTargetInfo depth{};
-        depth.texture = m_shadowMap;
+        depth.texture = texture;
         depth.clear_depth = 1.0f;
         depth.load_op = SDL_GPU_LOADOP_CLEAR;
         depth.store_op = SDL_GPU_STOREOP_STORE;
@@ -822,14 +1145,170 @@ private:
         SDL_EndGPURenderPass(pass);
     }
 
+    /// Point and spot light shadows: each view renders into its tile of the atlas.
+    void renderLocalShadows(SDL_GPUCommandBuffer* cmd, const Frame3D& frame,
+                            const std::vector<std::size_t>& offsets) {
+        SDL_GPUDepthStencilTargetInfo depth{};
+        depth.texture = m_shadowAtlas;
+        depth.clear_depth = 1.0f;
+        depth.load_op = SDL_GPU_LOADOP_CLEAR;
+        depth.store_op = SDL_GPU_STOREOP_STORE;
+        depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        depth.cycle = true;
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &depth);
+        SDL_GPUGraphicsPipeline* bound = nullptr;
+        std::size_t index = frame.batches.size() + frame.shadowBatches.size();
+        const auto tile = static_cast<float>(Renderer3D::kShadowTileSize);
+        for (const ShadowView3D& view : frame.localShadows) {
+            const SDL_GPUViewport viewport{
+                static_cast<float>(view.tile % Renderer3D::kShadowAtlasTiles) * tile,
+                static_cast<float>(view.tile / Renderer3D::kShadowAtlasTiles) * tile,
+                tile,
+                tile,
+                0.0f,
+                1.0f};
+            SDL_SetGPUViewport(pass, &viewport);
+            const FrameUniforms uniforms{view.viewProjection, view.viewProjection};
+            SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+            for (const Batch3D& batch : view.batches) {
+                bindFor(cmd, pass, frame, batch, m_shadow, m_skinnedShadow, bound);
+                drawBatch(pass, batch, offsets[index++]);
+            }
+        }
+        SDL_EndGPURenderPass(pass);
+    }
+
+    /// Depth prepass, SSAO, and blur into m_aoBlurred. False if nothing opaque is drawn.
+    bool renderOcclusion(SDL_GPUCommandBuffer* cmd, const Frame3D& frame,
+                         const std::vector<std::size_t>& offsets) {
+        const bool anyOpaque = std::ranges::any_of(frame.batches, [](const Batch3D& b) {
+            return !b.transparent && !b.surface.unlit && b.clipRegion == 0;
+        });
+        if (!anyOpaque) {
+            return false;
+        }
+        const Mat4 viewProjection = frame.view.projection * frame.view.view;
+        const FrameUniforms uniforms{viewProjection, viewProjection};
+        SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+        SDL_GPUDepthStencilTargetInfo depth{};
+        depth.texture = m_prepassDepth;
+        depth.clear_depth = 1.0f;
+        depth.load_op = SDL_GPU_LOADOP_CLEAR;
+        depth.store_op = SDL_GPU_STOREOP_STORE;
+        depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        depth.cycle = true;
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &depth);
+        SDL_GPUGraphicsPipeline* bound = nullptr;
+        for (std::size_t i = 0; i < frame.batches.size(); ++i) {
+            const Batch3D& batch = frame.batches[i];
+            // Clipped views through portals and unlit surfaces do not occlude.
+            if (batch.transparent || batch.surface.unlit || batch.clipRegion != 0) {
+                continue;
+            }
+            bindFor(cmd, pass, frame, batch, m_depthOnly, m_skinnedDepthOnly, bound);
+            drawBatch(pass, batch, offsets[i]);
+        }
+        SDL_EndGPURenderPass(pass);
+
+        const PostProcess3D& post = frame.view.post;
+        AoUniforms ao{frame.view.projection,
+                      inverse(frame.view.projection),
+                      {post.aoRadius, post.ambientOcclusion,
+                       1.0f / static_cast<float>(m_targetWidth),
+                       1.0f / static_cast<float>(m_targetHeight)}};
+        fullscreen(cmd, m_ssao, m_ao, {{m_prepassDepth, m_clampSampler}}, ao);
+        const auto half = halfSize();
+        fullscreen(cmd, m_aoBlur, m_aoBlurred, {{m_ao, m_clampSampler}},
+                   PassUniforms{{1.0f / static_cast<float>(half.first),
+                                 1.0f / static_cast<float>(half.second), 0.0f, 0.0f}});
+        return true;
+    }
+
+    [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> halfSize() const {
+        return {std::max((m_targetWidth + 1) / 2, 1u), std::max((m_targetHeight + 1) / 2, 1u)};
+    }
+
+    /// Bloom's down and up chains; returns how many levels were summed into m_bloom[0].
+    std::size_t renderBloom(SDL_GPUCommandBuffer* cmd, const PostProcess3D& post) {
+        if (m_bloom.empty()) {
+            return 0;
+        }
+        // Down: the scene into level 0 (thresholded), then each level into the next.
+        fullscreen(
+            cmd, m_bloomDown, m_bloom[0], {{m_hdr, m_clampSampler}},
+            PassUniforms{{1.0f / static_cast<float>(m_targetWidth),
+                          1.0f / static_cast<float>(m_targetHeight), post.bloomThreshold, 1.0f}});
+        for (std::size_t i = 1; i < m_bloom.size(); ++i) {
+            const auto [w, h] = m_bloomSizes[i - 1];
+            fullscreen(cmd, m_bloomDown, m_bloom[i], {{m_bloom[i - 1], m_clampSampler}},
+                       PassUniforms{{1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h),
+                                     0.0f, 0.0f}});
+        }
+        // Up: each smaller level blurred and added onto the next larger one.
+        for (std::size_t i = m_bloom.size() - 1; i > 0; --i) {
+            const auto [w, h] = m_bloomSizes[i];
+            fullscreen(cmd, m_bloomUp, m_bloom[i - 1], {{m_bloom[i], m_clampSampler}},
+                       PassUniforms{{1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h),
+                                     0.0f, 0.0f}},
+                       true);
+        }
+        return m_bloom.size();
+    }
+
+    /// Bloom, exposure, tone mapping, and gamma: the HDR scene into `target`.
+    void composite(SDL_GPUCommandBuffer* cmd, const PostProcess3D& post, std::size_t bloomLevels,
+                   SDL_GPUTexture* target) {
+        float curve = 0.0f;
+        switch (post.tonemap) {
+        case PostProcess3D::Tonemap::None:
+            curve = 0.0f;
+            break;
+        case PostProcess3D::Tonemap::Neutral:
+            curve = 1.0f;
+            break;
+        case PostProcess3D::Tonemap::Aces:
+            curve = 2.0f;
+            break;
+        case PostProcess3D::Tonemap::Reinhard:
+            curve = 3.0f;
+            break;
+        }
+        SDL_GPUTexture* bloom = bloomLevels > 0 ? m_bloom[0] : m_hdr;
+        fullscreen(cmd, m_post, target, {{m_hdr, m_clampSampler}, {bloom, m_clampSampler}},
+                   PassUniforms{{post.exposure, bloomLevels > 0 ? post.bloom : 0.0f, curve,
+                                 static_cast<float>(bloomLevels)}});
+    }
+
+    /// One full-screen pass into `target` (cleared unless `keep`).
+    template <typename Uniforms>
+    void fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline,
+                    SDL_GPUTexture* target,
+                    std::initializer_list<SDL_GPUTextureSamplerBinding> samplers,
+                    const Uniforms& uniforms, bool keep = false) {
+        SDL_GPUColorTargetInfo color{};
+        color.texture = target;
+        color.load_op = keep ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE;
+        color.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
+        SDL_BindGPUGraphicsPipeline(pass, pipeline);
+        SDL_BindGPUFragmentSamplers(pass, 0, samplers.begin(),
+                                    static_cast<std::uint32_t>(samplers.size()));
+        SDL_PushGPUFragmentUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        SDL_EndGPURenderPass(pass);
+    }
+
     void renderScene(SDL_GPUCommandBuffer* cmd, const Frame3D& frame,
-                     const std::vector<std::size_t>& offsets, bool shadows) {
+                     const std::vector<std::size_t>& offsets, bool shadows, bool ao) {
         const Color& clear = frame.view.clearColor;
         SDL_GPUColorTargetInfo color{};
-        color.texture = m_color;
-        // The output is gamma-encoded in the shader, so encode the clear color too.
-        color.clear_color = {std::pow(clear.r, 1.0f / 2.2f), std::pow(clear.g, 1.0f / 2.2f),
-                             std::pow(clear.b, 1.0f / 2.2f), clear.a};
+        color.texture = m_hdr;
+        // The clear color is what the screen shows, so it is gamma-encoded:
+        // decode it to linear light (tone mapping leaves dark colors as they are).
+        color.clear_color = {std::pow(clear.r, 2.2f), std::pow(clear.g, 2.2f),
+                             std::pow(clear.b, 2.2f), clear.a};
         color.load_op = SDL_GPU_LOADOP_CLEAR;
         color.store_op = SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo depth{};
@@ -842,7 +1321,35 @@ private:
         depth.cycle = true;
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
 
-        LightingUniforms lighting = lightingFor(frame, shadows);
+        const GpuEnvironment* environment = nullptr;
+        if (const auto e = m_environments.find(frame.view.environment); e != m_environments.end()) {
+            environment = &e->second;
+        }
+        if (environment != nullptr && frame.view.showSky) {
+            SDL_BindGPUGraphicsPipeline(pass, m_sky);
+            const SDL_GPUTextureSamplerBinding sky{environment->texture, m_environmentSampler};
+            SDL_BindGPUFragmentSamplers(pass, 0, &sky, 1);
+            const SkyUniforms uniforms{inverse(frame.view.projection * frame.view.view),
+                                       {frame.view.environmentIntensity, 0.0f, 0.0f, 0.0f}};
+            SDL_PushGPUFragmentUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        }
+
+        // ~2.5 KB: kept as a member rather than on the stack.
+        LightingUniforms& lighting = m_lighting;
+        lighting = lightingFor(frame, shadows);
+        if (environment != nullptr) {
+            for (std::size_t i = 0; i < 9; ++i) {
+                const Vec3 c = environment->irradiance[i] * frame.view.environmentIntensity;
+                lighting.irradiance[i] = {c.x, c.y, c.z, 0.0f};
+            }
+        }
+        lighting.screen = {1.0f / static_cast<float>(m_targetWidth),
+                           1.0f / static_cast<float>(m_targetHeight), 0.0f, 0.0f};
+        lighting.environment = {
+            environment != nullptr ? 1.0f : 0.0f, frame.view.environmentIntensity,
+            environment != nullptr ? static_cast<float>(environment->levels - 1) : 0.0f,
+            ao ? 1.0f : 0.0f};
         SDL_GPUGraphicsPipeline* bound = nullptr;
         for (std::size_t i = 0; i < frame.batches.size(); ++i) {
             const Batch3D& batch = frame.batches[i];
@@ -858,15 +1365,19 @@ private:
                 return fallback;
             };
             SDL_GPUTexture* normal = textureOr(surface.normalTexture, nullptr);
-            const SDL_GPUTextureSamplerBinding samplers[6] = {
+            const SDL_GPUTextureSamplerBinding samplers[9] = {
                 {textureOr(surface.texture, m_white), m_linearSampler},
                 {m_shadowMap, m_shadowSampler},
                 {normal != nullptr ? normal : m_flatNormal, m_linearSampler},
                 {textureOr(surface.metallicRoughnessTexture, m_white), m_linearSampler},
                 {textureOr(surface.occlusionTexture, m_white), m_linearSampler},
                 {textureOr(surface.emissiveTexture, m_white), m_linearSampler},
+                {environment != nullptr ? environment->texture : m_blackEnvironment,
+                 m_environmentSampler},
+                {m_shadowAtlas, m_shadowSampler},
+                {ao ? m_aoBlurred : m_white, m_clampSampler},
             };
-            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 6);
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 9);
             const PbrFactors& pbr = surface.pbr;
             lighting.material = {surface.unlit ? 1.0f : 0.0f, pbr.metallic, pbr.roughness,
                                  surface.specular};
@@ -906,14 +1417,31 @@ private:
         const Color& f = frame.view.fogColor;
         u.fog = {f.r, f.g, f.b, frame.view.fogDensity};
         u.cameraPosition = {frame.view.eye.x, frame.view.eye.y, frame.view.eye.z, 1.0f};
-        u.shadowParams = {1.0f / static_cast<float>(detail::kShadowMapSize), 0.0008f, 0.0f, 0.0f};
-        const std::size_t count = std::min(frame.pointLights.size(), Renderer3D::kMaxPointLights);
+        u.shadowParams = {1.0f / static_cast<float>(detail::kShadowMapSize), 0.0008f,
+                          1.0f / static_cast<float>(kAtlasSize), 0.0f};
+        const auto hemisphere = hemisphereIrradiance(a);
+        for (std::size_t i = 0; i < 9; ++i) {
+            u.irradiance[i] = {hemisphere[i].x, hemisphere[i].y, hemisphere[i].z, 0.0f};
+        }
+        const std::size_t count = std::min(frame.lights.size(), Renderer3D::kMaxLights);
         u.counts = {static_cast<float>(count), 0.0f, 0.0f, 0.0f};
         for (std::size_t i = 0; i < count; ++i) {
-            const PointLight3D& l = frame.pointLights[i];
-            u.pointPosition[i] = {l.position.x, l.position.y, l.position.z, l.range};
-            u.pointColor[i] = {l.color.r * l.intensity, l.color.g * l.intensity,
-                               l.color.b * l.intensity, 0.0f};
+            const LocalLight3D& l = frame.lights[i];
+            u.lightPosition[i] = {l.position.x, l.position.y, l.position.z, l.range};
+            const bool shadowed = l.shadowView >= 0 && static_cast<std::size_t>(l.shadowView) <
+                                                           frame.localShadows.size();
+            u.lightColor[i] = {l.color.r * l.intensity, l.color.g * l.intensity,
+                               l.color.b * l.intensity,
+                               shadowed ? static_cast<float>(l.shadowView) : -1.0f};
+            const float cosOuter = l.spot() ? std::cos(degreesToRadians(l.outerAngle)) : -2.0f;
+            u.lightSpot[i] = {l.direction.x, l.direction.y, l.direction.z, cosOuter};
+            u.lightCone[i] = {std::cos(degreesToRadians(l.innerAngle)), 0.0f, 0.0f, 0.0f};
+        }
+        const std::size_t views = std::min(frame.localShadows.size(), kMaxShadowViews);
+        for (std::size_t v = 0; v < views; ++v) {
+            // The shader finds a view's tile from its index, so they must match.
+            u.shadowViews[static_cast<std::size_t>(frame.localShadows[v].tile)] =
+                frame.localShadows[v].viewProjection;
         }
         return u;
     }
@@ -931,16 +1459,37 @@ private:
     SDL_GPUGraphicsPipeline* m_skinnedOpaque = nullptr;
     SDL_GPUGraphicsPipeline* m_skinnedTransparent = nullptr;
     SDL_GPUGraphicsPipeline* m_skinnedShadow = nullptr;
+    SDL_GPUGraphicsPipeline* m_depthOnly = nullptr;
+    SDL_GPUGraphicsPipeline* m_skinnedDepthOnly = nullptr;
+    SDL_GPUGraphicsPipeline* m_sky = nullptr;
+    SDL_GPUGraphicsPipeline* m_ssao = nullptr;
+    SDL_GPUGraphicsPipeline* m_aoBlur = nullptr;
+    SDL_GPUGraphicsPipeline* m_bloomDown = nullptr;
+    SDL_GPUGraphicsPipeline* m_bloomUp = nullptr;
+    SDL_GPUGraphicsPipeline* m_post = nullptr;
+    SDL_GPUGraphicsPipeline* m_fxaa = nullptr;
+    LightingUniforms m_lighting{};
     /// Scratch for pushing a skinned draw's joints (8 KB, so not on the stack).
     SkinUniforms m_skinUniforms{};
     SDL_GPUSampler* m_linearSampler = nullptr;
     SDL_GPUSampler* m_shadowSampler = nullptr;
+    SDL_GPUSampler* m_clampSampler = nullptr;
+    SDL_GPUSampler* m_environmentSampler = nullptr;
     SDL_GPUTexture* m_white = nullptr;
     SDL_GPUTexture* m_flatNormal = nullptr;
+    SDL_GPUTexture* m_blackEnvironment = nullptr;
     SDL_GPUTexture* m_shadowMap = nullptr;
+    SDL_GPUTexture* m_shadowAtlas = nullptr;
 
-    SDL_GPUTexture* m_color = nullptr;
+    SDL_GPUTexture* m_color = nullptr; ///< final image (tone mapped, 8-bit)
     SDL_GPUTexture* m_depth = nullptr;
+    SDL_GPUTexture* m_hdr = nullptr;          ///< the lit scene
+    SDL_GPUTexture* m_ldr = nullptr;          ///< tone mapped, before FXAA
+    SDL_GPUTexture* m_prepassDepth = nullptr; ///< camera depth for SSAO
+    SDL_GPUTexture* m_ao = nullptr;           ///< half size
+    SDL_GPUTexture* m_aoBlurred = nullptr;
+    std::vector<SDL_GPUTexture*> m_bloom;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_bloomSizes;
     SDL_Texture* m_presentTexture = nullptr;
     std::uint32_t m_targetWidth = 0;
     std::uint32_t m_targetHeight = 0;
@@ -951,6 +1500,7 @@ private:
 
     std::unordered_map<std::uint32_t, GpuMesh> m_meshes;
     std::unordered_map<std::uint32_t, SDL_GPUTexture*> m_textures;
+    std::unordered_map<std::uint32_t, GpuEnvironment> m_environments;
 };
 
 } // namespace
