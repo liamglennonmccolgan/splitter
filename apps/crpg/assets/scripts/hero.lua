@@ -2,11 +2,9 @@
 -- The hero's NavAgent finds the way and drives its CharacterController, so
 -- walls, the gate, and other walkers are steered around, and the mud patch
 -- (a NavArea that costs more to cross) is avoided when there is a way round.
--- The robot model's clips follow along: "walk" while moving, "idle" when
--- standing, and "wave" (F) once, until it ends or the hero sets off.
+-- The robot's animation graph (anims/robot.anim.json) blends idle and walk by
+-- how fast the hero moves; F pulls its "wave" trigger.
 local Hero = {}
-
-local WALK_SPEED = 2.5     -- walk clip speed that matches the NavAgent's 5 m/s
 
 local CLICK_RANGE = 500    -- meters along the camera ray
 local DOT_SPACING = 0.6    -- meters between path dots
@@ -16,27 +14,6 @@ local HIDDEN = {x = 0, y = -5, z = 0}
 function Hero:start()
   self.marker = world.find("marker")
   self.path = nil
-  self.waving = false
-end
-
--- Picks the clip for what the hero is doing; anim.play keeps a clip that is
--- already playing, so this can run every frame.
-function Hero:animate(moving)
-  if moving then
-    self.waving = false
-    anim.play(self.entity, "walk", {speed = WALK_SPEED, loop = true})
-  elseif input.pressed("wave") then
-    self.waving = true
-    anim.play(self.entity, "wave", {speed = 1, loop = false})
-  elseif not self.waving then
-    anim.play(self.entity, "idle", {speed = 1, loop = true})
-  end
-end
-
-function Hero:onAnimationEnd(event)
-  if event.clip == "wave" then
-    self.waving = false
-  end
 end
 
 function Hero:moveTo(point)
@@ -85,7 +62,9 @@ function Hero:update(dt)
     self.path = nil
     world.set(self.marker, "Transform3D", {position = HIDDEN})
   end
-  self:animate(agent.moving)
+  if input.pressed("wave") then
+    anim.trigger(self.entity, "wave")
+  end
 
   if input.pressed("restart") then
     scene.load(scene.current())

@@ -69,23 +69,29 @@ struct BoneAttachment {
     Quat rotation;
 };
 
-/// Registers Animator and BoneAttachment.
+/// Registers Animator, BoneAttachment, and AnimationStateMachine.
 void registerAnimationComponents(ComponentRegistry& registry);
 
-/// A clip that reached its end without looping.
-struct AnimationEnd {
+/// Something scripts hear about: a clip or state that reached its end without
+/// looping (`onAnimationEnd`), or a state machine that changed state
+/// (`onAnimationState`).
+struct AnimationEvent {
+    enum class Kind { End, StateChange };
     Entity entity;
-    std::string clip;
+    Kind kind = Kind::End;
+    std::string clip;     ///< End: the clip (a state's first clip)
+    std::string state;    ///< the state (state machines only)
+    std::string previous; ///< StateChange: the state it left
 };
 
-/// Advances every Animator by `dt` seconds and places BoneAttachment
-/// children. Returns the clips that ended this step. Game calls this each
-/// fixed step, after scripts.
-std::vector<AnimationEnd> updateAnimators(World& world, RenderAssets3D& assets, float dt);
+/// Advances every Animator and AnimationStateMachine by `dt` seconds and
+/// places BoneAttachment children. Returns what happened this step. Game
+/// calls this each fixed step, after scripts.
+std::vector<AnimationEvent> updateAnimators(World& world, RenderAssets3D& assets, float dt);
 
 /// The pose to draw an animated entity with, between the last two steps
-/// (`alpha` 0 to 1, as in rendering). False if it has no Animator or its
-/// model cannot be animated.
+/// (`alpha` 0 to 1, as in rendering). False if it has no Animator or
+/// AnimationStateMachine, or its model cannot be animated.
 bool animatedPose(World& world, Entity entity, const ModelRig& rig, float alpha, ModelPose& pose);
 
 } // namespace splitter

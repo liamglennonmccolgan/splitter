@@ -1,0 +1,20 @@
+{
+  "parameters": {"wave": "trigger"},
+  "start": "locomotion",
+  "states": {
+    "locomotion": {
+      "blendBy": "$speed",
+      "clips": [
+        {"clip": "idle", "at": 0.0},
+        {"clip": "walk", "at": 1.8},
+        {"clip": "walk", "at": 5.0, "speed": 2.6}
+      ]
+    },
+    "wave": {"clip": "wave", "loop": false}
+  },
+  "transitions": [
+    {"from": "locomotion", "to": "wave", "when": ["wave", ["$speed", "<", 0.5]], "blend": 0.15},
+    {"from": "wave", "to": "locomotion", "when": [["$speed", ">", 0.5]], "blend": 0.2},
+    {"from": "wave", "to": "locomotion", "atEnd": true, "blend": 0.3}
+  ]
+}
