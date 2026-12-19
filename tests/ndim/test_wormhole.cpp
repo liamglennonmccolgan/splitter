@@ -100,6 +100,11 @@ TEST_CASE("segments pass through a mouth only inside its window") {
     CHECK_FALSE(crossesMouth(a, {-1.0f, 0.0f, 1.5f}, {-5.0f, 0.0f, 1.5f}));       // beside it
     CHECK_FALSE(crossesMouth(a, {-1.0f, 0.0f, 0.0f}, {-2.0f, 0.0f, 0.0f}));       // stops short
     CHECK_FALSE(crossesMouth(a, {-3.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f})); // leaves the plane
+    // Feet on the floor at a doorway's sill (exactly on the bottom edge, or
+    // a hair below it) still go through; a hand's width below does not.
+    CHECK(crossesMouth(a, {-1.0f, -1.5f, 0.0f}, {-5.0f, -1.5f, 0.0f}).has_value());
+    CHECK(crossesMouth(a, {-1.0f, -1.51f, 0.0f}, {-5.0f, -1.51f, 0.0f}).has_value());
+    CHECK_FALSE(crossesMouth(a, {-1.0f, -1.6f, 0.0f}, {-5.0f, -1.6f, 0.0f}));
 }
 
 TEST_CASE("walking into one mouth comes out of the other, in the same cell") {

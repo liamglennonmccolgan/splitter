@@ -64,6 +64,11 @@ std::vector<Vec2> wormholeWindow(float width, float height, int sides = 4);
 Wormhole makeWormhole(std::uint32_t cellA, const Mat4& poseA, std::uint32_t cellB,
                       const Mat4& poseB, std::vector<Vec2> shape);
 
+/// How far outside a window's edge (meters) a segment still passes through
+/// it: a body standing on the floor at a doorway's sill, exactly on the
+/// bottom edge, must not miss.
+inline constexpr float kMouthEdgeSlack = 0.02f;
+
 /// Where the segment `from` -> `to` (in the mouth's cell frame) passes
 /// through the mouth's window, as a fraction of the way along it. nullopt if
 /// it misses, or only touches the window's plane without crossing it.

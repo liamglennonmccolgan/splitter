@@ -81,11 +81,13 @@ std::optional<float> crossesMouth(const WormholeMouth& mouth, Vec3 from, Vec3 to
     const float t = df / (df - dt);
     const Vec3 hit = from + (to - from) * t;
     // Inside the window: on the inner side of every edge (corners run
-    // counterclockwise seen from the front).
+    // counterclockwise seen from the front), give or take kMouthEdgeSlack,
+    // so feet on the floor at a doorway's sill still go through.
     for (std::size_t i = 0; i < mouth.outline.size(); ++i) {
         const Vec3 a = mouth.outline[i];
         const Vec3 b = mouth.outline[(i + 1) % mouth.outline.size()];
-        if (dot(cross(b - a, hit - a), mouth.normal) < 0.0f) {
+        const float edge = length(b - a);
+        if (edge > 0.0f && dot(cross(b - a, hit - a), mouth.normal) < -kMouthEdgeSlack * edge) {
             return std::nullopt;
         }
     }
