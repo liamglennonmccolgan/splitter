@@ -18,6 +18,7 @@ class RenderAssets3D;
 class HyperSystem;
 class Mesh;
 struct Model;
+struct ModelPose;
 struct Material3D;
 
 /// One frame's views into the hyperspace. When the HyperStructure renders
@@ -38,17 +39,18 @@ public:
 
     /// Draws a model for `entity` at `world` (its matrix in the world): through
     /// every view of its cell when the entity belongs to one and portals are
-    /// on, otherwise once as given.
-    void draw(Entity entity, const Model& model, const Mat4& world, const Material3D& material);
+    /// on, otherwise once as given. `pose` animates it (see Renderer3D::draw).
+    void draw(Entity entity, const Model& model, const Mat4& world, const Material3D& material,
+              const ModelPose* pose = nullptr);
     void draw(Entity entity, const Mesh& mesh, const Mat4& world, const Material3D& material);
 
     /// The cell the entity (or the nearest ancestor with a HyperBody) is in, or -1.
     int cellOf(Entity entity);
 
 private:
-    template <typename Drawable>
-    void drawThroughViews(Entity entity, const Drawable& item, const Mat4& world,
-                          const Material3D& material);
+    template <typename DrawFn>
+    void drawThroughViews(Entity entity, const Mat4& world, const Material3D& material,
+                          const DrawFn& drawAt);
 
     World& m_world;
     Renderer3D& m_renderer;

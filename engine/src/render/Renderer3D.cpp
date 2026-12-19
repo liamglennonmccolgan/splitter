@@ -2,6 +2,7 @@
 
 #include "render/Backend3D.hpp"
 #include "splitter/core/Log.hpp"
+#include "splitter/render/Animation.hpp"
 #include "splitter/render/Renderer2D.hpp"
 
 #include <SDL3/SDL.h>
@@ -158,7 +159,19 @@ Model Renderer3D::createModel(const ModelData& data) {
         model.textures.push_back(createTexture(image));
     }
     for (const ModelPart& part : data.parts) {
-        model.parts.push_back({createMesh(part.mesh), part.color, part.image});
+        model.parts.push_back({createMesh(part.mesh), part.color, part.image, part.node, part.skin,
+                               part.jointBounds});
+    }
+    model.rig = std::make_shared<const ModelRig>(data.rig);
+    ModelPose rest;
+    computeWorld(*model.rig, rest);
+    for (std::size_t s = 0; s < data.rig.skins.size(); ++s) {
+        if (data.rig.skins[s].joints.size() > kMaxSkinJoints) {
+            log::warn("A skin has {} joints; at most {} are supported, so it is drawn at rest",
+                      data.rig.skins[s].joints.size(), kMaxSkinJoints);
+        }
+        model.restPalettes.emplace_back();
+        skinMatrices(*model.rig, static_cast<int>(s), rest, model.restPalettes.back());
     }
     return model;
 }
@@ -196,6 +209,7 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_frame.pointLights.clear();
     m_frame.clipRegions.clear();
     m_draws.clear();
+    m_palettes.clear();
 }
 
 std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes) {
@@ -226,7 +240,10 @@ void Renderer3D::draw(const Mesh& mesh, const Mat4& world, const Material3D& mat
             material.texture != nullptr ? material.texture->id() : 0);
 }
 
-void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& material) {
+void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& material,
+                      const ModelPose* pose) {
+    const bool posed =
+        pose != nullptr && model.rig && pose->world.size() == model.rig->nodes.size();
     for (const Model::Part& part : model.parts) {
         std::uint32_t texture = 0;
         if (material.texture != nullptr) {
@@ -235,15 +252,51 @@ void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& m
                    static_cast<std::size_t>(part.texture) < model.textures.size()) {
             texture = model.textures[static_cast<std::size_t>(part.texture)].id();
         }
-        addDraw(part.mesh.id(), part.mesh.bounds(), part.mesh.data().triangleCount(), world,
-                material, part.color, texture);
+        const auto triangles = part.mesh.data().triangleCount();
+        if (part.skin >= 0 && static_cast<std::size_t>(part.skin) < model.restPalettes.size()) {
+            const auto skin = static_cast<std::size_t>(part.skin);
+            std::vector<Mat4> palette;
+            if (posed && model.rig->skins[skin].joints.size() <= kMaxSkinJoints) {
+                skinMatrices(*model.rig, part.skin, *pose, palette);
+            } else {
+                palette = model.restPalettes[skin];
+            }
+            // Posed bounds: each joint's share of the mesh, moved by that joint.
+            Aabb bounds;
+            for (std::size_t j = 0; j < palette.size() && j < part.jointBounds.size(); ++j) {
+                if (!part.jointBounds[j].empty()) {
+                    const Aabb moved = transformAabb(palette[j], part.jointBounds[j]);
+                    bounds.add(moved.min);
+                    bounds.add(moved.max);
+                }
+            }
+            if (bounds.empty()) {
+                bounds = part.mesh.bounds();
+            }
+            if (palette.size() > kMaxSkinJoints) {
+                palette.assign(kMaxSkinJoints, Mat4::identity());
+            }
+            m_palettes.push_back(std::move(palette));
+            addDraw(part.mesh.id(), bounds, triangles, world, material, part.color, texture,
+                    static_cast<int>(m_palettes.size() - 1));
+            continue;
+        }
+        Mat4 partWorld = world;
+        if (posed && part.node >= 0) {
+            // Rigid parts are baked at rest: move them by how far their node moved.
+            const auto n = static_cast<std::size_t>(part.node);
+            partWorld = world * pose->world[n] * model.rig->restInverse[n];
+        }
+        addDraw(part.mesh.id(), part.mesh.bounds(), triangles, partWorld, material, part.color,
+                texture);
     }
 }
 
 void Renderer3D::addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles,
                          const Mat4& world, const Material3D& material, Color tint,
-                         std::uint32_t texture) {
+                         std::uint32_t texture, int palette) {
     Draw d;
+    d.palette = palette;
     d.mesh = mesh;
     d.texture = texture;
     d.worldBounds = transformAabb(world, bounds);
@@ -353,7 +406,21 @@ void Renderer3D::endFrame() {
     m_stats.pointLights = lights.size();
 
     // Main pass: visible draws grouped by mesh and material.
-    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, std::uint32_t, bool, float>;
+    // Skinned draws carry their own joints, so each is a batch (the palette is in the key).
+    m_frame.palettes.clear();
+    std::map<int, int> paletteIndex; // draw palette -> frame palette
+    auto framePalette = [&](int palette) {
+        if (palette < 0) {
+            return -1;
+        }
+        auto [it, added] =
+            paletteIndex.try_emplace(palette, static_cast<int>(m_frame.palettes.size()));
+        if (added) {
+            m_frame.palettes.push_back(m_palettes[static_cast<std::size_t>(palette)]);
+        }
+        return it->second;
+    };
+    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, std::uint32_t, bool, float, int>;
     std::map<Key, std::size_t> batchIndex;
     for (const Draw& d : m_draws) {
         if (!view.intersects(d.worldBounds)) {
@@ -366,11 +433,12 @@ void Renderer3D::endFrame() {
         ++m_stats.visible;
         m_stats.triangles += d.triangles;
         const bool transparent = d.instance.color.a < 0.999f;
-        const Key key{transparent, d.clipRegion, d.mesh, d.texture, d.unlit, d.specular};
+        const Key key{transparent, d.clipRegion, d.mesh, d.texture, d.unlit, d.specular, d.palette};
         auto [it, added] = batchIndex.try_emplace(key, m_frame.batches.size());
         if (added) {
             Batch3D batch;
             batch.mesh = d.mesh;
+            batch.palette = framePalette(d.palette);
             batch.texture = d.texture;
             batch.unlit = d.unlit;
             batch.transparent = transparent;
@@ -390,16 +458,18 @@ void Renderer3D::endFrame() {
     if (m_frame.sun.shadows && m_frame.sun.intensity > 0.0f) {
         m_frame.lightViewProjection = fitSunShadow();
         const Frustum light = Frustum::fromMatrix(m_frame.lightViewProjection);
-        std::map<std::uint32_t, std::size_t> shadowIndex;
+        std::map<std::pair<std::uint32_t, int>, std::size_t> shadowIndex;
         for (const Draw& d : m_draws) {
             if (!d.castShadows || d.instance.color.a < 0.999f || !light.intersects(d.worldBounds)) {
                 continue;
             }
             ++m_stats.shadowCasters;
-            auto [it, added] = shadowIndex.try_emplace(d.mesh, m_frame.shadowBatches.size());
+            auto [it, added] =
+                shadowIndex.try_emplace(std::pair{d.mesh, d.palette}, m_frame.shadowBatches.size());
             if (added) {
                 Batch3D batch;
                 batch.mesh = d.mesh;
+                batch.palette = framePalette(d.palette);
                 m_frame.shadowBatches.push_back(std::move(batch));
             }
             m_frame.shadowBatches[it->second].instances.push_back(d.instance);

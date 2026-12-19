@@ -89,6 +89,7 @@ struct GameSettings {
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;
+struct Model;
 class Game;
 class PhysicsWorld;
 class PhysicsWorld2D;
@@ -238,6 +239,9 @@ private:
     void registerAll(ComponentRegistry& registry);
     void bindEngineScripts();
     void bind3DScripts();
+    void bindAnimationScripts();
+    /// The entity's MeshRenderer model, if it has a rig to animate.
+    [[nodiscard]] const Model* animatedModel(Entity entity);
     void bindPhysicsScripts();
     void bindPhysics2DScripts();
     void bindNavScripts();

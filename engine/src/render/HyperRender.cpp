@@ -235,12 +235,12 @@ int HyperFrame::cellOf(Entity entity) {
     return cell;
 }
 
-template <typename Drawable>
-void HyperFrame::drawThroughViews(Entity entity, const Drawable& item, const Mat4& world,
-                                  const Material3D& material) {
+template <typename DrawFn>
+void HyperFrame::drawThroughViews(Entity entity, const Mat4& world, const Material3D& material,
+                                  const DrawFn& drawAt) {
     const int cell = m_portals ? cellOf(entity) : -1;
     if (cell < 0 || static_cast<std::size_t>(cell) >= m_viewsOfCell.size()) {
-        m_renderer.draw(item, world, material);
+        drawAt(world, material);
         return;
     }
     // From where the system put it back into its cell's frame, then out
@@ -250,18 +250,21 @@ void HyperFrame::drawThroughViews(Entity entity, const Drawable& item, const Mat
     Material3D through = material;
     for (std::size_t v : m_viewsOfCell[c]) {
         through.clipRegion = m_regions[v];
-        m_renderer.draw(item, m_views[v].transform * local, through);
+        drawAt(m_views[v].transform * local, through);
     }
 }
 
 void HyperFrame::draw(Entity entity, const Model& model, const Mat4& world,
-                      const Material3D& material) {
-    drawThroughViews(entity, model, world, material);
+                      const Material3D& material, const ModelPose* pose) {
+    drawThroughViews(entity, world, material, [&](const Mat4& m, const Material3D& mat) {
+        m_renderer.draw(model, m, mat, pose);
+    });
 }
 
 void HyperFrame::draw(Entity entity, const Mesh& mesh, const Mat4& world,
                       const Material3D& material) {
-    drawThroughViews(entity, mesh, world, material);
+    drawThroughViews(entity, world, material,
+                     [&](const Mat4& m, const Material3D& mat) { m_renderer.draw(mesh, m, mat); });
 }
 
 void drawHyperGeometry(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,

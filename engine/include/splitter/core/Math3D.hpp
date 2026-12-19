@@ -125,6 +125,8 @@ Quat conjugate(Quat q);
 Quat normalize(Quat q);
 /// Shortest-path interpolation, renormalized (fast and good enough for animation steps).
 Quat nlerp(Quat a, Quat b, float t);
+/// Shortest-path spherical interpolation: constant angular speed.
+Quat slerp(Quat a, Quat b, float t);
 /// Inverse of Quat::fromEuler: {pitch, yaw, roll} in radians, pitch in [-pi/2, pi/2].
 Vec3 toEuler(Quat q);
 

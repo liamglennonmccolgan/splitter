@@ -93,7 +93,8 @@ struct Label3D {
     int layer = 900;
 };
 
-/// Registers MeshRenderer, Camera3D, DirectionalLight, PointLight, Environment, and Label3D.
+/// Registers MeshRenderer, Camera3D, DirectionalLight, PointLight, Environment,
+/// Label3D, and the animation components (Animator, BoneAttachment).
 void registerRender3DComponents(ComponentRegistry& registry);
 
 /// World-to-camera matrix for a camera at `transform` (scale is ignored).

@@ -1,5 +1,7 @@
 #include "splitter/render/Components3D.hpp"
 
+#include "splitter/render/Animation.hpp"
+
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 
@@ -46,6 +48,7 @@ void registerRender3DComponents(ComponentRegistry& registry) {
         .field("ambient", &Environment::ambient)
         .field("fogColor", &Environment::fogColor)
         .field("fogDensity", &Environment::fogDensity);
+    registerAnimationComponents(registry);
 }
 
 Mat4 viewMatrix(const Transform3D& transform) {

@@ -4,6 +4,7 @@
     "rotateLeft": ["Key:Q", "Axis:RightX-"],
     "rotateRight": ["Key:E", "Axis:RightX+"],
     "gate": ["Key:G", "Pad:North"],
+    "wave": ["Key:F", "Pad:West"],
     "restart": ["Key:R", "Pad:Back"],
     "quit": ["Key:Escape", "Pad:Start"]
   }
