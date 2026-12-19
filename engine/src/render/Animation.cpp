@@ -3,8 +3,11 @@
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/render/AnimationGraph.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
+
+#include "render/AnimationDetail.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -89,6 +92,10 @@ void sampleChannel(const AnimationChannel& ch, float time, float* out, std::size
     }
 }
 
+} // namespace
+
+namespace detail {
+
 float wrapTime(float time, float duration) {
     if (duration <= 0.0f) {
         return 0.0f;
@@ -135,7 +142,12 @@ void placeAttachments(World& world, Entity e, const ModelRig& rig, const MeshRen
     }
 }
 
-} // namespace
+} // namespace detail
+
+using detail::between;
+using detail::modelOf;
+using detail::placeAttachments;
+using detail::wrapTime;
 
 void restPose(const ModelRig& rig, ModelPose& pose) {
     const std::size_t n = rig.nodes.size();
@@ -216,10 +228,14 @@ void registerAnimationComponents(ComponentRegistry& registry) {
         .field("bone", &BoneAttachment::bone)
         .field("position", &BoneAttachment::position)
         .field("rotation", &BoneAttachment::rotation);
+    registry.add<AnimationStateMachine>("AnimationStateMachine")
+        .field("graph", &AnimationStateMachine::graph)
+        .field("state", &AnimationStateMachine::state)
+        .field("speed", &AnimationStateMachine::speed);
 }
 
-std::vector<AnimationEnd> updateAnimators(World& world, RenderAssets3D& assets, float dt) {
-    std::vector<AnimationEnd> ended;
+std::vector<AnimationEvent> updateAnimators(World& world, RenderAssets3D& assets, float dt) {
+    std::vector<AnimationEvent> ended;
     ModelPose pose;
     for (const Entity e : world.query<Animator, MeshRenderer>()) {
         const Model* model = modelOf(assets, *world.get<MeshRenderer>(e));
@@ -264,7 +280,7 @@ std::vector<AnimationEnd> updateAnimators(World& world, RenderAssets3D& assets, 
                 a.time = std::clamp(a.time, 0.0f, clip->duration);
                 if (a.time == end && !state.ended) {
                     state.ended = true;
-                    ended.push_back({e, a.clip});
+                    ended.push_back({e, AnimationEvent::Kind::End, a.clip, {}, {}});
                 }
             }
         }
@@ -280,10 +296,14 @@ std::vector<AnimationEnd> updateAnimators(World& world, RenderAssets3D& assets, 
         state.loop = a.loop;
         placeAttachments(world, e, rig, *world.get<MeshRenderer>(e), pose);
     }
+    detail::updateStateMachines(world, assets, dt, ended);
     return ended;
 }
 
 bool animatedPose(World& world, Entity entity, const ModelRig& rig, float alpha, ModelPose& pose) {
+    if (world.has<AnimationStateMachine>(entity)) {
+        return detail::stateMachinePose(world, entity, rig, alpha, pose);
+    }
     const Animator* a = world.get<Animator>(entity);
     if (a == nullptr) {
         return false;
