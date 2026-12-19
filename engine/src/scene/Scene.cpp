@@ -70,6 +70,15 @@ Value writeField(const FieldInfo& field, void* c) {
                      {"w", json::cleanFloat(r.w)},
                      {"h", json::cleanFloat(r.h)}};
     }
+    case FieldType::FloatList:
+    case FieldType::AngleList: {
+        Value list = Value::array();
+        for (float f : field.get<std::vector<float>>(c)) {
+            list.push_back(
+                json::cleanFloat(field.type == FieldType::AngleList ? cleanDegrees(f) : f));
+        }
+        return list;
+    }
     }
     return nullptr;
 }
@@ -160,6 +169,20 @@ bool readField(const FieldInfo& field, const Value& v, void* c) {
     case FieldType::Rect: {
         auto& r = field.get<Rect>(c);
         return readMembers(v, {{"x", &r.x}, {"y", &r.y}, {"w", &r.w}, {"h", &r.h}});
+    }
+    case FieldType::FloatList:
+    case FieldType::AngleList: {
+        if (!v.is_array())
+            return false;
+        std::vector<float> list;
+        for (const auto& item : v) {
+            float f = 0.0f;
+            if (!readFloat(item, f))
+                return false;
+            list.push_back(field.type == FieldType::AngleList ? degreesToRadians(f) : f);
+        }
+        field.get<std::vector<float>>(c) = std::move(list);
+        return true;
     }
     }
     return false;

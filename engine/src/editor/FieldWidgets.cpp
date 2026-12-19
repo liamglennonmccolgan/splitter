@@ -150,6 +150,40 @@ bool drawField(const FieldInfo& field, void* component, bool& committed) {
         changed = ImGui::DragFloat4(label, &field.get<Rect>(component).x, 0.1f, 0.0f, 0.0f, "%.2f");
         finished();
         break;
+    case FieldType::FloatList:
+    case FieldType::AngleList: {
+        auto& list = field.get<std::vector<float>>(component);
+        const bool degrees = field.type == FieldType::AngleList;
+        if (ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_DefaultOpen, "%s (%zu)", label,
+                              list.size())) {
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                ImGui::SetNextItemWidth(-28.0f);
+                float shown = degrees ? radiansToDegrees(list[i]) : list[i];
+                if (ImGui::DragFloat("##item", &shown, degrees ? 1.0f : 0.05f)) {
+                    list[i] = degrees ? degreesToRadians(shown) : shown;
+                    changed = true;
+                }
+                finished();
+                ImGui::SameLine();
+                if (ImGui::SmallButton("x")) {
+                    list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+                    changed = true;
+                    committed = true;
+                    ImGui::PopID();
+                    break;
+                }
+                ImGui::PopID();
+            }
+            if (ImGui::SmallButton("+")) {
+                list.push_back(0.0f);
+                changed = true;
+                committed = true;
+            }
+            ImGui::TreePop();
+        }
+        break;
+    }
     }
     return changed;
 }

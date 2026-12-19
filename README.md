@@ -183,3 +183,10 @@ tests/       Unit and smoke tests (doctest), mirroring engine/ layout
 cmake/       Build helpers and pinned dependencies
 docs/        Design documents
 ```
+
+## License
+
+Splitter is released under the [MIT license](LICENSE). It builds on
+permissively licensed libraries listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which also says which
+notices a shipped game should carry.

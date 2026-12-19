@@ -1,12 +1,14 @@
 // Lit mesh fragment shader: hemisphere ambient, one directional light with
 // shadows (3x3 PCF), up to 8 point lights, Blinn-Phong highlights, and
-// exponential fog. Colors are linear; the output is gamma-encoded.
+// exponential fog. Colors are linear; the output is gamma-encoded. Draws seen
+// through a portal keep only the fragments inside their clip planes.
 #version 450
 
 layout(set = 2, binding = 0) uniform sampler2D albedoTexture;
 layout(set = 2, binding = 1) uniform sampler2DShadow shadowMap;
 
 const int kMaxPointLights = 8;
+const int kMaxClipPlanes = 12;
 
 layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 sunDirection;  // xyz: direction the light travels; w: 1 if shadows are on
@@ -16,9 +18,10 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 cameraPosition;
     vec4 shadowParams;  // x: shadow map texel size; y: depth bias
     vec4 material;      // x: 1 if unlit; z: specular strength
-    vec4 counts;        // x: number of point lights
+    vec4 counts;        // x: number of point lights; y: number of clip planes
     vec4 pointPosition[kMaxPointLights];  // xyz: position; w: range
     vec4 pointColor[kMaxPointLights];     // rgb: color * intensity
+    vec4 clipPlanes[kMaxClipPlanes];      // keep where dot(xyz, p) + w >= 0
 } lighting;
 
 layout(location = 0) in vec3 inWorldPosition;
@@ -53,6 +56,15 @@ float sunShadow(vec3 normal, vec3 toSun) {
 }
 
 void main() {
+    int clipCount = int(lighting.counts.y);
+    for (int i = 0; i < kMaxClipPlanes; ++i) {
+        if (i >= clipCount) {
+            break;
+        }
+        if (dot(lighting.clipPlanes[i].xyz, inWorldPosition) + lighting.clipPlanes[i].w < 0.0) {
+            discard;
+        }
+    }
     // Untextured meshes are bound to a 1x1 white texture, so this always samples.
     vec4 texel = texture(albedoTexture, inUV);
     vec4 base = inColor * vec4(pow(texel.rgb, vec3(2.2)), texel.a);

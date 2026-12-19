@@ -6,6 +6,10 @@
 #include "splitter/render/Animation.hpp"
 #include "splitter/render/Components3D.hpp"
 
+#include "render/HyperRender.hpp"
+
+#include <algorithm>
+
 namespace splitter {
 
 namespace {
@@ -98,10 +102,31 @@ const Texture3D* RenderAssets3D::texture(std::string_view assetPath) {
     return m_textures.get(assetPath);
 }
 
+const Mesh* RenderAssets3D::dynamicMesh(std::uint64_t key, MeshData data) {
+    if (data.indices.empty()) {
+        m_dynamic.erase(key);
+        return nullptr;
+    }
+    data.computeBounds();
+    Mesh& mesh = m_dynamic[key];
+    mesh = m_renderer.createMesh(std::move(data));
+    return &mesh;
+}
+
+void RenderAssets3D::keepDynamicMeshes(const std::vector<std::uint64_t>& keep) {
+    for (auto it = m_dynamic.begin(); it != m_dynamic.end();) {
+        if (std::find(keep.begin(), keep.end(), it->first) == keep.end()) {
+            it = m_dynamic.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 // --- Extraction ------------------------------------------------------------------------
 
 bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
-                   const View3D* viewOverride) {
+                   const View3D* viewOverride, const HyperSystem* hyper) {
     const Vec2 size = renderer.outputSize();
     View3D view;
     bool haveCamera = viewOverride != nullptr;
@@ -146,6 +171,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
     });
 
     ModelPose pose;
+    HyperFrame hyperFrame(world, renderer, hyper);
     world.each<MeshRenderer, Transform3D>([&](Entity e, MeshRenderer& mr, Transform3D& now) {
         if (!mr.visible) {
             return;
@@ -166,8 +192,9 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         }
         const bool posed = model->rig && world.has<Animator>(e) &&
                            animatedPose(world, e, *model->rig, alpha, pose);
-        renderer.draw(*model, matrix, material, posed ? &pose : nullptr);
+        hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
     });
+    drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);
 
     renderer.endFrame();
     return haveCamera;

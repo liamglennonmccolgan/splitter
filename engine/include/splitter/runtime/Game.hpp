@@ -98,6 +98,8 @@ class GridNav;
 class TextRenderer;
 class UiSystem;
 class SaveStore;
+class HyperSystem;
+struct HyperStepResult;
 
 /// An add-on that watches and steers a running Game without the game's code
 /// knowing about it. The editor is one; a profiler, a replay recorder, or a
@@ -150,6 +152,8 @@ public:
     [[nodiscard]] NavWorld* nav() { return m_nav.get(); }
     /// Tilemap paths and NavAgent2Ds. Null in 3D games.
     [[nodiscard]] GridNav* gridNav() { return m_gridNav.get(); }
+    /// The hyperspace (HyperStructure, HyperBody) and HyperShape spin.
+    [[nodiscard]] HyperSystem& hyper() { return *m_hyper; }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -249,6 +253,9 @@ private:
     void dispatchUiEvents();
     void bindUiDocumentScripts();
     void bindSaveScripts();
+    void bindNdimScripts();
+    /// Carries velocities and cameras along when bodies cross cells.
+    void applyHyperStep(const HyperStepResult& result);
     void applyPendingSave();
     bool loadInputMap();
     /// Frees GPU and audio resources while SDL is still running.
@@ -266,6 +273,7 @@ private:
     std::unique_ptr<PhysicsWorld2D> m_physics2D;
     std::unique_ptr<NavWorld> m_nav;
     std::unique_ptr<GridNav> m_gridNav;
+    std::unique_ptr<HyperSystem> m_hyper;
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;

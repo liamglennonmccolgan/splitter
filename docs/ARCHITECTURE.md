@@ -37,6 +37,7 @@ in the same commit as any code that changes a decision recorded here.
 | Editor            | Dear ImGui (docking branch) + ImGuizmo, as a `GameTool` | Immediate-mode UI is quick to extend and well known to people and LLMs. The editor attaches to a running `Game` instead of being a separate program, so a game's own C++ components and systems work in it. It is its own library (`Splitter::Editor`), so shipped games never link ImGui. See "Editor" below. |
 | Text              | SDL_ttf 3 (FreeType + HarfBuzz), Inter as the built-in font | FreeType rasterizes and HarfBuzz shapes, so every script (Arabic, Devanagari, CJK with a font that has the glyphs) lays out correctly, not just Latin. SDL_ttf wraps both behind a small C API that already speaks SDL surfaces and textures, and builds them from vendored sources, so no system libraries are needed. Inter is embedded in the engine, so text works in a game with no font files. See "Text" below. |
 | Game UI           | RmlUi (HTML/CSS-like documents)             | Menus, HUDs, inventories, and dialogue are written as RML markup and RCSS style sheets: a format people and LLMs already know from the web, with layout (flexbox), animation, transitions, form controls, and data binding built in. Documents are plain text files that hot-reload. RmlUi is MIT-licensed, has no dependencies besides FreeType, and draws through a small render interface, so it runs on every Splitter platform. Dear ImGui stays the editor's toolkit; it is not meant for player-facing UI. See "Game UI" below. |
+| License           | MIT for Splitter; only permissive dependencies | Anyone can use the engine in open or closed, free or commercial games. Every dependency is MIT, zlib, or similarly permissive (no GPL or LGPL), so a shipped game never has to publish its own source. FreeType is taken under its FreeType License, which asks for a credit line in a game's documentation. `THIRD_PARTY_NOTICES.md` lists every library, its license, and what a shipped game must include. |
 
 ## Coordinate systems and units
 
@@ -76,7 +77,8 @@ and tools.
 - `Game` (runtime module) runs each fixed step in this order: snapshot every
   `Transform2D` and `Transform3D`, the game's C++ systems (`onSimulate`), Lua
   scripts, child transforms, physics (then `onContact` script events), child
-  transforms again, camera rigs, then clear input edges. A `GameTool` (such as the editor) can skip the
+  transforms again, the hyperspace (bodies crossing cells; see "N-dimensional
+  geometry"), camera rigs, then clear input edges. A `GameTool` (such as the editor) can skip the
   whole step to pause the game; input edges are still cleared. Rendering blends each entity
   between its snapshot and its current transform by `fixedAlpha()`, so motion
   is smooth on 120 Hz and 144 Hz displays while simulation stays at 60 Hz.
@@ -114,7 +116,9 @@ of components.
   `registry.add<TileBody>("TileBody").field("velocity", &TileBody::velocity)`. Field
   types are bool, int, float, angle, string, string list, Vec2, Vec3,
   rotation (a `Quat`, written as Euler degrees `{"x": pitch, "y": yaw, "z": roll}`
-  in files and as `{x, y, z, w}` in Lua), Color, and Rect.
+  in files and as `{x, y, z, w}` in Lua), Color, Rect, float list
+  (`std::vector<float>`, an array in files and Lua), and angle list (a float
+  list in radians, written in degrees; registered with `.angles(...)`).
   Fields that are runtime-only (timers, caches) are simply not registered.
 - **Entities form a tree.** `World::setParent(child, parent)` makes any
   entity a child of another; destroying a parent destroys its children. See
@@ -286,7 +290,8 @@ the game's C++ systems.
 
 Scripts see a sandboxed API: `world` (find, spawn, destroy, get, set, has,
 remove, each, setParent, parent, children, updateTransforms), `input` (down, pressed, released, axis, mouse, mouseDelta,
-wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `log`, and
+wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `ndim` (see
+"N-dimensional geometry"), `log`, and
 `require` for other files in the assets folder. The runtime adds `audio`,
 `scene`, `game` (quit, setTimeScale, timeScale), `save` (see "Save games"),
 `world.spawnPrefab`, `input.captureMouse`, `ui`
@@ -353,6 +358,16 @@ Lighting is computed in linear color and gamma-encoded at the end; textures are
 treated as sRGB. Transparent objects (color alpha below 1) are drawn after
 opaque ones, blended, without sorting between them.
 
+**Clip regions.** `Renderer3D::addClipRegion(planes)` registers up to
+`kMaxClipPlanes` (12) planes, and a draw that names the region shows only
+the part on the positive side of all of them. Culling tests a draw's box
+against its region too, and clipped draws are batched separately and cast no
+shadows (their shadow would ignore the clip). The GPU backend discards
+fragments outside the region; the software backend clips each triangle to it
+before the near plane. Portal rendering of hyperspaces is built on this, and
+anything else that needs to see "only through here" (mirrors, windows into
+other places) can use it.
+
 **Camera rigs** (`camera` module) are components that drive a camera entity
 the way a genre expects: `FirstPersonCamera` (mouse look, optional fly mode, or `follow` a body at eye height),
 `OrbitCamera` (isometric or third person around a target), and `RtsCamera`
@@ -394,6 +409,94 @@ keeps only its own pose, so a hundred walkers cost one rig.
 - **Sample.** The village's hero and villagers are `models/robot.gltf`, a
   13-joint robot with "idle", "walk", and "wave" clips. It is generated by
   `tools/make_robot_gltf.py`, so it is free to use and easy to change.
+
+## N-dimensional geometry
+
+The `ndim` module (`splitter/ndim/`) handles shapes of any dimension and
+games set inside them. It works in double precision throughout and converts
+to float only where it meets the 3D world.
+
+- **Vectors and rotations.** `VecN` and `MatN` have any size. Axes are named
+  x, y, z, w, v, u, ... in files and Lua. A rotation happens in a plane, not
+  around an axis: `MatN::planeRotation(n, a, b, angle)`, `rotationInPlane`,
+  and `rotationBetween`. An orientation in data is one angle per plane in the
+  order xy, xz, xw, yz, yw, zw, ... (`planeAxes`, `rotationFromAngles`).
+- **Polytopes.** A `Polytope` holds its vertices and its whole face
+  lattice: `faces[k]` lists the k-dimensional faces (edges, polygons, cells,
+  ...) by their vertices and by the faces one rank down that bound them.
+  `convexHull(points)` builds one from any point set in any dimension by
+  recursive gift wrapping: it tilts a hyperplane onto a first facet, then
+  swings it over each ridge onto the next facet. A facet's ridges are its own
+  facets one dimension down, so the recursion yields every rank. Faces are
+  identified by the set of input points they contain, so a face shared by two
+  facets merges with no geometric comparison. Points are normalized to unit
+  scale first, so one tolerance suits every size. Presets (`ndim::shapes`)
+  have circumradius 1: polygons, simplices, hypercubes, and cross-polytopes
+  of any dimension, the icosahedron, dodecahedron, 24-, 120-, and 600-cells,
+  plus prisms, pyramids, products (so duoprisms), and duals. Each has a
+  name for data files (`shapes::byName`: "tesseract", "cube:6",
+  "duoprism:3,5", "prism:dodecahedron", "triangle * square"), and
+  `shapes::shared` builds each name only once. The 120-cell is built as the
+  dual of the 600-cell, so its 600 coordinates never have to be typed in.
+  Building it takes about a quarter of a second, once.
+- **Into 3D.** `projectPerspective` (an eye along each extra axis in turn),
+  `projectOrthographic`, and `slice` (the cross-section with a hyperplane, as
+  a new polytope one dimension down: what a 3D being sees of a 4D object
+  passing through its space). The `HyperShape` component draws any shape this
+  way at its entity: edges as instanced cylinders shaded by depth in the
+  dropped axis, vertices as spheres, and faces as a mesh rebuilt each frame
+  (`RenderAssets3D::dynamicMesh`). It turns by `spin` every fixed step.
+- **Hyperspaces.** The boundary of a 4D polytope is a closed 3D space made
+  of 3D cells glued face to face, as a cube's surface is made of squares.
+  `HyperSpace` makes that boundary a world. Each cell gets a 3D frame with
+  its origin at the cell's center. Local y is global y wherever the cell
+  contains that direction, so cells side by side share "up". The frames
+  share one handedness, so crossing a face never mirrors anything. Each face
+  shared by two cells is a `CellPortal` with a rigid transform between their
+  frames: the rotation about the shared face that folds one cell flat
+  against the other. `move()` crosses portals as needed. `path()` finds the
+  cells between two cells, and `unfold()` lays cells out around a center
+  cell, skipping any that would overlap. Space curves where cells meet
+  (three cubes share each edge of a tesseract, where four would in flat
+  space), so a layout is exact only near its center. A rank 3 polytope works
+  the same way: its polygons are the cells, and local y is height above the
+  surface.
+- **In a game.** A `HyperStructure` turns a scene into a hyperspace, and
+  `HyperBody` puts a root entity in a cell. Its `Transform3D` is where the
+  body appears from the view cell. `HyperSystem` keeps the two in step both
+  ways, as the hierarchy does with local transforms. Physics, controllers,
+  scripts, and the editor keep moving `Transform3D`. When a body passes a
+  face it continues in the next cell. When the `observer` (usually the
+  player) does, the whole world is re-centered on its new cell. `Game` then
+  turns velocities (`RigidBody`, `CharacterController`) and camera rigs by
+  the same transform, and resets render interpolation for that step. Cells
+  beyond `viewDepth` are parked far below and out of sight, each in its own
+  spot, so bodies in a parked cell still collide with each other but with
+  nothing else. Crossing follows the path a body took since the last step
+  (`move(cell, from, to)`), so cutting a corner where cells meet enters the
+  cell the body really passed into.
+- **Drawing a hyperspace.** With `rendering: "portals"` (the default), every
+  cell is drawn as seen through the faces, the way light would reach the eye
+  in the curved space, so nothing is missing where cells meet. `portalViews`
+  walks out from the eye's cell breadth first: each face in view becomes a
+  window, clipped by the frustum and by the window it was seen through, and
+  the cell behind it is drawn with the transform of that chain of faces and a
+  clip region of planes from the eye through the window's edges, plus the
+  face itself. A cell can show up in several views at once (in a tesseract,
+  around each edge). `portalDepth` and `maxPortalViews` bound the work.
+  `HyperFrame` does this for `MeshRenderer`s and `HyperShape`s on bodies, so
+  games change nothing. Physics still uses the unfolded layout around the
+  view cell, which is exact near the observer. `rendering: "unfolded"` draws
+  that layout instead, gaps and all.
+
+Lua's `ndim` table: `shape(name)` (vertices, 1-based edges, and face counts),
+`planes(n)`, `rotate(entity, "xw", radians)`, and, for the hyperspace,
+`cellCount`, `viewCell`, `cell(entity)`, `neighbors(cell)`, `path(from, to)`,
+`portal(from, to)` (the doorway's center and normal in `from`'s frame, for
+steering through it), `place(entity, cell, position, rotation)`,
+`locate(point)`, `position(entity)` (the body's N-dimensional point),
+`shown(cell)`, `toWorld(cell, point)`, and `toCell(cell, point)`. Cells are
+numbered from 0, like the `HyperBody.cell` field.
 
 ## Text
 
@@ -654,6 +757,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 1. `core`: logging, 2D and 3D math types, application loop with fixed timestep.
 2. `platform`: input devices and action maps, filesystem (wraps SDL3).
 3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`, the parent/child hierarchy and its transforms.
+   - `ndim`: N-dimensional vectors, rotations, polytopes, projections, slices, and hyperspaces, with their components and `HyperSystem`. It uses only `core` and `ecs`, so `render` can draw `HyperShape`s.
 4. `assets`: asset paths, handles, caches, hot reload.
 5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`), 3D components.
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
@@ -708,4 +812,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; skeletal animation from glTF *(done)*; then animation state machines, PBR materials, lighting and post-processing, particles, networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; then animation state machines, PBR materials, lighting and post-processing, particles, networking.

@@ -7,6 +7,8 @@ add_executable(splitter_tests
     platform/test_input.cpp
     ecs/test_world.cpp
     ecs/test_hierarchy.cpp
+    ndim/test_polytope.cpp
+    ndim/test_hyperspace.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp
     render/test_text.cpp
@@ -26,6 +28,7 @@ add_executable(splitter_tests
     runtime/test_save_games.cpp
     runtime/test_hierarchy_game.cpp
     runtime/test_animation_game.cpp
+    runtime/test_hyperspace_game.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp
