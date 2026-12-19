@@ -307,6 +307,120 @@ bool EditorState::setParent(Entity child, Entity parent) {
     return true;
 }
 
+namespace {
+
+/// Gives `to` a copy of each registered component `from` has and `to` lacks.
+void addMissingComponents(World& world, Entity from, Entity to) {
+    for (const auto& info : world.registry().all()) {
+        if (info->name == "Name" || info->name == "Prefab" ||
+            info->name.starts_with("LocalTransform") || info->get(world, from) == nullptr ||
+            info->get(world, to) != nullptr) {
+            continue;
+        }
+        void* dst = info->getOrAdd(world, to);
+        void* src = info->get(world, from); // re-fetch: adding may have moved it
+        for (const FieldInfo& field : info->fields) {
+            copyField(field, src, dst);
+        }
+    }
+}
+
+/// Moves `from`'s children under `to`, keeping where they sit relative to
+/// their parent rather than where they are in the world.
+void adoptChildren(World& world, Entity from, Entity to) {
+    const std::vector<Entity> children = world.childrenOf(from);
+    for (const Entity child : children) {
+        if (const auto* local = world.get<LocalTransform3D>(child)) {
+            if (auto* t = world.get<Transform3D>(child)) {
+                *t = {local->position, local->rotation, local->scale};
+            }
+        }
+        if (const auto* local = world.get<LocalTransform2D>(child)) {
+            if (auto* t = world.get<Transform2D>(child)) {
+                *t = {local->position, local->rotation, local->scale};
+            }
+        }
+        world.setParent(child, to, false);
+    }
+    updateTransforms(world, to);
+}
+
+} // namespace
+
+Entity EditorState::placePrefab(std::string_view prefabPath, Vec3 position, std::string* error) {
+    const Entity e = m_game.spawnPrefab(prefabPath, error);
+    if (!e.valid()) {
+        return kNullEntity;
+    }
+    std::string base(world().nameOf(e));
+    if (base.empty()) {
+        base = std::filesystem::path(std::string(prefabPath)).stem().string();
+    }
+    world().add<Name>(e, Name{}); // so the instance does not count against its own name
+    world().add<Name>(e, Name{uniqueName(base)});
+    if (m_game.settings().use3D) {
+        Transform3D* t = world().get<Transform3D>(e);
+        (t != nullptr ? *t : world().add<Transform3D>(e)).position = position;
+    } else {
+        Transform2D* t = world().get<Transform2D>(e);
+        (t != nullptr ? *t : world().add<Transform2D>(e)).position = {position.x, position.y};
+    }
+    updateTransforms(world(), e);
+    setSelected(e);
+    commit();
+    return e;
+}
+
+bool EditorState::setPrefab(Entity entity, std::string_view prefabPath, std::string* error) {
+    if (!world().alive(entity)) {
+        return false;
+    }
+    Entity made = kNullEntity;
+    if (!prefabPath.empty()) {
+        made = m_game.spawnPrefab(prefabPath, error);
+        if (!made.valid()) {
+            return false;
+        }
+    }
+    // The children the old prefab made, matched by name in order as loading does.
+    if (const Prefab* old = world().get<Prefab>(entity); old != nullptr && !old->path.empty()) {
+        if (const Entity oldMade = m_game.spawnPrefab(old->path); oldMade.valid()) {
+            std::vector<Entity> mine = world().childrenOf(entity);
+            for (const Entity b : world().childrenOf(oldMade)) {
+                const std::string_view name = world().nameOf(b);
+                for (auto it = mine.begin(); it != mine.end(); ++it) {
+                    if (world().nameOf(*it) == name) {
+                        world().destroy(*it);
+                        mine.erase(it);
+                        break;
+                    }
+                }
+            }
+            world().destroy(oldMade);
+        }
+    }
+    if (made.valid()) {
+        addMissingComponents(world(), made, entity);
+        // The prefab's children come first, as loading the saved instance makes them.
+        const std::vector<Entity> own = world().childrenOf(entity);
+        adoptChildren(world(), made, entity);
+        for (const Entity child : own) {
+            world().setParent(child, kNullEntity);
+            world().setParent(child, entity);
+        }
+        world().destroy(made);
+        if (!world().has<Prefab>(entity)) {
+            world().add<Prefab>(entity);
+        }
+        world().get<Prefab>(entity)->path = std::string(prefabPath);
+    } else if (Prefab* prefab = world().get<Prefab>(entity)) {
+        prefab->path.clear();
+    }
+    setSelected(entity);
+    commit();
+    return true;
+}
+
 void EditorState::destroy(Entity entity) {
     if (!world().alive(entity)) {
         return;

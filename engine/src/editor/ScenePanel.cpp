@@ -312,8 +312,21 @@ void dropAsset(Context& ctx, const std::string& path) {
     EditorState& ed = ctx.editor();
     World& world = ctx.game->world();
     const std::string stem = std::filesystem::path(path).stem().string();
-    if (hasExtension(path, ".json")) {
+    if (isSceneFile(ctx, path)) {
         ctx.requestOpen(path);
+    } else if (hasExtension(path, ".json")) {
+        // Anything else in JSON is an entity: a prefab, placed where it is dropped.
+        Vec3 at;
+        if (ctx.is3D()) {
+            at = groundUnderMouse(ctx);
+        } else {
+            const Vec2 p = ctx.camera2D.screenToWorld(ctx.mousePixels(), ctx.viewportPixels());
+            at = {p.x, p.y, 0.0f};
+        }
+        std::string error;
+        if (!ed.placePrefab(path, at, &error).valid()) {
+            log::error("Cannot place '{}': {}", path, error);
+        }
     } else if (ctx.is3D() && (hasExtension(path, ".gltf") || hasExtension(path, ".glb"))) {
         const Entity e = ed.createEntity(stem, groundUnderMouse(ctx));
         world.add<MeshRenderer>(e).mesh = path;

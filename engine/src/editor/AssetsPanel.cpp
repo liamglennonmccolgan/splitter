@@ -25,11 +25,7 @@ bool isImage(std::string_view path) {
 
 /// A JSON file with an "entities" list is a scene.
 bool isScene(Context& ctx, const std::string& path) {
-    if (!hasExtension(path, ".json")) {
-        return false;
-    }
-    const auto text = ctx.game->assets().readText(path);
-    return text && text->find("\"entities\"") != std::string::npos;
+    return isSceneFile(ctx, path);
 }
 
 void openExternally(Context& ctx, const std::string& path) {
@@ -117,6 +113,16 @@ void drawEntry(Context& ctx, const AssetEntry& entry) {
         if (isScene(ctx, entry.path) && ImGui::MenuItem("Open Scene")) {
             ctx.requestOpen(entry.path);
         }
+        if (hasExtension(entry.path, ".json") && !isScene(ctx, entry.path) &&
+            ImGui::MenuItem("Place in Scene")) {
+            // Where the scene camera is looking.
+            const Vec3 at = ctx.is3D() ? ctx.camera3D.focus
+                                       : Vec3{ctx.camera2D.center.x, ctx.camera2D.center.y, 0.0f};
+            std::string error;
+            if (!ctx.editor().placePrefab(entry.path, at, &error).valid()) {
+                log::error("Cannot place '{}': {}", entry.path, error);
+            }
+        }
         if (ImGui::MenuItem("Open With System")) {
             openExternally(ctx, entry.path);
         }
@@ -150,6 +156,14 @@ void drawAssetsPanel(Context& ctx) {
     }
     ImGui::EndChild();
     ImGui::End();
+}
+
+bool isSceneFile(Context& ctx, const std::string& path) {
+    if (!hasExtension(path, ".json")) {
+        return false;
+    }
+    const auto text = ctx.game->assets().readText(path);
+    return text && text->find("\"entities\"") != std::string::npos;
 }
 
 } // namespace splitter::editor

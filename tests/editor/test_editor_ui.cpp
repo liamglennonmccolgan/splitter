@@ -8,6 +8,7 @@
 
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/editor/EditorCamera.hpp>
+#include <splitter/scene/Scene.hpp>
 
 #include <doctest/doctest.h>
 #include <imgui.h>
@@ -297,4 +298,49 @@ TEST_CASE("dragging a 3D gizmo handle moves the entity, as one undo step") {
             return std::pair{p, ImVec2{view.x + pixel->x, view.y + pixel->y}};
         },
         frames);
+}
+
+TEST_CASE("typing a path into the Prefab field gives the entity the prefab's children") {
+    const std::string root = test::sourceDir() + "/apps/crpg/assets";
+    const auto settings = GameSettings::load(root);
+    REQUIRE(settings.has_value());
+    Game game(test::headlessConfig(*settings, 12), *settings);
+    Entity lot = kNullEntity;
+    bool checked = false;
+    auto key = [](ImGuiKey k, bool down) { ImGui::GetIO().AddKeyEvent(k, down); };
+    test::runWithEditor(
+        game,
+        {
+            {2,
+             [&](Game&, EditorState& ed) {
+                 lot = ed.createEntity("lot");
+                 REQUIRE(ed.addComponent(lot, "Prefab"));
+             }},
+            {3,
+             [&](Game&, EditorState&) {
+                 // The Inspector's Prefab > path field, as a click on it would.
+                 const ImGuiWindow* inspector = ImGui::FindWindowByName("Inspector");
+                 REQUIRE(inspector != nullptr);
+                 ImGuiID id = ImHashStr("Prefab", 0, inspector->ID);
+                 id = ImHashStr("path", 0, id);
+                 id = ImHashStr("path", 0, id);
+                 ImGui::ActivateItemByID(id);
+             }},
+            {5, [&](Game&,
+                    EditorState&) { ImGui::GetIO().AddInputCharactersUTF8("prefabs/tree.json"); }},
+            {6, [&](Game&, EditorState&) { key(ImGuiKey_Enter, true); }},
+            {7, [&](Game&, EditorState&) { key(ImGuiKey_Enter, false); }},
+            {9,
+             [&](Game& g, EditorState& ed) {
+                 World& w = g.world();
+                 REQUIRE(w.alive(lot));
+                 REQUIRE(w.has<Prefab>(lot));
+                 CHECK(w.get<Prefab>(lot)->path == "prefabs/tree.json");
+                 REQUIRE(w.childrenOf(lot).size() == 2);
+                 CHECK(w.nameOf(w.childrenOf(lot)[0]) == "trunk");
+                 CHECK(ed.sceneJson().find("removed") == std::string::npos);
+                 checked = true;
+             }},
+        });
+    CHECK(checked);
 }

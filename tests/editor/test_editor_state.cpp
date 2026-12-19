@@ -220,6 +220,79 @@ TEST_CASE("saving writes canonical scene JSON and tracks unsaved changes") {
     CHECK(checked);
 }
 
+TEST_CASE("prefabs placed or linked in the editor bring their children and save as instances") {
+    Fixture f("prefab");
+    f.dir.write("prefabs/tree.json", R"({
+  "name": "tree",
+  "Transform2D": {},
+  "Sprite": {"layer": 2},
+  "children": [
+    {"name": "trunk", "Transform2D": {"position": {"x": 0.0, "y": 1.0}}},
+    {"name": "leaves", "Transform2D": {"position": {"x": 0.0, "y": 3.0}}}
+  ]
+})");
+    f.dir.write("prefabs/rock.json", R"({
+  "name": "rock",
+  "Transform2D": {},
+  "children": [{"name": "moss", "Transform2D": {}}]
+})");
+    Game game(test::headlessConfig(*f.settings, 5), *f.settings);
+    bool checked = false;
+    auto childNames = [](World& w, Entity e) {
+        std::vector<std::string> names;
+        for (const Entity c : w.childrenOf(e)) {
+            names.emplace_back(w.nameOf(c));
+        }
+        return names;
+    };
+    test::runWithEditor(
+        game,
+        {{2, [&](Game& g, EditorState& ed) {
+              World& w = g.world();
+              // Placing (as dropping the file on the scene view does).
+              std::string error;
+              const Entity tree = ed.placePrefab("prefabs/tree.json", {4.0f, 5.0f, 0.0f}, &error);
+              REQUIRE_MESSAGE(tree.valid(), error);
+              CHECK(ed.selected() == tree);
+              CHECK(w.nameOf(tree) == "tree");
+              CHECK(w.get<Transform2D>(tree)->position.x == doctest::Approx(4.0f));
+              CHECK(childNames(w, tree) == std::vector<std::string>{"trunk", "leaves"});
+              const Entity leaves = w.childrenOf(tree)[1];
+              CHECK(w.get<Transform2D>(leaves)->position.y == doctest::Approx(8.0f));
+              CHECK(ed.placePrefab("prefabs/tree.json", {}).valid());
+              CHECK(w.findByName("tree 2") != kNullEntity);
+              CHECK_FALSE(ed.placePrefab("prefabs/missing.json", {}, &error).valid());
+
+              // Linking an existing entity, as the inspector's Prefab path does.
+              const Entity e = ed.createEntity("bush", {1.0f, 0.0f, 0.0f});
+              REQUIRE(ed.setPrefab(e, "prefabs/tree.json", &error));
+              CHECK(w.nameOf(e) == "bush");
+              CHECK(w.has<Sprite>(e));
+              CHECK(childNames(w, e) == std::vector<std::string>{"trunk", "leaves"});
+              CHECK(w.get<Transform2D>(w.childrenOf(e)[0])->position.x == doctest::Approx(1.0f));
+              // Changing the path swaps the old prefab's children for the new one's,
+              // keeping a child of its own after them.
+              ed.createEntity("bird", {}, e);
+              REQUIRE(ed.setPrefab(e, "prefabs/rock.json", &error));
+              CHECK(childNames(w, e) == std::vector<std::string>{"moss", "bird"});
+              CHECK_FALSE(ed.setPrefab(e, "prefabs/missing.json", &error));
+              CHECK(w.get<Prefab>(e)->path == "prefabs/rock.json");
+
+              // Saved as instances: no child marked removed, and they load back whole.
+              const std::string json = ed.sceneJson();
+              CHECK(json.find("removed") == std::string::npos);
+              CHECK(json.find("\"trunk\"") == std::string::npos);
+              REQUIRE_MESSAGE(ed.save(&error), error);
+              REQUIRE_MESSAGE(ed.open("scenes/main.json", &error), error);
+              CHECK(childNames(w, w.findByName("tree")) ==
+                    std::vector<std::string>{"trunk", "leaves"});
+              CHECK(childNames(w, w.findByName("bush")) ==
+                    std::vector<std::string>{"moss", "bird"});
+              checked = true;
+          }}});
+    CHECK(checked);
+}
+
 TEST_CASE("scene indexes find entities again after a reload") {
     Fixture f("index");
     Game game(test::headlessConfig(*f.settings, 3), *f.settings);
