@@ -1,7 +1,9 @@
 // The Inspector panel: the selected entity's name and every registered
 // component on it, with editors for each field, plus Add Component.
 #include "editor/EditorContext.hpp"
+#include "splitter/core/Log.hpp"
 #include "splitter/runtime/Game.hpp"
+#include "splitter/scene/Scene.hpp"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -78,6 +80,14 @@ void drawInspectorPanel(Context& ctx) {
 
     bool committed = false;
     std::string toRemove;
+    // A new prefab path changes the entity's children, not just a field. The
+    // field changes with every key typed, so remember the path from before.
+    if (e != ctx.prefabEntity || !ImGui::IsAnyItemActive()) {
+        const Prefab* prefab = world.get<Prefab>(e);
+        ctx.prefabEntity = e;
+        ctx.prefabPath = prefab != nullptr ? prefab->path : std::string();
+    }
+    const std::string prefabBefore = ctx.prefabPath;
     for (const auto& info : world.registry().all()) {
         if (info->name == "Name") {
             continue;
@@ -112,8 +122,16 @@ void drawInspectorPanel(Context& ctx) {
     addComponentButton(ctx, e);
     ImGui::End();
 
+    Prefab* prefabAfter = world.get<Prefab>(e);
     if (!toRemove.empty()) {
         ed.removeComponent(e, toRemove);
+    } else if (committed && prefabAfter != nullptr && prefabAfter->path != prefabBefore) {
+        const std::string path = prefabAfter->path;
+        prefabAfter->path = prefabBefore; // setPrefab needs to know what it was
+        std::string error;
+        if (!ed.setPrefab(e, path, &error)) {
+            log::error("Cannot use prefab '{}': {}", path, error);
+        }
     } else if (committed) {
         ed.commit();
     }
