@@ -112,6 +112,9 @@ struct HyperBody {
 /// space around the cells (see ndim/Wormhole.hpp). Put it on an entity with a
 /// HyperBody; the body's place is the mouth's center, and the window lies in
 /// its local xy plane, its front facing local +z (both sides are open).
+/// In a scene without a HyperStructure, put it on a plain Transform3D: the
+/// one 3D world folds along an unseen fourth axis so the two windows touch,
+/// and with showRim off nothing shows where.
 /// Bodies that pass through the window come out of the other mouth, and
 /// with portal rendering each mouth shows what lies past the other.
 struct Wormhole {

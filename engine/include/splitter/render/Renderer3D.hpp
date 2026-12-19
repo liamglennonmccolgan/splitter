@@ -151,6 +151,12 @@ struct Material3D {
 struct ClipRegion3D {
     std::vector<Plane> planes;
     std::vector<std::vector<Plane>> holes;
+    /// Where the region's draws are lit and shadowed from: maps a drawn
+    /// position to the place the scene's lights and shadow casters see it at
+    /// (a rigid transform). Identity for a direct view; for a copy seen
+    /// through a portal, the way back to the copy that casts, so both copies
+    /// are lit and shadowed alike.
+    Mat4 lightFrom;
 };
 
 /// What the last frame contained, for tests, debugging, and tuning.
@@ -233,9 +239,10 @@ public:
     void addPointLight(const PointLight3D& light);
     /// Adds a clip region for this frame and returns its id for
     /// Material3D::clipRegion. Only the first kMaxClipPlanes planes and
-    /// kMaxClipHoles holes are kept.
+    /// kMaxClipHoles holes are kept. `lightFrom`: see ClipRegion3D.
     std::uint32_t addClipRegion(std::vector<Plane> planes,
-                                std::vector<std::vector<Plane>> holes = {});
+                                std::vector<std::vector<Plane>> holes = {},
+                                const Mat4& lightFrom = Mat4::identity());
     void draw(const Mesh& mesh, const Mat4& world, const Material3D& material = {});
     /// Draws every part of a model; `material.color` tints the parts' own colors.
     void draw(const Model& model, const Mat4& world, const Material3D& material = {});

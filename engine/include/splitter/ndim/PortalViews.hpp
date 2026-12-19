@@ -72,6 +72,13 @@ std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCe
                                     const PortalViewOptions& options = {},
                                     std::span<const Wormhole> wormholes = {});
 
+/// The views through wormholes in an ordinary 3D world with no cells: one
+/// boundless cell 0 whose frame is at `eyeToWorld` (usually the identity),
+/// and every mouth in it.
+std::vector<PortalView> portalViews(std::span<const Wormhole> wormholes, const Mat4& eyeToWorld,
+                                    Vec3 eye, const std::array<Plane, 6>& frustum,
+                                    const PortalViewOptions& options = {});
+
 /// The regions view `view` must not draw, because a wormhole mouth seen in it
 /// shows somewhere else there: the `clip` of each view through a mouth seen
 /// in this view, and, for a view through a cell face, those of the view it

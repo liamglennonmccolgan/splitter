@@ -368,7 +368,15 @@ against its region too, and clipped draws are batched separately and cast no
 shadows (their shadow would ignore the clip), unless the material sets
 `shadowsWhenClipped`: hyperspaces set it on the one view of each laid-out
 cell that shows it where it is laid out, so every cell near the observer
-casts shadows once, where its bodies collide. The GPU backend discards
+casts shadows once, where its bodies collide. A region's `lightFrom` (a
+rigid transform) says where its draws are lit and shadowed from: the GPU
+backend moves the lights the other way and looks shadows up through it,
+the software backend shades at the moved place. Hyperspaces and wormholes
+give every copy that does not cast the transform back to the copy that
+does, so the far side of a mouth is lit as it is up close and never picks
+up shadows from what stands on the near side. The shadow map still only
+covers `shadowDistance` around the camera, so a far end farther away than
+that shows no shadows until the eye goes through. The GPU backend discards
 fragments outside the region; the software backend clips each triangle to it
 before the near plane. Portal rendering of hyperspaces is built on this, and
 anything else that needs to see "only through here" (mirrors, windows into
@@ -476,7 +484,8 @@ to float only where it meets the 3D world.
   view cell, which is exact near the observer. `rendering: "unfolded"` draws
   that layout instead, gaps and all.
 
-- **Wormholes.** A `Wormhole` component on a `HyperBody` makes it one
+- **Wormholes.** A `Wormhole` component on a `HyperBody` (or, with no
+  hyperspace, on a plain `Transform3D`; see below) makes it one
   mouth of a wormhole; `target` names the other mouth, which can be in any
   cell, the same one included. The tunnel runs through the 4D space outside
   the cells, so for whoever lives in them it has no length: the two windows
@@ -514,6 +523,22 @@ to float only where it meets the 3D world.
   through the mouth it came out of, as it would in the curved space, for
   as long as it trails behind; when it swings out past the window's edge it
   switches to seeing the observer directly.
+- **Wormholes in an ordinary 3D world.** A `Wormhole` also works on a
+  plain `Transform3D` in a scene with no `HyperStructure`: the world is one
+  boundless 3D space folded along a fourth axis it never shows, and the two
+  windows touch across the fold, so walking into one comes out of the
+  other at once however far apart they are. With `showRim: false` nothing
+  marks the fold. `HyperSystem` runs in a borderless mode then: cell 0 is
+  the whole world (its frame is the world frame), every root entity with a
+  `Transform3D` except the mouths is carried through, and the observer is
+  the entity the camera rigs follow (the first `FirstPersonCamera.follow`,
+  a free first-person camera itself, or the first `OrbitCamera.target`),
+  which `Game` passes in with `setFollowed` each step. Views use the default
+  `PortalViewOptions` (no HyperStructure holds `portalDepth`). The cell-free
+  overloads are `ndim::moveThrough(wormholes, from, to, rotation)`,
+  `ndim::portalViews(wormholes, eyeToWorld, eye, frustum)`, and
+  `ndim::wormholeThroat(wormhole)`, which lifts the world to the w = 0
+  hyperplane and bows the tunnel out along +w.
 
 Lua's `ndim` table: `shape(name)` (vertices, 1-based edges, and face counts),
 `planes(n)`, `rotate(entity, "xw", radians)`, and, for the hyperspace,
@@ -523,7 +548,7 @@ steering through it), `place(entity, cell, position, rotation)`,
 `locate(point)`, `position(entity)` (the body's N-dimensional point),
 `shown(cell)`, `toWorld(cell, point)`, `toCell(cell, point)`, and
 `throat(mouth, samples)` (a wormhole's tunnel from that mouth to the other,
-as N-dimensional points). Cells are numbered from 0, like the
+as N-dimensional points; also without a hyperspace). Cells are numbered from 0, like the
 `HyperBody.cell` field.
 
 ## Text

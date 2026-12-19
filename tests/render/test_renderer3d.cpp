@@ -289,7 +289,9 @@ TEST_CASE("the software backend leaves out what lies inside a clip region's hole
         frame.view = testView(320.0f / 180.0f);
         // A hole where -2 <= x <= 2.
         frame.clipRegions.push_back(
-            {{}, {{Plane{{1.0f, 0.0f, 0.0f}, 2.0f}, Plane{{-1.0f, 0.0f, 0.0f}, 2.0f}}}});
+            {{},
+             {{Plane{{1.0f, 0.0f, 0.0f}, 2.0f}, Plane{{-1.0f, 0.0f, 0.0f}, 2.0f}}},
+             Mat4::identity()});
         Batch3D floorBatch;
         floorBatch.mesh = 1;
         floorBatch.unlit = true;
@@ -322,7 +324,8 @@ TEST_CASE("the software backend clips triangles to a draw's clip region") {
         backend->createMesh(1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
         Frame3D frame;
         frame.view = testView(320.0f / 180.0f);
-        frame.clipRegions.push_back({{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}, {}}); // keep x >= 0
+        frame.clipRegions.push_back(
+            {{Plane{{1.0f, 0.0f, 0.0f}, 0.0f}}, {}, Mat4::identity()}); // keep x >= 0
         Batch3D floorBatch;
         floorBatch.mesh = 1;
         floorBatch.unlit = true;
@@ -344,4 +347,40 @@ TEST_CASE("the software backend clips triangles to a draw's clip region") {
     CHECK(rightSide.r == doctest::Approx(rightSide.b).epsilon(0.1));
     SDL_DestroyRenderer(sdl);
     SDL_DestroySurface(surface);
+}
+
+TEST_CASE("draws in a clip region are lit where its lightFrom puts them") {
+    // The same lit floor twice: as it is, and in a region whose lights see
+    // it turned upside down (facing away from the sun), so it is darker.
+    auto render = [](const Mat4& lightFrom) {
+        SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
+        REQUIRE(surface != nullptr);
+        SDL_Renderer* sdl = SDL_CreateSoftwareRenderer(surface);
+        REQUIRE(sdl != nullptr);
+        {
+            auto backend = detail::createSoftwareBackend(sdl);
+            backend->createMesh(
+                1, std::make_shared<const MeshData>(primitives::plane({20.0f, 20.0f})));
+            Frame3D frame;
+            frame.view = testView(320.0f / 180.0f);
+            frame.sun.direction = -kUp;
+            frame.sun.intensity = 1.0f;
+            frame.clipRegions.push_back({{}, {}, lightFrom});
+            Batch3D floorBatch;
+            floorBatch.mesh = 1;
+            floorBatch.clipRegion = 1;
+            floorBatch.instances.push_back({Mat4::identity(), {0.6f, 0.6f, 0.6f, 1.0f}});
+            frame.batches = {floorBatch};
+            backend->render(frame);
+            SDL_FlushRenderer(sdl);
+        }
+        const auto* px = static_cast<const std::uint8_t*>(surface->pixels);
+        const int red = px[(170 * 320 + 160) * 4];
+        SDL_DestroyRenderer(sdl);
+        SDL_DestroySurface(surface);
+        return red;
+    };
+    const int direct = render(Mat4::identity());
+    const int flipped = render(Mat4::rotation(Quat::axisAngle({0.0f, 0.0f, 1.0f}, kPi)));
+    CHECK(direct > flipped + 40);
 }

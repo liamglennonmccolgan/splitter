@@ -157,11 +157,17 @@ private:
                 ? &frame.clipRegions[batch.clipRegion - 1]
                 : nullptr;
         m_vertices.clear();
+        // Lit where the lights see it (the copy that casts, for one seen
+        // through a portal).
+        const Mat4 lightFrom = region != nullptr ? region->lightFrom : Mat4::identity();
         for (const Vertex3D& v : mesh.vertices) {
             const Vec3 world = transformPoint(instance.world, v.position);
             const Vec3 normal = transformDirection(normalMatrix, v.normal);
-            m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
-                                  shade(frame, world, normal, instance.color, batch), v.uv});
+            const SDL_FColor color =
+                shade(frame, transformPoint(lightFrom, world),
+                      transformDirection(lightFrom, normal), instance.color, batch);
+            m_vertices.push_back(
+                {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world, color, v.uv});
         }
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             if (m_triangles.size() >= kMaxTriangles) {

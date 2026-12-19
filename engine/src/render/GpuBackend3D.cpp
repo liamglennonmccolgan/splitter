@@ -729,7 +729,13 @@ private:
         depth.cycle = true;
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
 
-        LightingUniforms lighting = lightingFor(frame, shadows);
+        const LightingUniforms direct = lightingFor(frame, shadows);
+        LightingUniforms lighting = direct;
+        // Draws seen through a portal are lit where the lights see them: the
+        // lights move the other way instead, and shadow lookups go through
+        // the region's lightFrom.
+        const Mat4* lit = nullptr;
+        const Mat4 identity;
         SDL_GPUGraphicsPipeline* bound = nullptr;
         for (std::size_t i = 0; i < frame.batches.size(); ++i) {
             const Batch3D& batch = frame.batches[i];
@@ -749,6 +755,20 @@ private:
                 {m_shadowMap, m_shadowSampler},
             };
             SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+            const Mat4* lightFrom = &identity;
+            if (batch.clipRegion != 0 && batch.clipRegion <= frame.clipRegions.size()) {
+                lightFrom = &frame.clipRegions[batch.clipRegion - 1].lightFrom;
+            }
+            if (lit == nullptr || lightFrom->m != lit->m) {
+                lit = lightFrom;
+                lighting = direct;
+                const FrameUniforms moved{frame.view.projection * frame.view.view,
+                                          frame.lightViewProjection * *lightFrom};
+                SDL_PushGPUVertexUniformData(cmd, 0, &moved, sizeof(moved));
+                if (lightFrom->m != identity.m) {
+                    moveLights(lighting, inverse(*lightFrom));
+                }
+            }
             lighting.material = {batch.unlit ? 1.0f : 0.0f, 0.0f, batch.specular, 0.0f};
             setClipPlanes(lighting, frame, batch.clipRegion);
             SDL_PushGPUFragmentUniformData(cmd, 0, &lighting, sizeof(lighting));
@@ -786,6 +806,17 @@ private:
         }
         u.holeCounts = {holeCounts[0], holeCounts[1], holeCounts[2], holeCounts[3]};
         u.counts.z = static_cast<float>(holes);
+    }
+
+    /// Moves the sun and point lights by `m` (a rigid transform).
+    static void moveLights(LightingUniforms& u, const Mat4& m) {
+        const Vec3 sun =
+            transformDirection(m, {u.sunDirection.x, u.sunDirection.y, u.sunDirection.z});
+        u.sunDirection = {sun.x, sun.y, sun.z, u.sunDirection.w};
+        for (Vec4& p : u.pointPosition) {
+            const Vec3 moved = transformPoint(m, {p.x, p.y, p.z});
+            p = {moved.x, moved.y, moved.z, p.w};
+        }
     }
 
     static LightingUniforms lightingFor(const Frame3D& frame, bool shadows) {

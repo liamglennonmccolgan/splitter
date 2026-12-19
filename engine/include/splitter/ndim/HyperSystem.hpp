@@ -51,6 +51,10 @@ public:
     /// game is paused (the editor).
     void sync(World& world);
 
+    /// Wormholes also work without one: a scene with Wormhole components and
+    /// no HyperStructure is an ordinary 3D world, one boundless cell 0 whose
+    /// frame is the world.
+    ///
     /// The current hyperspace, or nullptr when the scene has no
     /// HyperStructure (or its shape is not rank 3 or 4).
     [[nodiscard]] const ndim::HyperSpace* space() const { return m_space.get(); }
@@ -83,6 +87,15 @@ public:
     bool place(World& world, Entity entity, std::uint32_t cell, Vec3 position,
                std::optional<Quat> rotation = std::nullopt);
 
+    /// The entity a following camera looks from: the HyperStructure's
+    /// observer, or in an ordinary 3D world (no HyperStructure) the entity
+    /// set by setFollowed. Null if none.
+    [[nodiscard]] Entity observer(const World& world) const;
+    /// In an ordinary 3D world, the entity camera rigs follow (the Game sets
+    /// it each step): its jumps through wormholes are reported as
+    /// observerJump, and the eye is traced from it.
+    void setFollowed(Entity entity) { m_followed = entity; }
+
     /// Forgets all state (a new scene).
     void reset();
 
@@ -99,6 +112,7 @@ private:
     void layout(std::uint32_t center, int depth);
     HyperStepResult update(World& world, float dt, bool allowCrossing);
     void rebuildWormholes(World& world);
+    void updateBorderless(World& world, bool allowCrossing, HyperStepResult& result);
 
     std::unique_ptr<ndim::HyperSpace> m_space;
     std::string m_shapeName;
@@ -111,6 +125,9 @@ private:
     std::unordered_map<std::uint64_t, BodyRecord> m_bodies;
     std::vector<ndim::Wormhole> m_wormholes;
     std::vector<std::array<Entity, 2>> m_wormholeMouths;
+    /// Ordinary 3D worlds: where each root entity was last step.
+    std::unordered_map<std::uint64_t, Vec3> m_free;
+    Entity m_followed;
 };
 
 } // namespace splitter

@@ -92,20 +92,25 @@ std::optional<float> crossesMouth(const WormholeMouth& mouth, Vec3 from, Vec3 to
     return t;
 }
 
-HyperLocation moveThrough(const HyperSpace& space, std::span<const Wormhole> wormholes,
-                          std::uint32_t cell, Vec3 from, Vec3 to, Quat rotation) {
+namespace {
+
+/// moveThrough with an optional space: without one there is a single
+/// boundless cell 0 (an ordinary 3D world) and only mouths are crossed.
+HyperLocation travel(const HyperSpace* space, std::span<const Wormhole> wormholes,
+                     std::uint32_t cell, Vec3 from, Vec3 to, Quat rotation) {
     HyperLocation loc;
     loc.cell = cell;
     loc.position = to;
     loc.rotation = rotation;
-    if (cell >= space.cellCount()) {
+    if (space != nullptr ? cell >= space->cellCount() : cell != 0) {
         return loc;
     }
     // The mouth just come out of, which the rest of the segment starts on.
     std::size_t skipHole = wormholes.size();
     std::size_t skipEnd = 0;
+    static const HyperCell kBoundless;
     for (int step = 0; step < 16; ++step) {
-        const HyperCell& c = space.cell(loc.cell);
+        const HyperCell& c = space != nullptr ? space->cell(loc.cell) : kBoundless;
         const float eps = 1e-5f * std::max(c.inradius, 1e-3f);
         const Vec3 along = loc.position - from;
 
@@ -181,24 +186,26 @@ HyperLocation moveThrough(const HyperSpace& space, std::span<const Wormhole> wor
     return loc;
 }
 
-std::vector<VecN> wormholeThroat(const HyperSpace& space, const Wormhole& wormhole,
-                                 std::size_t samples) {
+} // namespace
+
+HyperLocation moveThrough(const HyperSpace& space, std::span<const Wormhole> wormholes,
+                          std::uint32_t cell, Vec3 from, Vec3 to, Quat rotation) {
+    return travel(&space, wormholes, cell, from, to, rotation);
+}
+
+HyperLocation moveThrough(std::span<const Wormhole> wormholes, Vec3 from, Vec3 to, Quat rotation) {
+    return travel(nullptr, wormholes, 0, from, to, rotation);
+}
+
+namespace {
+
+/// A cubic Bezier curve from p0 out along n0, and back in along n1 to p3.
+std::vector<VecN> throatCurve(const VecN& p0, const VecN& n0, const VecN& p3, const VecN& n1,
+                              double reach, std::size_t samples) {
     std::vector<VecN> points;
-    const WormholeMouth& a = wormhole.mouths[0];
-    const WormholeMouth& b = wormhole.mouths[1];
-    if (a.cell >= space.cellCount() || b.cell >= space.cellCount()) {
-        return points;
-    }
     samples = std::max<std::size_t>(samples, 2);
-    const VecN p0 = space.toGlobal(a.cell, a.center);
-    const VecN p3 = space.toGlobal(b.cell, b.center);
-    // Out along each cell's outward normal, far enough to clear the cells
-    // between the mouths, and back in: a cubic Bezier curve.
-    const double reach = 0.5 * length(p3 - p0) +
-                         0.25 * static_cast<double>(std::max(space.cell(a.cell).circumradius,
-                                                             space.cell(b.cell).circumradius));
-    const VecN p1 = p0 + space.cell(a.cell).normal * reach;
-    const VecN p2 = p3 + space.cell(b.cell).normal * reach;
+    const VecN p1 = p0 + n0 * reach;
+    const VecN p2 = p3 + n1 * reach;
     points.reserve(samples);
     for (std::size_t i = 0; i < samples; ++i) {
         const double t = static_cast<double>(i) / static_cast<double>(samples - 1);
@@ -207,6 +214,39 @@ std::vector<VecN> wormholeThroat(const HyperSpace& space, const Wormhole& wormho
                          p3 * (t * t * t));
     }
     return points;
+}
+
+VecN lift(Vec3 p) {
+    return VecN(std::vector<double>{p.x, p.y, p.z, 0.0});
+}
+
+} // namespace
+
+std::vector<VecN> wormholeThroat(const HyperSpace& space, const Wormhole& wormhole,
+                                 std::size_t samples) {
+    const WormholeMouth& a = wormhole.mouths[0];
+    const WormholeMouth& b = wormhole.mouths[1];
+    if (a.cell >= space.cellCount() || b.cell >= space.cellCount()) {
+        return {};
+    }
+    const VecN p0 = space.toGlobal(a.cell, a.center);
+    const VecN p3 = space.toGlobal(b.cell, b.center);
+    // Out along each cell's outward normal, far enough to clear the cells
+    // between the mouths, and back in.
+    const double reach = 0.5 * length(p3 - p0) +
+                         0.25 * static_cast<double>(std::max(space.cell(a.cell).circumradius,
+                                                             space.cell(b.cell).circumradius));
+    return throatCurve(p0, space.cell(a.cell).normal, p3, space.cell(b.cell).normal, reach,
+                       samples);
+}
+
+std::vector<VecN> wormholeThroat(const Wormhole& wormhole, std::size_t samples) {
+    // The world is the hyperplane w = 0; it folds along +w, so the throat
+    // arcs out to w > 0 between the mouths.
+    const VecN p0 = lift(wormhole.mouths[0].center);
+    const VecN p3 = lift(wormhole.mouths[1].center);
+    const VecN w = VecN::axis(4, 3);
+    return throatCurve(p0, w, p3, w, 0.5 * length(p3 - p0) + 1.0, samples);
 }
 
 } // namespace splitter::ndim

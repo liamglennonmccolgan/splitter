@@ -271,11 +271,10 @@ void Game::bindNdimScripts() {
         call.pushJson(
             toJson(space->toGlobal(static_cast<std::uint32_t>(hb->cell), hb->position)).dump());
     });
-    s.bind("ndim", "throat", [&hyper, needSpace](ScriptCall& call) {
-        const ndim::HyperSpace* space = needSpace(call);
-        if (space == nullptr) {
-            return;
-        }
+    s.bind("ndim", "throat", [&hyper](ScriptCall& call) {
+        // Works in an ordinary 3D world too: the fold runs along an unseen
+        // fourth axis (see ndim::wormholeThroat).
+        const ndim::HyperSpace* space = hyper.space();
         std::size_t end = 0;
         const ndim::Wormhole* wormhole = hyper.wormholeOf(call.entity(1), &end);
         if (wormhole == nullptr) {
@@ -283,8 +282,10 @@ void Game::bindNdimScripts() {
             return;
         }
         const double samples = call.argCount() >= 2 ? call.number(2) : 32.0;
-        std::vector<ndim::VecN> points = ndim::wormholeThroat(
-            *space, *wormhole, static_cast<std::size_t>(std::clamp(samples, 2.0, 1024.0)));
+        const auto count = static_cast<std::size_t>(std::clamp(samples, 2.0, 1024.0));
+        std::vector<ndim::VecN> points = space != nullptr
+                                             ? ndim::wormholeThroat(*space, *wormhole, count)
+                                             : ndim::wormholeThroat(*wormhole, count);
         if (end == 1) {
             std::reverse(points.begin(), points.end()); // from this mouth to the other
         }

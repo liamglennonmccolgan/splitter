@@ -91,13 +91,18 @@ double solidAngle(const std::vector<Vec3>& window, Vec3 eye) {
 
 } // namespace
 
-std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCell,
-                                    const Mat4& eyeCellToWorld, Vec3 eye,
-                                    const std::array<Plane, 6>& frustum,
-                                    const PortalViewOptions& options,
-                                    std::span<const Wormhole> wormholes) {
+namespace {
+
+/// portalViews with an optional space: without one there is a single
+/// boundless cell 0 with no faces, and only wormhole mouths are windows.
+std::vector<PortalView> viewsFrom(const HyperSpace* space, std::uint32_t eyeCell,
+                                  const Mat4& eyeCellToWorld, Vec3 eye,
+                                  const std::array<Plane, 6>& frustum,
+                                  const PortalViewOptions& options,
+                                  std::span<const Wormhole> wormholes) {
     std::vector<PortalView> views;
-    if (eyeCell >= space.cellCount() || options.maxViews == 0) {
+    if ((space != nullptr ? eyeCell >= space->cellCount() : eyeCell != 0) ||
+        options.maxViews == 0) {
         return views;
     }
     views.push_back({eyeCell, eyeCellToWorld, {}, 0, -1});
@@ -137,7 +142,8 @@ std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCe
             if (here.depth >= options.maxDepth) {
                 continue;
             }
-            const HyperCell& cell = space.cell(here.cell);
+            static const HyperCell kBoundless;
+            const HyperCell& cell = space != nullptr ? space->cell(here.cell) : kBoundless;
             for (const CellPortal& portal : cell.portals) {
                 if (portal.outline.size() < 3) {
                     continue;
@@ -153,7 +159,7 @@ std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCe
                 if (window.size() < 3 || size < options.minSolidAngle) {
                     continue;
                 }
-                const CellPortal* back = space.portal(portal.neighbor, here.cell);
+                const CellPortal* back = space->portal(portal.neighbor, here.cell);
                 if (back == nullptr) {
                     continue;
                 }
@@ -232,6 +238,22 @@ std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCe
         levelStart = levelEnd;
     }
     return views;
+}
+
+} // namespace
+
+std::vector<PortalView> portalViews(const HyperSpace& space, std::uint32_t eyeCell,
+                                    const Mat4& eyeCellToWorld, Vec3 eye,
+                                    const std::array<Plane, 6>& frustum,
+                                    const PortalViewOptions& options,
+                                    std::span<const Wormhole> wormholes) {
+    return viewsFrom(&space, eyeCell, eyeCellToWorld, eye, frustum, options, wormholes);
+}
+
+std::vector<PortalView> portalViews(std::span<const Wormhole> wormholes, const Mat4& eyeToWorld,
+                                    Vec3 eye, const std::array<Plane, 6>& frustum,
+                                    const PortalViewOptions& options) {
+    return viewsFrom(nullptr, 0, eyeToWorld, eye, frustum, options, wormholes);
 }
 
 std::vector<std::vector<Plane>> holes(const std::vector<PortalView>& views, std::size_t view,

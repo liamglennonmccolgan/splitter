@@ -54,6 +54,7 @@ private:
     Renderer3D& m_renderer;
     const HyperSystem* m_hyper;
     bool m_portals = false;
+    bool m_borderless = false; ///< wormholes in an ordinary 3D world
     std::vector<ndim::PortalView> m_views;
     std::vector<std::uint32_t> m_regions; ///< clip region id per view
     std::vector<bool> m_casts;            ///< whether a view's copies cast shadows

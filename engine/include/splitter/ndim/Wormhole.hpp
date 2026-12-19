@@ -10,6 +10,10 @@
 // length: the two mouths are glued together, and whatever enters one comes
 // out of the other at once, still moving the same way relative to it.
 //
+// The same works in an ordinary 3D world with no cells at all: one
+// borderless space, folded along a hidden fourth axis so that two places far
+// apart in it touch (the overloads without a HyperSpace).
+//
 // Each mouth is a flat convex window (a rectangle, or a polygon with more
 // sides) with a front and a back. Both sides work: walking into the front of
 // one mouth comes out of the front of the other, and walking into the back
@@ -71,6 +75,11 @@ std::optional<float> crossesMouth(const WormholeMouth& mouth, Vec3 from, Vec3 to
 HyperLocation moveThrough(const HyperSpace& space, std::span<const Wormhole> wormholes,
                           std::uint32_t cell, Vec3 from, Vec3 to, Quat rotation = Quat{});
 
+/// The same in an ordinary 3D world with no cells: only mouths are crossed,
+/// and the result's cell is always 0.
+HyperLocation moveThrough(std::span<const Wormhole> wormholes, Vec3 from, Vec3 to,
+                          Quat rotation = Quat{});
+
 /// The tunnel through the surrounding space, as `samples` N-dimensional
 /// points from the center of mouth 0 to the center of mouth 1. It leaves
 /// each mouth along its cell's outward normal, so it runs outside the
@@ -78,5 +87,10 @@ HyperLocation moveThrough(const HyperSpace& space, std::span<const Wormhole> wor
 /// what the shortcut skips; travelling it takes no time inside the cells.
 std::vector<VecN> wormholeThroat(const HyperSpace& space, const Wormhole& wormhole,
                                  std::size_t samples = 32);
+
+/// The same for an ordinary 3D world with no cells (mouths in cell 0, poses
+/// in world space): the world is taken as the hyperplane w = 0 of 4D space,
+/// folded along w, so the tunnel arcs out to w > 0 and back.
+std::vector<VecN> wormholeThroat(const Wormhole& wormhole, std::size_t samples = 32);
 
 } // namespace splitter::ndim

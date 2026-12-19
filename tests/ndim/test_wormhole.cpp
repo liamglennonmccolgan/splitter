@@ -247,3 +247,44 @@ TEST_CASE("looking out of a mouth never looks back through the mouth it came out
     }
     CHECK(mouthViews >= 1);
 }
+
+TEST_CASE("in an ordinary 3D world, a wormhole folds space with no cells at all") {
+    // Mouths far apart, 100 meters: stepping through A lands just past B.
+    const std::vector<Wormhole> holes{makeWormhole(
+        0, pose({}, 0.0f), 0, pose({100.0f, 0.0f, -40.0f}, 90.0f), wormholeWindow(2.0f, 3.0f))};
+    const HyperLocation through =
+        moveThrough(holes, {0.0f, 0.0f, 0.5f}, {0.0f, 0.0f, -0.5f}, Quat{});
+    CHECK(through.crossings == 1);
+    CHECK(near(through.position, {100.5f, 0.0f, -40.0f}));
+    CHECK(near(rotate(through.rotation, kForward), {1.0f, 0.0f, 0.0f}));
+    // Nothing bounds the world: far walks that miss the window stay put.
+    const HyperLocation far =
+        moveThrough(holes, {500.0f, 0.0f, 500.0f}, {-900.0f, 0.0f, 500.0f}, Quat{});
+    CHECK(far.crossings == 0);
+    CHECK(near(far.position, {-900.0f, 0.0f, 500.0f}));
+    // Stepping out of B the other way goes back through A.
+    const HyperLocation back =
+        moveThrough(holes, {100.5f, 0.0f, -40.0f}, {99.5f, 0.0f, -40.0f}, Quat{});
+    CHECK(back.crossings == 1);
+    CHECK(near(back.position, {0.0f, 0.0f, 0.5f}));
+
+    // The fold runs along a fourth axis the world never shows: the throat
+    // leaves the world (w = 0) and comes back at the other mouth.
+    const std::vector<VecN> throat = wormholeThroat(holes[0], 9);
+    REQUIRE(throat.size() == 9);
+    CHECK(std::abs(throat.front()[3]) < 1e-6);
+    CHECK(std::abs(throat.back()[3]) < 1e-6);
+    CHECK(throat[4][3] > 1.0);
+
+    // Looking at A shows what lies past B, with a hole where A is.
+    const Vec3 eye{0.0f, 0.0f, 4.0f};
+    const Frustum frustum =
+        Frustum::fromMatrix(Mat4::perspective(1.2f, 1.0f, 0.1f, 200.0f) * Mat4::lookAt(eye, {}));
+    const std::vector<PortalView> views = portalViews(holes, Mat4::identity(), eye, frustum.planes);
+    REQUIRE(views.size() >= 2);
+    CHECK(near(transformPoint(views[0].transform, {1.0f, 2.0f, 3.0f}), {1.0f, 2.0f, 3.0f}));
+    CHECK(views[1].wormhole == 0);
+    CHECK(views[1].mouth == 0);
+    CHECK(near(transformPoint(views[1].transform, {101.0f, 0.0f, -40.0f}), {0.0f, 0.0f, -1.0f}));
+    CHECK(ndim::holes(views, 0, 4).size() >= 1);
+}

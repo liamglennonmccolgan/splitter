@@ -199,7 +199,8 @@ void Renderer3D::beginFrame(const View3D& view) {
 }
 
 std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes,
-                                        std::vector<std::vector<Plane>> holes) {
+                                        std::vector<std::vector<Plane>> holes,
+                                        const Mat4& lightFrom) {
     if (planes.size() > kMaxClipPlanes) {
         planes.resize(kMaxClipPlanes);
     }
@@ -209,7 +210,7 @@ std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes,
     if (holes.size() > kMaxClipHoles) {
         holes.resize(kMaxClipHoles);
     }
-    m_frame.clipRegions.push_back({std::move(planes), std::move(holes)});
+    m_frame.clipRegions.push_back({std::move(planes), std::move(holes), lightFrom});
     return static_cast<std::uint32_t>(m_frame.clipRegions.size());
 }
 
