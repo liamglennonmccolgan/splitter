@@ -1,0 +1,53 @@
+{
+  "loop": false,
+  "duration": 0.2,
+  "bursts": [
+    {
+      "time": 0,
+      "count": 40
+    }
+  ],
+  "lifetime": [
+    0.35,
+    0.7
+  ],
+  "speed": [
+    2,
+    6
+  ],
+  "size": [
+    0.6,
+    1.2
+  ],
+  "rotation": [
+    0,
+    360
+  ],
+  "spin": [
+    -90,
+    90
+  ],
+  "shape": {
+    "type": "sphere",
+    "radius": 0.4
+  },
+  "drag": 4,
+  "gravity": {
+    "x": 0,
+    "y": 2,
+    "z": 0
+  },
+  "color": [
+    "#ffe08a",
+    "#ff8a20",
+    "#d0300fa0",
+    "#30100500"
+  ],
+  "sizeOverLife": [
+    0.5,
+    1.4,
+    1.8
+  ],
+  "blend": "additive",
+  "emissive": 3
+}

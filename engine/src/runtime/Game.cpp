@@ -16,6 +16,7 @@
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/Model.hpp"
+#include "splitter/render/Particles.hpp"
 #include "splitter/render/RenderSystem.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
 #include "splitter/runtime/SaveStore.hpp"
@@ -99,7 +100,8 @@ void readTextOptions(ScriptCall& call, int index, TextStyle& style) {
 
 Game::Game(AppConfig config, GameSettings settings)
     : Application(std::move(config)), m_settings(std::move(settings)),
-      m_assets(m_settings.assetRoot), m_hyper(std::make_unique<HyperSystem>()) {
+      m_assets(m_settings.assetRoot), m_hyper(std::make_unique<HyperSystem>()),
+      m_particles(std::make_unique<ParticleSystem>(m_assets)) {
     m_textures = std::make_unique<AssetCache<Texture>>(
         m_assets, [this](const std::string& path) -> std::optional<Texture> {
             const auto bytes = m_assets.readText(path);
@@ -127,6 +129,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerUiComponents(registry);
     registerSceneComponents(registry);
     registerNdimComponents(registry);
+    registerParticleComponents(registry);
     registerComponents(registry);
 }
 
@@ -163,6 +166,26 @@ bool Game::onStart() {
     if (!config().headless) {
         m_audioDevice.open(m_mixer);
     }
+    // Particles with "collision": {"mode": "world"} bounce off physics colliders.
+    m_particles->setCollider([this](Vec3 from, Vec3 to, bool twoD) -> std::optional<ParticleHit> {
+        const Vec3 delta = to - from;
+        const float distance = length(delta);
+        if (distance <= 1e-6f) {
+            return std::nullopt;
+        }
+        if (twoD && m_physics2D) {
+            const Vec2 direction{delta.x / distance, delta.y / distance};
+            if (const auto hit = m_physics2D->raycast({from.x, from.y}, direction, distance)) {
+                return ParticleHit{{hit->point.x, hit->point.y, from.z},
+                                   {hit->normal.x, hit->normal.y, 0.0f}};
+            }
+        } else if (!twoD && m_physics) {
+            if (const auto hit = m_physics->raycast(from, delta / distance, distance)) {
+                return ParticleHit{hit->point, hit->normal};
+            }
+        }
+        return std::nullopt;
+    });
     // Last, so games can override engine functions and use physics() and nav().
     bindScripts(*m_scripts);
 
@@ -276,6 +299,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
         m_gridNav->clear();
     }
     m_hyper->reset();
+    m_particles->reset();
     scene::LoadOptions options;
     options.prefabs = prefabReader();
     std::vector<std::string> prefabsUsed;
@@ -559,6 +583,7 @@ void Game::bindEngineScripts() {
     bindUiDocumentScripts();
     bindSaveScripts();
     bindNdimScripts();
+    bindParticleScripts();
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
         call.push(static_cast<double>(size.x));
@@ -759,6 +784,79 @@ void Game::bindAnimationScripts() {
         decompose(m, position, rotation, scale);
         call.push(position);
         call.push(rotation);
+    });
+}
+
+namespace {
+
+/// Turns +Y (an effect's emission axis) toward `normal`.
+Quat rotationFromUp(Vec3 normal) {
+    const float len = length(normal);
+    if (len <= 1e-6f) {
+        return {};
+    }
+    const Vec3 n = normal / len;
+    const float d = std::clamp(dot(kUp, n), -1.0f, 1.0f);
+    if (d < -0.9999f) {
+        return Quat::axisAngle({1.0f, 0.0f, 0.0f}, kPi);
+    }
+    if (d > 0.9999f) {
+        return {};
+    }
+    return Quat::axisAngle(cross(kUp, n), std::acos(d));
+}
+
+} // namespace
+
+void Game::bindParticleScripts() {
+    m_scripts->bind("particles", "spawn", [this](ScriptCall& call) {
+        // particles.spawn(effect, position [, normal]): plays an effect once at a
+        // point; its emission axis (+Y) turns to face `normal` (a hit surface).
+        const std::string effect = call.string(1);
+        const Vec3 position = call.vec3(2);
+        const Vec3 normal = call.isNil(3) ? kUp : call.vec3(3);
+        if (call.failed()) {
+            return;
+        }
+        const bool twoD = !m_settings.use3D;
+        Quat rotation = rotationFromUp(normal);
+        if (twoD) {
+            // In 2D only the angle on the XY plane counts.
+            rotation = Quat::axisAngle({0.0f, 0.0f, 1.0f}, std::atan2(-normal.x, normal.y));
+        }
+        call.push(m_particles->spawn(effect, position, rotation, twoD));
+    });
+    m_scripts->bind("particles", "burst", [this](ScriptCall& call) {
+        const Entity entity = call.entity(1);
+        const int count = static_cast<int>(call.number(2));
+        if (!call.failed()) {
+            m_particles->burst(m_world, entity, count);
+        }
+    });
+    const auto setPlaying = [this](ScriptCall& call, bool playing) {
+        const Entity entity = call.entity(1);
+        if (call.failed()) {
+            return;
+        }
+        if (auto* emitter = m_world.get<ParticleEmitter>(entity)) {
+            emitter->playing = playing;
+        }
+    };
+    m_scripts->bind("particles", "play",
+                    [setPlaying](ScriptCall& call) { setPlaying(call, true); });
+    m_scripts->bind("particles", "stop",
+                    [setPlaying](ScriptCall& call) { setPlaying(call, false); });
+    m_scripts->bind("particles", "clear", [this](ScriptCall& call) {
+        const Entity entity = call.entity(1);
+        if (!call.failed()) {
+            m_particles->clear(entity);
+        }
+    });
+    m_scripts->bind("particles", "count", [this](ScriptCall& call) {
+        const Entity entity = call.isNil(1) ? kNullEntity : call.entity(1);
+        if (!call.failed()) {
+            call.push(static_cast<double>(m_particles->count(entity)));
+        }
     });
 }
 
@@ -1067,6 +1165,11 @@ void Game::onFixedUpdate(double step) {
     }
     // ...and what physics and navigation moved before cameras and rendering do.
     updateTransforms(m_world);
+    for (const Entity done : m_particles->step(m_world, gameDt)) {
+        if (m_world.alive(done)) {
+            m_world.destroy(done);
+        }
+    }
     // Bodies that walked through a cell's face continue in the next cell.
     const HyperStepResult hyperStep = m_hyper->step(m_world, gameDt);
     applyHyperStep(hyperStep);
@@ -1132,6 +1235,9 @@ void Game::onUpdate(double delta) {
         updateTransforms(m_world);
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);
+        // Effects keep playing while paused in the editor, as a live preview;
+        // nothing is destroyed until the game runs.
+        m_particles->step(m_world, static_cast<float>(delta));
     }
     if (m_ui) {
         m_ui->sync(m_world);
@@ -1139,12 +1245,15 @@ void Game::onUpdate(double delta) {
     }
     const auto alpha = static_cast<float>(fixedAlpha());
     if (m_renderAssets3D) {
-        renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha,
-                      m_viewOverride3D ? &*m_viewOverride3D : nullptr, m_hyper.get());
+        renderWorld3D(
+            m_world, m_renderer3D, *m_renderAssets3D, alpha,
+            m_viewOverride3D ? &*m_viewOverride3D : nullptr, m_hyper.get(),
+            [this](Renderer3D& renderer) { m_particles->draw3D(renderer, *m_renderAssets3D); });
     }
     renderWorld(
         m_world, m_renderer, *m_textures, alpha,
         [this, alpha](Renderer2D& renderer) {
+            m_particles->draw2D(renderer, *m_textures);
             for (const UiRect& rect : m_uiRects) {
                 renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);
             }
@@ -1175,6 +1284,8 @@ void Game::releaseDevices() {
     m_mixer.stopAll();
     // Textures and models hold GPU objects; drop them while the renderers still exist.
     m_ui.reset(); // before textures and the renderer: it owns UI textures
+    m_particles->reset();
+    m_particles->releaseTextures();
     m_textures.reset();
     m_text.reset();
     m_renderAssets3D.reset();

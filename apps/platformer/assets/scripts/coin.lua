@@ -18,6 +18,7 @@ function Coin:onContact(other)
     return
   end
   audio.play("sounds/coin.wav", 0.7)
+  particles.spawn("effects/coin_sparkle.particles.json", world.get(self.entity, "Transform2D").position)
   world.destroy(self.entity)
   local left = 0
   for _, e in ipairs(world.each("Collider2D")) do

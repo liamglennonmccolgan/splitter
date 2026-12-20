@@ -99,6 +99,7 @@ class TextRenderer;
 class UiSystem;
 class SaveStore;
 class HyperSystem;
+class ParticleSystem;
 struct HyperStepResult;
 
 /// An add-on that watches and steers a running Game without the game's code
@@ -154,6 +155,8 @@ public:
     [[nodiscard]] GridNav* gridNav() { return m_gridNav.get(); }
     /// The hyperspace (HyperStructure, HyperBody) and HyperShape spin.
     [[nodiscard]] HyperSystem& hyper() { return *m_hyper; }
+    /// ParticleEmitters and one-shot effects (explosions, impacts).
+    [[nodiscard]] ParticleSystem& particles() { return *m_particles; }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -254,6 +257,7 @@ private:
     void bindUiDocumentScripts();
     void bindSaveScripts();
     void bindNdimScripts();
+    void bindParticleScripts();
     /// Carries velocities and cameras along when bodies cross cells.
     void applyHyperStep(const HyperStepResult& result);
     void applyPendingSave();
@@ -274,6 +278,7 @@ private:
     std::unique_ptr<NavWorld> m_nav;
     std::unique_ptr<GridNav> m_gridNav;
     std::unique_ptr<HyperSystem> m_hyper;
+    std::unique_ptr<ParticleSystem> m_particles;
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;

@@ -36,6 +36,7 @@ add_library(splitter_engine
     src/render/AnimationGraph.cpp
     src/render/Components3D.cpp
     src/render/Renderer3D.cpp
+    src/render/Particles.cpp
     src/render/Sky.cpp
     src/render/GpuBackend3D.cpp
     src/render/SoftwareBackend3D.cpp

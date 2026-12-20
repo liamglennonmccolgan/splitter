@@ -8,6 +8,7 @@
 #include <splitter/physics/Physics2D.hpp>
 #include <splitter/platform/FileSystem.hpp>
 #include <splitter/render/Components.hpp>
+#include <splitter/render/Particles.hpp>
 #include <splitter/scene/Scene.hpp>
 #include <splitter/ui/Ui.hpp>
 
@@ -88,6 +89,7 @@ TEST_CASE("the sample level is saved in canonical form") {
 
     World world;
     registerRenderComponents(world.registry());
+    registerParticleComponents(world.registry());
     registerScriptComponents(world.registry());
     registerPhysics2DComponents(world.registry());
     platformer::registerComponents(world.registry());

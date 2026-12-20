@@ -266,6 +266,7 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_frame.sun.shadows = false;
     m_frame.lights.clear();
     m_frame.localShadows.clear();
+    m_frame.particles.clear();
     m_frame.clipRegions.clear();
     m_draws.clear();
     m_palettes.clear();
@@ -297,6 +298,12 @@ void Renderer3D::addLight(const LocalLight3D& light) {
     }
     added.outerAngle = std::clamp(light.outerAngle, 0.0f, 89.0f);
     added.innerAngle = std::clamp(light.innerAngle, 0.0f, added.outerAngle);
+}
+
+void Renderer3D::drawParticles(ParticleBatch3D batch) {
+    if (!batch.particles.empty()) {
+        m_frame.particles.push_back(std::move(batch));
+    }
 }
 
 bool Surface3D::operator<(const Surface3D& o) const {
@@ -525,6 +532,9 @@ void Renderer3D::endFrame() {
         lights.resize(kMaxLights);
     }
     m_stats.lights = lights.size();
+    for (const ParticleBatch3D& batch : m_frame.particles) {
+        m_stats.particles += batch.particles.size();
+    }
 
     // Main pass: visible draws grouped by mesh and material.
     // Skinned draws carry their own joints, so each is a batch (the palette is in the key).

@@ -15,12 +15,25 @@ function Player:start()
   end
 end
 
+-- A puff of dust at the player's feet.
+function Player:dust(pos)
+  particles.spawn("effects/dust.particles.json", {x = pos.x, y = pos.y - 0.42})
+end
+
 function Player:update(dt)
+  local pos = world.get(self.entity, "Transform2D").position
   if world.get(self.entity, "PlatformerController").jumped then
     audio.play("sounds/jump.wav", 0.6)
+    self:dust(pos)
   end
+  -- Landing after a real fall kicks up dust too.
+  local body = world.get(self.entity, "CharacterController2D")
+  if body.onGround and not self.wasOnGround and (self.fallSpeed or 0) < -6 then
+    self:dust(pos)
+  end
+  self.wasOnGround = body.onGround
+  self.fallSpeed = body.velocity.y
 
-  local pos = world.get(self.entity, "Transform2D").position
   if pos.y < -4 then
     log("Fell off the world; back to the start")
     world.set(self.entity, "Transform2D", {position = self.spawn})

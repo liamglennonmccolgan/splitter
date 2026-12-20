@@ -56,6 +56,10 @@ when they pass locally. Nothing reruns on main after a merge.
   `*.anim.json` graph (`anim.set`/`anim.trigger` from Lua) once there are more
   than a couple of clips; things held or worn are child entities with a
   `BoneAttachment`. Don't move bones or pick clips by hand each frame.
+- Sparks, smoke, dust, rain, explosions, and other effects are particle
+  effects: a `*.particles.json` file in a game's `effects/` folder, played by a
+  `ParticleEmitter` component or once with `particles.spawn(effect, position,
+  normal)` from Lua. Don't animate many small entities with scripts.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

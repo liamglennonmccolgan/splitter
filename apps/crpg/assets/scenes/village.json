@@ -198,7 +198,14 @@
       "AnimationStateMachine": {"graph": "anims/robot.anim.json"},
       "CharacterController": {},
       "NavAgent": {"speed": 5.0},
-      "Script": {"path": "scripts/hero.lua"}
+      "Script": {"path": "scripts/hero.lua"},
+      "children": [
+        {
+          "name": "rain",
+          "Transform3D": {"position": {"x": 0.0, "y": 14.0, "z": 0.0}},
+          "ParticleEmitter": {"effect": "effects/rain.particles.json"}
+        }
+      ]
     },
     {
       "name": "villager",

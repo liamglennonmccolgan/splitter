@@ -11,6 +11,7 @@ function Pad:onContact(other)
     log("The player reached the pad")
     audio.play("sounds/chime.wav", 0.6)
     world.set(self.entity, "MeshRenderer", {color = {r = 0.3, g = 1, b = 0.45, a = 0.7}})
+    particles.play(self.entity) -- the fountain starts
   end
 end
 

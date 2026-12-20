@@ -9,6 +9,7 @@
 #include <splitter/physics/Physics.hpp>
 #include <splitter/platform/FileSystem.hpp>
 #include <splitter/render/Components3D.hpp>
+#include <splitter/render/Particles.hpp>
 #include <splitter/scene/Scene.hpp>
 #include <splitter/script/ScriptEngine.hpp>
 
@@ -109,6 +110,7 @@ TEST_CASE("the FPS sample room is saved in canonical form") {
 
     World world;
     registerRender3DComponents(world.registry());
+    registerParticleComponents(world.registry());
     registerCameraComponents(world.registry());
     registerPhysicsComponents(world.registry());
     registerScriptComponents(world.registry());
