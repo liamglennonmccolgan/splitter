@@ -1,11 +1,12 @@
 // Lit mesh fragment shader, physically based (glTF metallic-roughness): GGX
 // highlights with correlated Smith visibility and Schlick Fresnel, one
-// directional light with shadows (3x3 PCF), up to 8 point lights, a sky and
-// ground hemisphere for ambient light (diffuse and an analytic specular
-// estimate, so metals are never black), normal, metallic-roughness, occlusion,
-// and emissive maps, and exponential fog. Colors are linear; the output is
-// gamma-encoded. Draws seen through a portal keep only the fragments inside
-// their clip planes.
+// directional light with shadows (3x3 PCF), up to 8 point and spot lights
+// (with shadows from a shared atlas), image-based ambient light (diffuse from
+// spherical harmonics, reflections from a blurred sky map, or a sky color and
+// ground hemisphere without one), screen-space ambient occlusion, normal,
+// metallic-roughness, occlusion, and emissive maps, and exponential fog.
+// Output is linear HDR light; post.frag tone maps it. Draws seen through a
+// portal keep only the fragments inside their clip planes.
 #version 450
 
 layout(set = 2, binding = 0) uniform sampler2D albedoTexture;
@@ -15,8 +16,13 @@ layout(set = 2, binding = 2) uniform sampler2D normalMap;
 layout(set = 2, binding = 3) uniform sampler2D metallicRoughnessMap; // G: roughness, B: metallic
 layout(set = 2, binding = 4) uniform sampler2D occlusionMap;         // R
 layout(set = 2, binding = 5) uniform sampler2D emissiveMap;
+layout(set = 2, binding = 6) uniform sampler2D environmentMap;     // equirectangular, blurred mips
+layout(set = 2, binding = 7) uniform sampler2DShadow lightShadowMap; // point and spot light atlas
+layout(set = 2, binding = 8) uniform sampler2D occlusionScreen;     // SSAO, screen space
 
-const int kMaxPointLights = 8;
+const int kMaxLights = 8;
+const int kMaxShadowViews = 16;
+const int kAtlasTiles = 4;
 const int kMaxClipPlanes = 12;
 
 layout(set = 3, binding = 0, std140) uniform Lighting {
@@ -25,15 +31,21 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 ambient;       // rgb
     vec4 fog;           // rgb: color; a: density
     vec4 cameraPosition;
-    vec4 shadowParams;  // x: shadow map texel size; y: depth bias
+    vec4 shadowParams;  // x: shadow map texel size; y: depth bias; z: atlas texel size
     vec4 material;      // x: 1 if unlit; y: metallic; z: roughness; w: specular (reflectance)
     vec4 surface;       // x: normal scale; y: occlusion strength; z: 1 if there is a normal map; w: u scale
     vec4 emissive;      // rgb: emissive factor; w: v scale
     vec4 sky;           // rgb: the sky's color (linear), for reflections
-    vec4 counts;        // x: number of point lights; y: number of clip planes
-    vec4 pointPosition[kMaxPointLights];  // xyz: position; w: range
-    vec4 pointColor[kMaxPointLights];     // rgb: color * intensity
-    vec4 clipPlanes[kMaxClipPlanes];      // keep where dot(xyz, p) + w >= 0
+    vec4 counts;        // x: number of lights; y: number of clip planes
+    vec4 environment;   // x: 1 with an environment map; y: its intensity; z: its last mip; w: 1 with SSAO
+    vec4 screen;        // xy: 1 / target size
+    vec4 irradiance[9]; // rgb: spherical harmonics of diffuse ambient light
+    vec4 lightPosition[kMaxLights];  // xyz: position; w: range
+    vec4 lightColor[kMaxLights];     // rgb: color * intensity; w: first shadow view, or -1
+    vec4 lightSpot[kMaxLights];      // xyz: direction; w: cos(outer angle), or -2 for point lights
+    vec4 lightCone[kMaxLights];      // x: cos(inner angle)
+    mat4 shadowViews[kMaxShadowViews];
+    vec4 clipPlanes[kMaxClipPlanes]; // keep where dot(xyz, p) + w >= 0
 } lighting;
 
 layout(location = 0) in vec3 inWorldPosition;
@@ -68,6 +80,66 @@ float sunShadow(vec3 normal, vec3 toSun) {
 }
 
 const float kPi = 3.14159265;
+
+// Shadow from a point or spot light's tile in the atlas (tile = view index).
+float localShadow(int view, vec3 position) {
+    vec4 c = lighting.shadowViews[view] * vec4(position, 1.0);
+    vec3 p = c.xyz / c.w;
+    if (c.w <= 0.0 || p.z <= 0.0 || p.z >= 1.0) {
+        return 1.0;
+    }
+    vec2 uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    float texel = lighting.shadowParams.z;
+    float tileTexels = 1.0 / (texel * float(kAtlasTiles));
+    // Keep the 3x3 filter inside the tile.
+    uv = clamp(uv, vec2(1.5 / tileTexels), vec2(1.0 - 1.5 / tileTexels));
+    vec2 origin = vec2(float(view % kAtlasTiles), float(view / kAtlasTiles));
+    vec2 atlas = (origin + uv) / float(kAtlasTiles);
+    float depth = p.z - 0.0002;
+    float sum = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            sum += textureLod(lightShadowMap, vec3(atlas + vec2(x, y) * texel, depth), 0.0);
+        }
+    }
+    return sum / 9.0;
+}
+
+// Which shadow view of a light covers a point: spot lights have one; point
+// lights have six, one per cube face (+X, -X, +Y, -Y, +Z, -Z).
+int shadowViewFor(int i, vec3 fromLight) {
+    int first = int(lighting.lightColor[i].w + 0.5);
+    if (lighting.lightSpot[i].w > -1.5) {
+        return first;
+    }
+    vec3 a = abs(fromLight);
+    if (a.x >= a.y && a.x >= a.z) {
+        return first + (fromLight.x > 0.0 ? 0 : 1);
+    }
+    if (a.y >= a.z) {
+        return first + (fromLight.y > 0.0 ? 2 : 3);
+    }
+    return first + (fromLight.z > 0.0 ? 4 : 5);
+}
+
+vec3 irradiance(vec3 n) {
+    vec3 sum = lighting.irradiance[0].rgb * 0.282095;
+    sum += lighting.irradiance[1].rgb * (0.488603 * n.y);
+    sum += lighting.irradiance[2].rgb * (0.488603 * n.z);
+    sum += lighting.irradiance[3].rgb * (0.488603 * n.x);
+    sum += lighting.irradiance[4].rgb * (1.092548 * n.x * n.y);
+    sum += lighting.irradiance[5].rgb * (1.092548 * n.y * n.z);
+    sum += lighting.irradiance[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0));
+    sum += lighting.irradiance[7].rgb * (1.092548 * n.x * n.z);
+    sum += lighting.irradiance[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
+    return max(sum, vec3(0.0));
+}
+
+vec3 environmentColor(vec3 direction, float lod) {
+    vec3 d = normalize(direction);
+    vec2 uv = vec2(atan(d.x, -d.z) / (2.0 * kPi) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / kPi);
+    return textureLod(environmentMap, uv, lod).rgb;
+}
 
 // Tangent frame from screen-space derivatives, so meshes need no tangents.
 mat3 cotangentFrame(vec3 n, vec3 p, vec2 uv) {
@@ -174,12 +246,21 @@ void main() {
         vec3 diffuseColor = base.rgb * (1.0 - metallic);
         float ndv = max(dot(n, v), 1e-4);
 
-        // Ambient: diffuse from the hemisphere around the normal, and the sky
-        // or ground reflected toward the eye.
-        vec3 lit = diffuseColor * hemisphere(n) * occlusion;
+        if (lighting.environment.w > 0.5) {
+            occlusion *= textureLod(occlusionScreen, gl_FragCoord.xy * lighting.screen.xy, 0.0).r;
+        }
+        // Ambient: diffuse light from all around the normal, and the sky or
+        // ground reflected toward the eye.
+        vec3 lit = diffuseColor * irradiance(n) * occlusion;
         vec3 r = reflect(-v, n);
-        // Rough surfaces blur the reflection toward the ambient average.
-        vec3 env = mix(reflection(r), hemisphere(r), roughness * roughness);
+        vec3 env;
+        if (lighting.environment.x > 0.5) {
+            // Rougher surfaces read blurrier levels of the sky map.
+            env = environmentColor(r, roughness * lighting.environment.z) * lighting.environment.y;
+        } else {
+            // Rough surfaces blur the reflection toward the ambient average.
+            env = mix(reflection(r), hemisphere(r), roughness * roughness);
+        }
         lit += environmentBrdf(f0, roughness, ndv) * env * occlusion;
 
         vec3 toSun = -normalize(lighting.sunDirection.xyz);
@@ -190,20 +271,39 @@ void main() {
         }
 
         int count = int(lighting.counts.x);
-        for (int i = 0; i < kMaxPointLights; ++i) {
+        vec3 geometric = normalize(inNormal);
+        for (int i = 0; i < kMaxLights; ++i) {
             if (i >= count) {
                 break;
             }
-            vec3 toLight = lighting.pointPosition[i].xyz - inWorldPosition;
+            vec3 toLight = lighting.lightPosition[i].xyz - inWorldPosition;
             float dist = length(toLight);
-            float range = lighting.pointPosition[i].w;
+            float range = lighting.lightPosition[i].w;
             if (dist >= range) {
                 continue;
             }
+            vec3 l = toLight / max(dist, 1e-4);
             float falloff = 1.0 - dist / range;
             falloff *= falloff;
-            lit += shadeLight(n, v, toLight / max(dist, 1e-4),
-                              lighting.pointColor[i].rgb * falloff, diffuseColor, f0, roughness);
+            float cosOuter = lighting.lightSpot[i].w;
+            if (cosOuter > -1.5) {
+                float cosAngle = dot(-l, lighting.lightSpot[i].xyz);
+                float cosInner = lighting.lightCone[i].x;
+                falloff *= cosInner - cosOuter > 1e-5
+                               ? smoothstep(cosOuter, cosInner, cosAngle)
+                               : step(cosOuter, cosAngle);
+            }
+            if (falloff <= 0.0 || dot(n, l) <= 0.0) {
+                continue;
+            }
+            if (lighting.lightColor[i].w > -0.5) {
+                // Push the lookup off the surface by about a shadow texel at this distance.
+                float texelWorld = 2.5 * dist / (1.0 / (lighting.shadowParams.z * float(kAtlasTiles)));
+                vec3 offset = inWorldPosition + geometric * texelWorld * (1.0 - 0.5 * dot(geometric, l));
+                falloff *= localShadow(shadowViewFor(i, offset - lighting.lightPosition[i].xyz), offset);
+            }
+            lit += shadeLight(n, v, l, lighting.lightColor[i].rgb * falloff, diffuseColor, f0,
+                              roughness);
         }
         color = lit;
     }
@@ -215,5 +315,5 @@ void main() {
         float visibility = exp(-density * d);
         color = mix(lighting.fog.rgb, color, visibility);
     }
-    outColor = vec4(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)), base.a);
+    outColor = vec4(max(color, vec3(0.0)), base.a);
 }

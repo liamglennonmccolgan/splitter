@@ -53,11 +53,37 @@ void registerRender3DComponents(ComponentRegistry& registry) {
     registry.add<PointLight>("PointLight")
         .field("color", &PointLight::color)
         .field("intensity", &PointLight::intensity)
-        .field("range", &PointLight::range);
+        .field("range", &PointLight::range)
+        .field("shadows", &PointLight::shadows);
+    registry.add<SpotLight>("SpotLight")
+        .field("color", &SpotLight::color)
+        .field("intensity", &SpotLight::intensity)
+        .field("range", &SpotLight::range)
+        .field("innerAngle", &SpotLight::innerAngle)
+        .field("outerAngle", &SpotLight::outerAngle)
+        .field("shadows", &SpotLight::shadows);
     registry.add<Environment>("Environment")
         .field("ambient", &Environment::ambient)
         .field("fogColor", &Environment::fogColor)
-        .field("fogDensity", &Environment::fogDensity);
+        .field("fogDensity", &Environment::fogDensity)
+        .field("sky", &Environment::sky)
+        .field("skyImage", &Environment::skyImage)
+        .field("skyZenith", &Environment::skyZenith)
+        .field("skyHorizon", &Environment::skyHorizon)
+        .field("skyGround", &Environment::skyGround)
+        .field("skyIntensity", &Environment::skyIntensity)
+        .field("skyRotation", &Environment::skyRotation)
+        .field("showSky", &Environment::showSky)
+        .field("sunSize", &Environment::sunSize)
+        .field("sunIntensity", &Environment::sunIntensity);
+    registry.add<PostProcess>("PostProcess")
+        .field("exposure", &PostProcess::exposure)
+        .field("tonemap", &PostProcess::tonemap)
+        .field("bloom", &PostProcess::bloom)
+        .field("bloomThreshold", &PostProcess::bloomThreshold)
+        .field("ambientOcclusion", &PostProcess::ambientOcclusion)
+        .field("aoRadius", &PostProcess::aoRadius)
+        .field("antialiasing", &PostProcess::antialiasing);
     registerAnimationComponents(registry);
 }
 

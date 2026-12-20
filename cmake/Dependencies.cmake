@@ -91,7 +91,7 @@ if(UNIX AND NOT EMSCRIPTEN)
     target_link_libraries(splitter_lua PUBLIC m)
 endif()
 
-# --- stb: PNG decoding (stb_image) and Ogg Vorbis decoding (stb_vorbis) ---------
+# --- stb: PNG/JPEG/HDR decoding (stb_image) and Ogg Vorbis decoding (stb_vorbis) -
 # stb has no release tags, so it is pinned to an exact commit.
 FetchContent_Declare(stb
     GIT_REPOSITORY https://github.com/nothings/stb.git
@@ -103,6 +103,7 @@ file(WRITE "${SPLITTER_STB_IMPL}.in" [=[
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
+#define STBI_ONLY_HDR
 #define STBI_NO_STDIO
 #include <stb_image.h>
 #include <stb_vorbis.c>

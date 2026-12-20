@@ -270,7 +270,7 @@ TEST_CASE("the GPU backend applies normal, emissive, and metallic-roughness maps
             glow.emissive = {3.0f, 0.0f, 0.0f};
             const auto glowing = renderCube(glow, fromAbove);
             const auto i = (45u * 160u + 80u) * 4u;
-            CHECK(glowing->rgba[i] == 255);
+            CHECK(glowing->rgba[i] >= 245); // tone mapping rolls off just below white
 
             Material3D metal = plain;
             metal.metallic = 1.0f;

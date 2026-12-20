@@ -10,6 +10,9 @@
 #include "render/HyperRender.hpp"
 
 #include <algorithm>
+#include <functional>
+
+#include <format>
 
 namespace splitter {
 
@@ -33,6 +36,31 @@ bool isModelPath(std::string_view name) {
 }
 
 } // namespace
+
+PostProcess3D postProcess3D(const PostProcess& post) {
+    PostProcess3D out;
+    out.exposure = std::max(post.exposure, 0.0f);
+    using Tonemap = PostProcess3D::Tonemap;
+    if (post.tonemap == "none") {
+        out.tonemap = Tonemap::None;
+    } else if (post.tonemap == "aces") {
+        out.tonemap = Tonemap::Aces;
+    } else if (post.tonemap == "reinhard") {
+        out.tonemap = Tonemap::Reinhard;
+    } else {
+        if (post.tonemap != "neutral") {
+            log::warn("Unknown tonemap '{}': use neutral, aces, reinhard, or none", post.tonemap);
+        }
+        out.tonemap = Tonemap::Neutral;
+    }
+    out.bloom = std::max(post.bloom, 0.0f);
+    out.bloomThreshold = std::max(post.bloomThreshold, 0.0f);
+    out.ambientOcclusion = std::clamp(post.ambientOcclusion, 0.0f, 1.0f);
+    out.aoRadius = std::max(post.aoRadius, 0.01f);
+    out.antialiasing = post.antialiasing == "none" ? PostProcess3D::Antialiasing::None
+                                                   : PostProcess3D::Antialiasing::Fxaa;
+    return out;
+}
 
 void snapshotTransforms3D(World& world) {
     world.each<Transform3D>([&](Entity e, Transform3D& t) {
@@ -93,7 +121,63 @@ RenderAssets3D::RenderAssets3D(Renderer3D& renderer, AssetManager& assets)
                   return std::nullopt;
               }
               return std::make_shared<const AnimationGraph>(std::move(*graph));
+          }),
+      m_skyImages(
+          assets,
+          [this](const std::string& path) -> std::optional<std::shared_ptr<const SkyImage>> {
+              const auto bytes = m_assets.readText(path);
+              if (!bytes) {
+                  log::error("Cannot read sky image '{}'", path);
+                  return std::nullopt;
+              }
+              auto image = decodeSkyImage(*bytes);
+              if (!image) {
+                  log::error("{}: not a Radiance .hdr, PNG, or JPEG image", path);
+                  return std::nullopt;
+              }
+              return std::make_shared<const SkyImage>(std::move(*image));
           }) {}
+
+const EnvironmentMap3D* RenderAssets3D::environment(const Environment& env, const SunLight* sun) {
+    std::string key;
+    std::function<SkyImage()> make;
+    if (env.sky == "gradient") {
+        SkyGradient gradient;
+        gradient.zenith = env.skyZenith;
+        gradient.horizon = env.skyHorizon;
+        gradient.ground = env.skyGround;
+        gradient.sunSize = env.sunSize;
+        gradient.sunIntensity = env.sunIntensity;
+        if (sun != nullptr && sun->intensity > 0.0f) {
+            gradient.sunDirection = sun->direction;
+            gradient.sunColor = sun->color;
+        }
+        key = std::format("gradient {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+                          gradient.zenith.r, gradient.zenith.g, gradient.zenith.b,
+                          gradient.horizon.r, gradient.horizon.g, gradient.horizon.b,
+                          gradient.ground.r, gradient.ground.g, gradient.ground.b,
+                          gradient.sunDirection.x, gradient.sunDirection.y, gradient.sunDirection.z,
+                          gradient.sunColor.r, gradient.sunColor.g, gradient.sunColor.b,
+                          gradient.sunSize, gradient.sunIntensity, env.skyRotation);
+        make = [gradient] { return makeGradientSky(gradient, 512); };
+    } else if (env.sky == "image" && !env.skyImage.empty()) {
+        const auto* image = m_skyImages.get(env.skyImage);
+        if (image == nullptr || !*image) {
+            return nullptr;
+        }
+        const std::shared_ptr<const SkyImage> sky = *image;
+        key = std::format("image {} {}", static_cast<const void*>(sky.get()), env.skyRotation);
+        make = [sky] { return *sky; };
+    } else {
+        return nullptr;
+    }
+    if (key != m_environmentKey || m_environment.id() == 0) {
+        m_environment = m_renderer.createEnvironment(
+            std::make_shared<const EnvironmentData>(buildEnvironment(make(), env.skyRotation)));
+        m_environmentKey = key;
+    }
+    return m_environment.id() != 0 ? &m_environment : nullptr;
+}
 
 const Model* RenderAssets3D::model(std::string_view name) {
     if (isModelPath(name)) {
@@ -170,30 +254,67 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         view.clearColor = cam.clearColor;
         haveCamera = true;
     });
-    world.each<Environment>([&](Entity, Environment& env) {
-        view.ambient = env.ambient;
-        view.fogColor = env.fogColor;
-        view.fogDensity = env.fogDensity;
-    });
-    renderer.beginFrame(view);
-
     bool haveSun = false;
+    SunLight sun;
     world.each<DirectionalLight, Transform3D>([&](Entity, DirectionalLight& light, Transform3D& t) {
         if (haveSun) {
             return;
         }
-        SunLight sun;
         sun.direction = t.forward();
         sun.color = light.color;
         sun.intensity = light.intensity;
         sun.shadows = light.shadows;
         sun.shadowDistance = light.shadowDistance;
-        renderer.setSun(sun);
         haveSun = true;
     });
+    bool haveEnvironment = false;
+    world.each<Environment>([&](Entity, Environment& env) {
+        if (haveEnvironment) {
+            return;
+        }
+        haveEnvironment = true;
+        view.ambient = env.ambient;
+        view.fogColor = env.fogColor;
+        view.fogDensity = env.fogDensity;
+        if (const EnvironmentMap3D* map = assets.environment(env, haveSun ? &sun : nullptr)) {
+            view.environment = map->id();
+            view.environmentIntensity = env.skyIntensity;
+            view.showSky = env.showSky;
+        }
+    });
+    bool havePost = false;
+    world.each<PostProcess>([&](Entity, PostProcess& post) {
+        if (havePost) {
+            return;
+        }
+        havePost = true;
+        view.post = postProcess3D(post);
+    });
+    renderer.beginFrame(view);
+    if (haveSun) {
+        renderer.setSun(sun);
+    }
     world.each<PointLight, Transform3D>([&](Entity e, PointLight& light, Transform3D& now) {
-        renderer.addPointLight(
-            {blended(world, e, now, alpha).position, light.color, light.intensity, light.range});
+        LocalLight3D l;
+        l.position = blended(world, e, now, alpha).position;
+        l.color = light.color;
+        l.intensity = light.intensity;
+        l.range = light.range;
+        l.shadows = light.shadows;
+        renderer.addLight(l);
+    });
+    world.each<SpotLight, Transform3D>([&](Entity e, SpotLight& light, Transform3D& now) {
+        const Transform3D t = blended(world, e, now, alpha);
+        LocalLight3D l;
+        l.position = t.position;
+        l.direction = t.forward();
+        l.color = light.color;
+        l.intensity = light.intensity;
+        l.range = light.range;
+        l.innerAngle = light.innerAngle;
+        l.outerAngle = std::max(light.outerAngle, 0.1f);
+        l.shadows = light.shadows;
+        renderer.addLight(l);
     });
 
     ModelPose pose;

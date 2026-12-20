@@ -73,6 +73,32 @@ void Texture3D::release() {
     m_id = 0;
 }
 
+EnvironmentMap3D::~EnvironmentMap3D() {
+    release();
+}
+
+EnvironmentMap3D::EnvironmentMap3D(EnvironmentMap3D&& other) noexcept
+    : m_owner(std::exchange(other.m_owner, nullptr)), m_id(std::exchange(other.m_id, 0)),
+      m_data(other.m_data) {}
+
+EnvironmentMap3D& EnvironmentMap3D::operator=(EnvironmentMap3D&& other) noexcept {
+    if (this != &other) {
+        release();
+        m_owner = std::exchange(other.m_owner, nullptr);
+        m_id = std::exchange(other.m_id, 0);
+        m_data = other.m_data;
+    }
+    return *this;
+}
+
+void EnvironmentMap3D::release() {
+    if (m_owner != nullptr && m_id != 0) {
+        m_owner->releaseEnvironment(m_id);
+    }
+    m_owner = nullptr;
+    m_id = 0;
+}
+
 // --- Renderer3D ------------------------------------------------------------------------
 
 Renderer3D::Renderer3D() = default;
@@ -152,6 +178,21 @@ Texture3D Renderer3D::createTexture(const ImageData& image) {
     return texture;
 }
 
+EnvironmentMap3D Renderer3D::createEnvironment(std::shared_ptr<const EnvironmentData> data) {
+    EnvironmentMap3D environment;
+    if (!data || data->levels.empty()) {
+        return environment;
+    }
+    environment.m_owner = this;
+    environment.m_id = m_nextId++;
+    environment.m_data = std::move(data);
+    if (m_backend && !m_backend->createEnvironment(environment.m_id, environment.m_data)) {
+        log::error("Cannot upload environment map ({}x{})", environment.m_data->levels[0].width,
+                   environment.m_data->levels[0].height);
+    }
+    return environment;
+}
+
 Model Renderer3D::createModel(const ModelData& data) {
     Model model;
     model.bounds = data.bounds;
@@ -199,6 +240,12 @@ void Renderer3D::releaseTexture(std::uint32_t id) {
     }
 }
 
+void Renderer3D::releaseEnvironment(std::uint32_t id) {
+    if (m_backend) {
+        m_backend->destroyEnvironment(id);
+    }
+}
+
 Vec2 Renderer3D::outputSize() const {
     // Between frames SDL's viewport is the whole window, so ask Renderer2D
     // whether it draws into a smaller rectangle (the editor's scene view).
@@ -217,7 +264,8 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_frame.sun = SunLight{};
     m_frame.sun.intensity = 0.0f; // no sun unless the scene has one
     m_frame.sun.shadows = false;
-    m_frame.pointLights.clear();
+    m_frame.lights.clear();
+    m_frame.localShadows.clear();
     m_frame.clipRegions.clear();
     m_draws.clear();
     m_palettes.clear();
@@ -239,8 +287,16 @@ void Renderer3D::setSun(const SunLight& sun) {
     }
 }
 
-void Renderer3D::addPointLight(const PointLight3D& light) {
-    m_frame.pointLights.push_back(light);
+void Renderer3D::addLight(const LocalLight3D& light) {
+    m_frame.lights.push_back(light);
+    LocalLight3D& added = m_frame.lights.back();
+    added.shadowView = -1;
+    added.direction = normalize(light.direction);
+    if (lengthSquared(added.direction) == 0.0f) {
+        added.direction = -kUp;
+    }
+    added.outerAngle = std::clamp(light.outerAngle, 0.0f, 89.0f);
+    added.innerAngle = std::clamp(light.innerAngle, 0.0f, added.outerAngle);
 }
 
 bool Surface3D::operator<(const Surface3D& o) const {
@@ -426,6 +482,11 @@ Mat4 Renderer3D::fitSunShadow() const {
 }
 
 namespace {
+bool overlaps(const Aabb& a, const Aabb& b) {
+    return a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y &&
+           a.min.z <= b.max.z && b.min.z <= a.max.z;
+}
+
 /// True when the box lies entirely on the negative side of one of the planes.
 bool outsideRegion(const ClipRegion3D& region, const Aabb& box) {
     for (const Plane& p : region.planes) {
@@ -449,20 +510,21 @@ void Renderer3D::endFrame() {
 
     const Frustum view = Frustum::fromMatrix(viewProjection());
 
-    // Point lights: cull by their sphere, keep the nearest to the camera.
-    auto& lights = m_frame.pointLights;
-    std::erase_if(lights, [&](const PointLight3D& l) {
+    // Point and spot lights: cull by their sphere, keep the nearest to the camera.
+    auto& lights = m_frame.lights;
+    m_frame.localShadows.clear();
+    std::erase_if(lights, [&](const LocalLight3D& l) {
         const Vec3 r{l.range, l.range, l.range};
         return l.range <= 0.0f || !view.intersects({l.position - r, l.position + r});
     });
-    std::sort(lights.begin(), lights.end(), [&](const PointLight3D& a, const PointLight3D& b) {
+    std::sort(lights.begin(), lights.end(), [&](const LocalLight3D& a, const LocalLight3D& b) {
         return lengthSquared(a.position - m_frame.view.eye) <
                lengthSquared(b.position - m_frame.view.eye);
     });
-    if (lights.size() > kMaxPointLights) {
-        lights.resize(kMaxPointLights);
+    if (lights.size() > kMaxLights) {
+        lights.resize(kMaxLights);
     }
-    m_stats.pointLights = lights.size();
+    m_stats.lights = lights.size();
 
     // Main pass: visible draws grouped by mesh and material.
     // Skinned draws carry their own joints, so each is a batch (the palette is in the key).
@@ -534,6 +596,63 @@ void Renderer3D::endFrame() {
     } else {
         m_frame.lightViewProjection = Mat4::identity();
     }
+
+    // Point and spot light shadows: tiles go to the nearest lights first.
+    int nextTile = 0;
+    constexpr int kTiles = kShadowAtlasTiles * kShadowAtlasTiles;
+    for (LocalLight3D& light : lights) {
+        light.shadowView = -1;
+        const int need = light.spot() ? 1 : 6;
+        if (!light.shadows || light.intensity <= 0.0f || nextTile + need > kTiles) {
+            continue;
+        }
+        light.shadowView = static_cast<int>(m_frame.localShadows.size());
+        const float nearZ = std::max(0.05f, light.range * 0.002f);
+        std::vector<Mat4> views;
+        if (light.spot()) {
+            const Vec3 up = std::abs(light.direction.y) > 0.99f ? Vec3{0.0f, 0.0f, 1.0f} : kUp;
+            // A little wider than the cone so filtering at its edge stays inside.
+            const float fov = std::min((light.outerAngle + 2.0f) * 2.0f, 179.0f) * kPi / 180.0f;
+            views.push_back(Mat4::perspective(fov, 1.0f, nearZ, light.range) *
+                            Mat4::lookAt(light.position, light.position + light.direction, up));
+        } else {
+            static const Vec3 kFaces[6][2] = {
+                {{1, 0, 0}, {0, -1, 0}},  {{-1, 0, 0}, {0, -1, 0}}, {{0, 1, 0}, {0, 0, 1}},
+                {{0, -1, 0}, {0, 0, -1}}, {{0, 0, 1}, {0, -1, 0}},  {{0, 0, -1}, {0, -1, 0}},
+            };
+            const Mat4 projection = Mat4::perspective(kPi * 0.5f, 1.0f, nearZ, light.range);
+            for (const auto& face : kFaces) {
+                views.push_back(projection *
+                                Mat4::lookAt(light.position, light.position + face[0], face[1]));
+            }
+        }
+        const Vec3 r{light.range, light.range, light.range};
+        const Aabb reach{light.position - r, light.position + r};
+        for (const Mat4& vp : views) {
+            ShadowView3D shadow;
+            shadow.viewProjection = vp;
+            shadow.tile = nextTile++;
+            const Frustum frustum = Frustum::fromMatrix(vp);
+            std::map<std::pair<std::uint32_t, int>, std::size_t> index;
+            for (const Draw& d : m_draws) {
+                if (!d.castShadows || d.instance.color.a < 0.999f || d.clipRegion != 0 ||
+                    !overlaps(reach, d.worldBounds) || !frustum.intersects(d.worldBounds)) {
+                    continue;
+                }
+                auto [it, added] =
+                    index.try_emplace(std::pair{d.mesh, d.palette}, shadow.batches.size());
+                if (added) {
+                    Batch3D batch;
+                    batch.mesh = d.mesh;
+                    batch.palette = framePalette(d.palette);
+                    shadow.batches.push_back(std::move(batch));
+                }
+                shadow.batches[it->second].instances.push_back(d.instance);
+            }
+            m_frame.localShadows.push_back(std::move(shadow));
+        }
+    }
+    m_stats.shadowViews = m_frame.localShadows.size();
 }
 
 void Renderer3D::render() {

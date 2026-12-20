@@ -84,15 +84,66 @@ struct PointLight {
     Color color{1.0f, 0.8f, 0.6f, 1.0f};
     float intensity = 1.0f;
     float range = 8.0f;
+    /// Shadows in every direction (six shadow map tiles; see Renderer3D::kShadowAtlasTiles).
+    bool shadows = false;
 };
 
-/// Scene-wide lighting and fog. Only the first one is used.
+/// A cone of light (a flashlight, a street lamp) along the entity's forward (-Z).
+struct SpotLight {
+    Color color{1.0f, 0.95f, 0.85f, 1.0f};
+    float intensity = 2.0f;
+    float range = 12.0f;
+    /// Half-angles in degrees: full light inside `innerAngle`, none past `outerAngle`.
+    float innerAngle = 20.0f;
+    float outerAngle = 30.0f;
+    bool shadows = true;
+};
+
+/// Scene-wide lighting, sky, and fog. Only the first one is used.
 struct Environment {
-    /// Sky light that reaches everything, including shadowed areas.
+    /// Sky light that reaches everything, including shadowed areas. Used when
+    /// `sky` is "color"; a gradient or image sky lights the scene itself.
     Color ambient{0.35f, 0.38f, 0.45f, 1.0f};
     Color fogColor{0.45f, 0.58f, 0.75f, 1.0f};
     /// 0 for no fog. About 0.02 hides things beyond 150 m.
     float fogDensity = 0.0f;
+    /// "color": the camera's clear color behind the scene, `ambient` light.
+    /// "gradient": a procedural sky from the colors below, with a sun disk
+    /// where the DirectionalLight shines from. "image": `skyImage`, an
+    /// equirectangular (360x180 degree) .hdr, .png, or .jpg.
+    std::string sky = "color";
+    std::string skyImage;
+    Color skyZenith{0.2f, 0.38f, 0.75f, 1.0f};
+    Color skyHorizon{0.6f, 0.7f, 0.82f, 1.0f};
+    Color skyGround{0.25f, 0.23f, 0.2f, 1.0f};
+    /// Brightness of the sky's light and reflections (gradient and image skies).
+    float skyIntensity = 1.0f;
+    /// Turns the sky about the vertical axis, in degrees.
+    float skyRotation = 0.0f;
+    /// False lights the scene with the sky but shows the clear color behind it.
+    bool showSky = true;
+    /// The gradient sky's sun disk: diameter in degrees and brightness.
+    float sunSize = 2.5f;
+    float sunIntensity = 40.0f;
+};
+
+/// How the lit scene becomes the final image. Only the first one is used;
+/// without one, these defaults apply.
+struct PostProcess {
+    /// 2 is one stop brighter, 0.5 one stop darker.
+    float exposure = 1.0f;
+    /// "neutral" (colors kept, highlights rolled off), "aces" (filmic),
+    /// "reinhard", or "none" (clip at white).
+    std::string tonemap = "neutral";
+    /// Glow around light brighter than `bloomThreshold`; 0 for none.
+    float bloom = 0.04f;
+    float bloomThreshold = 1.0f;
+    /// Darkening of ambient light in creases and corners; 0 for none.
+    float ambientOcclusion = 0.6f;
+    /// How far occluders count, in meters.
+    float aoRadius = 0.5f;
+    /// "fxaa" or "none".
+    std::string antialiasing = "fxaa";
 };
 
 /// A screen-facing text label that follows the entity's Transform3D (name
