@@ -274,6 +274,7 @@ struct RenderStats3D {
     std::size_t lights = 0;      ///< point and spot lights kept
     std::size_t shadowViews = 0; ///< point and spot light shadow views rendered
     std::size_t triangles = 0;   ///< triangles in visible draws
+    std::size_t particles = 0;   ///< particle quads drawn
 };
 
 /// One instance in a batch.
@@ -295,6 +296,30 @@ struct Batch3D {
     std::vector<Instance3D> instances;
 };
 
+/// One particle as drawn: position, size, color, rotation, the axis it is
+/// stretched along (zero to face the camera), and its flipbook frame.
+struct ParticleInstance {
+    Vec3 position;
+    float size = 0.0f;
+    Color color;
+    /// Along this world-space vector the quad is `|stretch|` long (and `size`
+    /// wide); zero draws a camera-facing square.
+    Vec3 stretch;
+    float rotation = 0.0f; ///< radians, about the view axis
+    /// Texture rectangle in 0..1 (x, y, width, height), origin top-left.
+    Vec4 frame{0.0f, 0.0f, 1.0f, 1.0f};
+};
+
+/// Particles sharing a texture and blending, drawn after transparent
+/// surfaces without writing depth. Alpha-blended ones arrive sorted far to near.
+struct ParticleBatch3D {
+    std::uint32_t texture = 0;
+    bool additive = false;
+    /// Multiplies the color (above 1 blooms).
+    float emissive = 1.0f;
+    std::vector<ParticleInstance> particles;
+};
+
 /// One shadow map tile of a point or spot light: a spot light has one, a
 /// point light six (one per cube face, in the order +X, -X, +Y, -Y, +Z, -Z).
 struct ShadowView3D {
@@ -311,6 +336,7 @@ struct Frame3D {
     Mat4 lightViewProjection;
     std::vector<LocalLight3D> lights;
     std::vector<ShadowView3D> localShadows;
+    std::vector<ParticleBatch3D> particles;
     std::vector<Batch3D> batches;       ///< visible, opaque first
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
     /// Joint matrices (model space) of each skinned draw.
@@ -359,6 +385,8 @@ public:
     void beginFrame(const View3D& view);
     void setSun(const SunLight& sun);
     void addLight(const LocalLight3D& light);
+    /// Adds particles to this frame (see render/Particles.hpp).
+    void drawParticles(ParticleBatch3D batch);
     /// Adds a clip region for this frame and returns its id for
     /// Material3D::clipRegion. Only the first kMaxClipPlanes planes are kept.
     std::uint32_t addClipRegion(std::vector<Plane> planes);

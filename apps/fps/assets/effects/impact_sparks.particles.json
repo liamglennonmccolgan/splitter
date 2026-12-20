@@ -1,0 +1,17 @@
+{
+  "loop": false,
+  "duration": 0.1,
+  "bursts": [{"time": 0, "count": 24}],
+  "lifetime": [0.25, 0.6],
+  "speed": [3, 8],
+  "size": [0.025, 0.05],
+  "shape": {"type": "cone", "angle": 60},
+  "gravity": {"x": 0, "y": -9.81, "z": 0},
+  "drag": 1.5,
+  "color": ["#fff2c0", "#ffb040", "#ff400000"],
+  "blend": "additive",
+  "emissive": 6,
+  "align": "velocity",
+  "stretch": 0.03,
+  "collision": {"mode": "world", "bounce": 0.35, "friction": 0.3}
+}

@@ -33,6 +33,7 @@ struct Triangle {
     SDL_Vertex v[3];
     float depth;
     SDL_Texture* texture;
+    bool additive = false; ///< particles that add light
 };
 
 float encode(float linear) {
@@ -134,6 +135,7 @@ public:
                 addInstance(frame, viewProj, *mesh->second, instance, batch, texture, size);
             }
         }
+        addParticles(frame, viewProj, size);
         std::sort(m_triangles.begin(), m_triangles.end(),
                   [](const Triangle& a, const Triangle& b) { return a.depth > b.depth; });
         submit();
@@ -303,6 +305,70 @@ private:
         }
     }
 
+    /// Particles become two triangles each, sorted with the scene's triangles.
+    void addParticles(const Frame3D& frame, const Mat4& viewProj, Vec2 size) {
+        const View3D& view = frame.view;
+        const Vec3 right{view.view.at(0, 0), view.view.at(0, 1), view.view.at(0, 2)};
+        const Vec3 up{view.view.at(1, 0), view.view.at(1, 1), view.view.at(1, 2)};
+        const Color& fog = view.fogColor;
+        for (const ParticleBatch3D& batch : frame.particles) {
+            SDL_Texture* texture = nullptr;
+            if (const auto t = m_textures.find(batch.texture); t != m_textures.end()) {
+                texture = t->second;
+            }
+            for (const ParticleInstance& p : batch.particles) {
+                if (m_triangles.size() + 2 > kMaxTriangles) {
+                    return;
+                }
+                Vec3 lit = Vec3{p.color.r, p.color.g, p.color.b} * batch.emissive;
+                float alpha = p.color.a;
+                if (view.fogDensity > 0.0f) {
+                    const float visibility =
+                        std::exp(-view.fogDensity * length(view.eye - p.position));
+                    lit = batch.additive ? lit * visibility
+                                         : lerp(Vec3{fog.r, fog.g, fog.b}, lit, visibility);
+                }
+                lit = detail::tonemap(lit, view.post);
+                const SDL_FColor color{encode(lit.x), encode(lit.y), encode(lit.z), alpha};
+                Vec3 axisX;
+                Vec3 axisY;
+                const float half = p.size * 0.5f;
+                const float stretch = length(p.stretch);
+                if (stretch > 1e-4f) {
+                    const Vec3 along = p.stretch / stretch;
+                    Vec3 side = cross(along, view.eye - p.position);
+                    const float sideLength = length(side);
+                    side = sideLength > 1e-5f ? side / sideLength : right;
+                    axisX = side * half;
+                    axisY = along * (stretch * 0.5f);
+                } else {
+                    const float c = std::cos(p.rotation);
+                    const float s = std::sin(p.rotation);
+                    axisX = (right * c + up * s) * half;
+                    axisY = (up * c - right * s) * half;
+                }
+                const Vec2 corners[4] = {
+                    {-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}};
+                ClipVertex quad[4];
+                for (int i = 0; i < 4; ++i) {
+                    const Vec2 k = corners[i];
+                    const Vec3 world = p.position + axisX * k.x + axisY * k.y;
+                    quad[i] = {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world, color,
+                               Vec2{p.frame.x + (k.x * 0.5f + 0.5f) * p.frame.z,
+                                    p.frame.y + (0.5f - k.y * 0.5f) * p.frame.w}};
+                }
+                const std::size_t before = m_triangles.size();
+                const ClipVertex first[3] = {quad[0], quad[1], quad[2]};
+                const ClipVertex second[3] = {quad[0], quad[2], quad[3]};
+                clipAndAdd(first, nullptr, true, texture, size);
+                clipAndAdd(second, nullptr, true, texture, size);
+                for (std::size_t i = before; i < m_triangles.size(); ++i) {
+                    m_triangles[i].additive = batch.additive;
+                }
+            }
+        }
+    }
+
     static ClipVertex between(const ClipVertex& a, const ClipVertex& b, float t) {
         ClipVertex c;
         c.clip = {lerp(a.clip.x, b.clip.x, t), lerp(a.clip.y, b.clip.y, t),
@@ -388,21 +454,32 @@ private:
                                         SDL_TEXTURE_ADDRESS_WRAP);
         std::vector<SDL_Vertex> run;
         SDL_Texture* current = nullptr;
+        bool additive = false;
         auto flush = [&] {
             if (!run.empty()) {
+                const SDL_BlendMode blend = additive ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND;
+                SDL_SetRenderDrawBlendMode(m_renderer, blend);
+                if (current != nullptr) {
+                    SDL_SetTextureBlendMode(current, blend);
+                }
                 SDL_RenderGeometry(m_renderer, current, run.data(), static_cast<int>(run.size()),
                                    nullptr, 0);
+                if (current != nullptr && additive) {
+                    SDL_SetTextureBlendMode(current, SDL_BLENDMODE_BLEND);
+                }
                 run.clear();
             }
         };
         for (const Triangle& t : m_triangles) {
-            if (t.texture != current) {
+            if (t.texture != current || t.additive != additive) {
                 flush();
                 current = t.texture;
+                additive = t.additive;
             }
             run.insert(run.end(), t.v, t.v + 3);
         }
         flush();
+        SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
         SDL_SetRenderTextureAddressMode(m_renderer, SDL_TEXTURE_ADDRESS_AUTO,
                                         SDL_TEXTURE_ADDRESS_AUTO);
     }

@@ -1,0 +1,13 @@
+{
+  "rate": 1400,
+  "maxParticles": 2500,
+  "lifetime": [1.0, 1.3],
+  "speed": [-16, -13],
+  "size": [0.02, 0.03],
+  "shape": {"type": "box", "size": {"x": 40, "y": 0, "z": 40}},
+  "inheritVelocity": 0,
+  "color": ["#d0dcf080"],
+  "align": "velocity",
+  "stretch": 0.04,
+  "collision": {"mode": "plane", "height": 0, "die": true}
+}

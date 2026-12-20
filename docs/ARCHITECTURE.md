@@ -409,6 +409,38 @@ the FPS sample's tile maps.
   background with the sky's color; it draws no shadows, sky image, bloom,
   ambient occlusion, or FXAA.
 
+**Particles** (`render/Particles.hpp`). An effect is a plain JSON file
+(`*.particles.json`) describing emission (a `rate` per second, a
+`rateOverDistance` per meter the emitter moves, and timed `bursts`), a
+`shape` (point, sphere, hemisphere, cone, box, circle, line), per-particle
+ranges (lifetime, speed, size, rotation, spin), forces (`gravity`, `drag`,
+`inheritVelocity`), curves over life (`color`, `sizeOverLife`,
+`speedOverLife`), looks (texture or flipbook, `blend` alpha or additive,
+camera-facing or velocity-stretched, `emissive` for bloom), and collisions
+(a ground `plane`, or the `world` through physics raycasts; bounce, friction,
+or die). A file with bursts but no rate emits only its bursts. A
+`ParticleEmitter` component plays an effect at its entity (3D or 2D, from
+whichever transform it has); `particles.spawn` plays one once at a point
+with no entity (impacts, explosions), turning the effect's +Y to a given
+normal. `ParticleSystem`, owned by `Game`, simulates on the CPU each fixed
+step (world or local space, a seeded xorshift per emitter so runs repeat),
+keeps an emitter's particles alive after its entity is destroyed, and can
+destroy one-shot emitters when done (`destroyWhenDone`). While the editor is
+paused, effects keep playing as a live preview; editing an effect file
+hot-reloads it without losing live particles.
+- *3D*: particles are submitted to `Renderer3D` as instanced batches (64
+  bytes per particle). The GPU backend draws them after every mesh in the
+  HDR pass, as quads built from the vertex index, depth-tested without
+  writing depth, alpha-blended (sorted far to near) or additive, faded by
+  fog, so bloom and tone mapping apply. The software backend turns them into
+  triangles sorted with the scene's.
+- *2D*: particles become screen triangles through
+  `Renderer2D::drawScreenGeometry` (which now takes an `additive` flag), at
+  the emitter's `layer` or the effect's.
+- Not yet: GPU simulation, soft particles (fading where they meet surfaces),
+  lit particles, sub-emitters, trails/ribbons, and an effect editor panel
+  beyond the inspector (effects are edited as JSON, with hot reload).
+
 **Clip regions.** `Renderer3D::addClipRegion(planes)` registers up to
 `kMaxClipPlanes` (12) planes, and a draw that names the region shows only
 the part on the positive side of all of them. Culling tests a draw's box
@@ -827,7 +859,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`, the parent/child hierarchy and its transforms.
    - `ndim`: N-dimensional vectors, rotations, polytopes, projections, slices, and hyperspaces, with their components and `HyperSystem`. It uses only `core` and `ecs`, so `render` can draw `HyperShape`s.
 4. `assets`: asset paths, handles, caches, hot reload.
-5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`), 3D components.
+5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`), particles (`ParticleEmitter`, `ParticleSystem`), 3D components.
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.
 8. `scene`: serialization of worlds to and from JSON.
@@ -880,4 +912,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; then particles, networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; then networking.

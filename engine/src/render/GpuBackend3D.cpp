@@ -34,6 +34,8 @@ namespace {
 #include "render/shaders/generated/mesh_frag.inl"
 #include "render/shaders/generated/mesh_skinned_vert.inl"
 #include "render/shaders/generated/mesh_vert.inl"
+#include "render/shaders/generated/particle_frag.inl"
+#include "render/shaders/generated/particle_vert.inl"
 #include "render/shaders/generated/post_frag.inl"
 #include "render/shaders/generated/shadow_frag.inl"
 #include "render/shaders/generated/shadow_skinned_vert.inl"
@@ -44,6 +46,7 @@ namespace {
 static_assert(sizeof(Vertex3D) == 32, "vertex layout must match mesh.vert");
 static_assert(sizeof(Instance3D) == 80, "instance layout must match mesh.vert");
 static_assert(sizeof(SkinWeights) == 24, "skin layout must match mesh_skinned.vert");
+static_assert(sizeof(ParticleInstance) == 64, "particle layout must match particle.vert");
 
 constexpr std::size_t kMaxShadowViews =
     static_cast<std::size_t>(Renderer3D::kShadowAtlasTiles * Renderer3D::kShadowAtlasTiles);
@@ -97,6 +100,18 @@ struct AoUniforms {
 };
 struct PassUniforms {
     Vec4 params;
+};
+/// Vertex and fragment uniforms of particle.vert and particle.frag (std140).
+struct ParticleFrameUniforms {
+    Mat4 viewProjection;
+    Vec4 cameraRight;
+    Vec4 cameraUp;
+    Vec4 cameraPosition;
+};
+struct ParticleLookUniforms {
+    Vec4 fog;
+    Vec4 params;
+    Vec4 cameraPosition;
 };
 
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -188,10 +203,16 @@ public:
         if (m_instanceTransfer != nullptr) {
             SDL_ReleaseGPUTransferBuffer(m_device, m_instanceTransfer);
         }
+        if (m_particleBuffer != nullptr) {
+            SDL_ReleaseGPUBuffer(m_device, m_particleBuffer);
+        }
+        if (m_particleTransfer != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(m_device, m_particleTransfer);
+        }
         for (SDL_GPUGraphicsPipeline* p :
              {m_opaque, m_transparent, m_shadow, m_depthOnly, m_skinnedOpaque, m_skinnedTransparent,
               m_skinnedShadow, m_skinnedDepthOnly, m_sky, m_ssao, m_aoBlur, m_bloomDown, m_bloomUp,
-              m_post, m_fxaa}) {
+              m_post, m_fxaa, m_particleAlpha, m_particleAdditive}) {
             if (p != nullptr) {
                 SDL_ReleaseGPUGraphicsPipeline(m_device, p);
             }
@@ -373,6 +394,7 @@ public:
             return;
         }
         const std::vector<std::size_t> offsets = uploadInstances(cmd, frame);
+        uploadParticles(cmd, frame);
         const Mat4 viewProjection = frame.view.projection * frame.view.view;
 
         FrameUniforms uniforms{viewProjection, frame.lightViewProjection};
@@ -679,7 +701,63 @@ private:
                 SDL_ReleaseGPUShader(m_device, sh);
             }
         }
-        return ok && createPostPipelines();
+        return ok && createPostPipelines() && createParticlePipelines();
+    }
+
+    /// Camera-facing quads from per-instance data, blended over the scene
+    /// (alpha or additive), tested against depth without writing it.
+    bool createParticlePipelines() {
+        SDL_GPUShader* vertex =
+            makeShader(SPLITTER_SHADER(kParticleVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+        SDL_GPUShader* fragment =
+            makeShader(SPLITTER_SHADER(kParticleFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+        if (vertex != nullptr && fragment != nullptr) {
+            const SDL_GPUVertexBufferDescription buffer{0, sizeof(ParticleInstance),
+                                                        SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0};
+            const SDL_GPUVertexAttribute attributes[4] = {
+                {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0},
+                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 16},
+                {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 32},
+                {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 48},
+            };
+            SDL_GPUColorTargetDescription color{};
+            color.format = kHdrFormat;
+            color.blend_state.enable_blend = true;
+            color.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            color.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            color.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            SDL_GPUGraphicsPipelineCreateInfo info{};
+            info.vertex_shader = vertex;
+            info.fragment_shader = fragment;
+            info.vertex_input_state = {&buffer, 1, attributes, 4};
+            info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+            info.depth_stencil_state.enable_depth_test = true;
+            info.depth_stencil_state.enable_depth_write = false;
+            info.target_info.color_target_descriptions = &color;
+            info.target_info.num_color_targets = 1;
+            info.target_info.depth_stencil_format = m_depthFormat;
+            info.target_info.has_depth_stencil_target = true;
+            m_particleAlpha = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+            color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+            color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            m_particleAdditive = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        }
+        for (SDL_GPUShader* sh : {vertex, fragment}) {
+            if (sh != nullptr) {
+                SDL_ReleaseGPUShader(m_device, sh);
+            }
+        }
+        if (m_particleAlpha == nullptr || m_particleAdditive == nullptr) {
+            log::error("SDL_CreateGPUGraphicsPipeline (particles) failed: {}", SDL_GetError());
+            return false;
+        }
+        return true;
     }
 
     bool createPostPipelines() {
@@ -1067,6 +1145,94 @@ private:
         return offsets;
     }
 
+    /// Copies every particle of every batch, in order, into one GPU buffer.
+    void uploadParticles(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
+        std::size_t total = 0;
+        for (const ParticleBatch3D& b : frame.particles) {
+            total += b.particles.size();
+        }
+        if (total == 0) {
+            return;
+        }
+        const auto bytes = static_cast<std::uint32_t>(total * sizeof(ParticleInstance));
+        if (bytes > m_particleCapacity) {
+            std::uint32_t capacity = std::max(m_particleCapacity, 64u * 1024u);
+            while (capacity < bytes) {
+                capacity *= 2;
+            }
+            if (m_particleBuffer != nullptr) {
+                SDL_ReleaseGPUBuffer(m_device, m_particleBuffer);
+                SDL_ReleaseGPUTransferBuffer(m_device, m_particleTransfer);
+            }
+            m_particleBuffer = makeBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, capacity);
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size = capacity;
+            m_particleTransfer = SDL_CreateGPUTransferBuffer(m_device, &info);
+            m_particleCapacity = capacity;
+        }
+        auto* mapped = static_cast<ParticleInstance*>(
+            SDL_MapGPUTransferBuffer(m_device, m_particleTransfer, true));
+        std::size_t at = 0;
+        for (const ParticleBatch3D& b : frame.particles) {
+            std::memcpy(mapped + at, b.particles.data(),
+                        b.particles.size() * sizeof(ParticleInstance));
+            at += b.particles.size();
+        }
+        SDL_UnmapGPUTransferBuffer(m_device, m_particleTransfer);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src{m_particleTransfer, 0};
+        SDL_GPUBufferRegion dst{m_particleBuffer, 0, bytes};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        SDL_EndGPUCopyPass(copy);
+    }
+
+    /// Draws the particle batches inside the scene pass, after every mesh.
+    void drawParticles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Frame3D& frame) {
+        if (frame.particles.empty() || m_particleBuffer == nullptr) {
+            return;
+        }
+        const View3D& view = frame.view;
+        const Vec4 eye{view.eye.x, view.eye.y, view.eye.z, 1.0f};
+        const ParticleFrameUniforms uniforms{
+            view.projection * view.view,
+            {view.view.at(0, 0), view.view.at(0, 1), view.view.at(0, 2), 0.0f},
+            {view.view.at(1, 0), view.view.at(1, 1), view.view.at(1, 2), 0.0f},
+            eye};
+        SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+        const Color& f = view.fogColor;
+        std::size_t first = 0;
+        SDL_GPUGraphicsPipeline* bound = nullptr;
+        for (const ParticleBatch3D& batch : frame.particles) {
+            const std::size_t count = batch.particles.size();
+            if (count == 0) {
+                continue;
+            }
+            SDL_GPUGraphicsPipeline* pipeline =
+                batch.additive ? m_particleAdditive : m_particleAlpha;
+            if (pipeline != bound) {
+                SDL_BindGPUGraphicsPipeline(pass, pipeline);
+                bound = pipeline;
+            }
+            SDL_GPUTexture* texture = m_white;
+            if (const auto t = m_textures.find(batch.texture); t != m_textures.end()) {
+                texture = t->second;
+            }
+            const SDL_GPUTextureSamplerBinding sampler{texture, m_clampSampler};
+            SDL_BindGPUFragmentSamplers(pass, 0, &sampler, 1);
+            const ParticleLookUniforms look{
+                {f.r, f.g, f.b, view.fogDensity},
+                {batch.emissive, batch.additive ? 1.0f : 0.0f, 0.0f, 0.0f},
+                eye};
+            SDL_PushGPUFragmentUniformData(cmd, 0, &look, sizeof(look));
+            const SDL_GPUBufferBinding binding{
+                m_particleBuffer, static_cast<std::uint32_t>(first * sizeof(ParticleInstance))};
+            SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+            SDL_DrawGPUPrimitives(pass, 6, static_cast<std::uint32_t>(count), 0, 0);
+            first += count;
+        }
+    }
+
     /// Whether a batch draws with the skinned pipelines.
     [[nodiscard]] bool skinned(const Batch3D& batch) const {
         if (batch.palette < 0 || m_skinnedOpaque == nullptr || m_skinnedTransparent == nullptr ||
@@ -1388,6 +1554,7 @@ private:
             SDL_PushGPUFragmentUniformData(cmd, 0, &lighting, sizeof(lighting));
             drawBatch(pass, batch, offsets[i]);
         }
+        drawParticles(cmd, pass, frame);
         SDL_EndGPURenderPass(pass);
     }
 
@@ -1468,6 +1635,8 @@ private:
     SDL_GPUGraphicsPipeline* m_bloomUp = nullptr;
     SDL_GPUGraphicsPipeline* m_post = nullptr;
     SDL_GPUGraphicsPipeline* m_fxaa = nullptr;
+    SDL_GPUGraphicsPipeline* m_particleAlpha = nullptr;
+    SDL_GPUGraphicsPipeline* m_particleAdditive = nullptr;
     LightingUniforms m_lighting{};
     /// Scratch for pushing a skinned draw's joints (8 KB, so not on the stack).
     SkinUniforms m_skinUniforms{};
@@ -1497,6 +1666,9 @@ private:
     SDL_GPUBuffer* m_instanceBuffer = nullptr;
     SDL_GPUTransferBuffer* m_instanceTransfer = nullptr;
     std::uint32_t m_instanceCapacity = 0;
+    SDL_GPUBuffer* m_particleBuffer = nullptr;
+    SDL_GPUTransferBuffer* m_particleTransfer = nullptr;
+    std::uint32_t m_particleCapacity = 0;
 
     std::unordered_map<std::uint32_t, GpuMesh> m_meshes;
     std::unordered_map<std::uint32_t, SDL_GPUTexture*> m_textures;

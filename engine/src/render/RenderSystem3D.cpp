@@ -236,7 +236,8 @@ void RenderAssets3D::keepDynamicMeshes(const std::vector<std::uint64_t>& keep) {
 // --- Extraction ------------------------------------------------------------------------
 
 bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
-                   const View3D* viewOverride, const HyperSystem* hyper) {
+                   const View3D* viewOverride, const HyperSystem* hyper,
+                   const std::function<void(Renderer3D&)>& extra) {
     const Vec2 size = renderer.outputSize();
     View3D view;
     bool haveCamera = viewOverride != nullptr;
@@ -356,6 +357,9 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
     });
     drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);
+    if (extra) {
+        extra(renderer);
+    }
 
     renderer.endFrame();
     return haveCamera;

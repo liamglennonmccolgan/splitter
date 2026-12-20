@@ -1,0 +1,13 @@
+{
+  "rate": 6,
+  "lifetime": [3, 4.5],
+  "speed": [0.5, 0.9],
+  "size": [0.35, 0.55],
+  "rotation": [0, 360],
+  "spin": [-25, 25],
+  "shape": {"type": "cone", "angle": 10, "radius": 0.15},
+  "gravity": {"x": 0.35, "y": 0.1, "z": 0.1},
+  "drag": 0.3,
+  "color": ["#d8d4cc00", "#c8c4bcb0", "#b8b4ac60", "#a8a49c00"],
+  "sizeOverLife": [0.6, 2.8]
+}

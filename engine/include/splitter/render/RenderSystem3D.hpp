@@ -7,6 +7,7 @@
 #include "splitter/ecs/Entity.hpp"
 #include "splitter/render/Renderer3D.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -81,9 +82,11 @@ private:
 /// color (an editor camera); the Environment still sets ambient light and fog.
 /// Returns false if there is no camera (nothing is drawn but the clear color).
 /// `hyper`, if given, draws the cells of its hyperspace (HyperStructure.showCells);
-/// HyperShapes are drawn either way.
+/// HyperShapes are drawn either way. `extra`, if given, runs before the frame
+/// ends, to submit more (particles).
 bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
-                   const View3D* view = nullptr, const HyperSystem* hyper = nullptr);
+                   const View3D* view = nullptr, const HyperSystem* hyper = nullptr,
+                   const std::function<void(Renderer3D&)>& extra = {});
 
 struct PostProcess;
 /// The renderer's settings for a PostProcess component (names resolved, values clamped).

@@ -1,0 +1,11 @@
+{
+  "rate": 25,
+  "maxParticles": 300,
+  "lifetime": [5, 9],
+  "speed": [0.02, 0.12],
+  "size": [0.025, 0.05],
+  "shape": {"type": "box", "size": {"x": 4, "y": 5, "z": 4}},
+  "randomDirection": 1,
+  "color": ["#fff4d800", "#fff4d880", "#fff4d880", "#fff4d800"],
+  "emissive": 2
+}

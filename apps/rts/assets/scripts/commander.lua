@@ -27,6 +27,8 @@ function Commander:spawnSquad(squad)
     world.set(unit, "MeshRenderer", {mesh = "capsule", color = squad.color, offset = {x = 0, y = 1, z = 0}})
     world.set(unit, "NavAgent", {radius = 0.4, height = 0.9, speed = SPEED})
     world.set(unit, "Selectable", {radius = 0.5, height = 0.45})
+    -- Dust kicked up per meter marched (nothing while standing still).
+    world.set(unit, "ParticleEmitter", {effect = "effects/march_dust.particles.json"})
   end
 end
 
@@ -43,6 +45,8 @@ function Commander:order()
   local origin, direction = camera.ray(mx, my)
   local hit, point = physics.raycast(origin, direction, ORDER_RANGE)
   if hit and rts.move(point) > 0 then
+    -- The ring effect is a circle on the XY plane: turning its +Y to +Z lays it flat.
+    particles.spawn("effects/order_ring.particles.json", {x = point.x, y = point.y + 0.1, z = point.z}, {x = 0, y = 0, z = 1})
     world.set(self.marker, "Transform3D", {position = {x = point.x, y = point.y + 0.03, z = point.z}})
     self.markerTime = 0.6
   end

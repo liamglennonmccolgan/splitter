@@ -1,0 +1,47 @@
+{
+  "loop": false,
+  "duration": 0.1,
+  "bursts": [
+    {
+      "time": 0,
+      "count": 18
+    }
+  ],
+  "lifetime": [
+    0.35,
+    0.7
+  ],
+  "speed": [
+    2,
+    4.5
+  ],
+  "size": [
+    0.2,
+    0.32
+  ],
+  "spin": [
+    -360,
+    360
+  ],
+  "shape": {
+    "type": "circle",
+    "radius": 0.1,
+    "surface": true
+  },
+  "gravity": {
+    "x": 0,
+    "y": -6,
+    "z": 0
+  },
+  "drag": 2,
+  "color": [
+    "#fff6b0",
+    "#ffd23a",
+    "#ff9a0000"
+  ],
+  "sizeOverLife": [
+    1,
+    0.3
+  ],
+  "layer": 11
+}

@@ -1,0 +1,12 @@
+{
+  "rate": 70,
+  "lifetime": [0.8, 1.4],
+  "speed": [3, 4.5],
+  "size": [0.05, 0.09],
+  "shape": {"type": "cone", "angle": 12, "radius": 0.3},
+  "gravity": {"x": 0, "y": -6, "z": 0},
+  "color": ["#c8ffd8", "#5dff8c", "#20a05000"],
+  "blend": "additive",
+  "emissive": 4,
+  "collision": {"mode": "plane", "height": 0.1, "bounce": 0.3, "friction": 0.5}
+}

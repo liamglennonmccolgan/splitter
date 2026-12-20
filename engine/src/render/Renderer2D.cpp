@@ -194,7 +194,7 @@ void Renderer2D::drawScreenImage(const Texture* texture, Rect source, Rect pixel
 
 void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
                                     std::span<const int> indices, Vec2 translation,
-                                    std::optional<Rect> clip, int layer) {
+                                    std::optional<Rect> clip, int layer, bool additive) {
     if (vertices.empty() || indices.empty()) {
         return;
     }
@@ -207,6 +207,7 @@ void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vert
     DrawCommand cmd;
     cmd.texture = texture;
     cmd.layer = layer;
+    cmd.additive = additive;
     cmd.geometry = static_cast<int>(m_geometry.size());
     if (clip) {
         cmd.clipped = true;
@@ -243,13 +244,18 @@ void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry
         SDL_SetRenderClipRect(renderer, &clip);
     }
     SDL_Texture* gpu = cmd.texture != nullptr ? cmd.texture->gpu() : nullptr;
+    const SDL_BlendMode blend = cmd.additive ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND;
     if (gpu != nullptr) {
         SDL_SetTextureColorModFloat(gpu, 1.0f, 1.0f, 1.0f);
         SDL_SetTextureAlphaModFloat(gpu, 1.0f);
+        SDL_SetTextureBlendMode(gpu, blend);
     }
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawBlendMode(renderer, blend);
     SDL_RenderGeometry(renderer, gpu, vertices.data(), static_cast<int>(vertices.size()),
                        mesh.indices.data(), static_cast<int>(mesh.indices.size()));
+    if (gpu != nullptr && cmd.additive) {
+        SDL_SetTextureBlendMode(gpu, SDL_BLENDMODE_BLEND);
+    }
     if (cmd.clipped) {
         SDL_SetRenderClipRect(renderer, nullptr);
     }

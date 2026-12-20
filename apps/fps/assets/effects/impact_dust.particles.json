@@ -1,0 +1,15 @@
+{
+  "loop": false,
+  "duration": 0.1,
+  "bursts": [{"time": 0, "count": 10}],
+  "lifetime": [0.6, 1.2],
+  "speed": [0.3, 1.2],
+  "size": [0.15, 0.3],
+  "rotation": [0, 360],
+  "spin": [-60, 60],
+  "shape": {"type": "cone", "angle": 45, "radius": 0.05},
+  "gravity": {"x": 0, "y": 0.3, "z": 0},
+  "drag": 2,
+  "color": ["#9a948a90", "#8a857c00"],
+  "sizeOverLife": [0.6, 1.6]
+}

@@ -1,0 +1,40 @@
+{
+  "rate": 0,
+  "rateOverDistance": 1.2,
+  "maxParticles": 40,
+  "lifetime": [
+    0.6,
+    1.1
+  ],
+  "speed": [
+    0.2,
+    0.6
+  ],
+  "size": [
+    0.35,
+    0.6
+  ],
+  "rotation": [
+    0,
+    360
+  ],
+  "shape": {
+    "type": "hemisphere",
+    "radius": 0.2
+  },
+  "drag": 2,
+  "gravity": {
+    "x": 0,
+    "y": 0.2,
+    "z": 0
+  },
+  "color": [
+    "#9a8a6a00",
+    "#9a8a6ac8",
+    "#8a7a5a00"
+  ],
+  "sizeOverLife": [
+    0.5,
+    1.6
+  ]
+}

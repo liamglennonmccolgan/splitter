@@ -380,8 +380,62 @@
         "emissive": {"r": 0.2, "g": 0.5, "b": 1.0, "a": 1.0},
         "emissiveStrength": 3.0
       },
+      "ParticleEmitter": {
+        "effect": "effects/pad_fountain.particles.json",
+        "playing": false
+      },
       "Collider": {"size": {"x": 1.0, "y": 20.0, "z": 1.0}, "trigger": true},
       "Script": {"path": "scripts/pad.lua"}
+    },
+    {
+      "name": "barrel",
+      "Transform3D": {
+        "position": {"x": -3.2, "y": 0.5, "z": -6.0},
+        "scale": {"x": 0.7, "y": 1.0, "z": 0.7}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.75, "g": 0.12, "b": 0.08, "a": 1.0},
+        "metallic": 0.4,
+        "roughness": 0.45
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0},
+      "RigidBody": {"mass": 15.0}
+    },
+    {
+      "name": "barrel",
+      "Transform3D": {
+        "position": {"x": -2.3, "y": 0.5, "z": -6.4},
+        "scale": {"x": 0.7, "y": 1.0, "z": 0.7}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.75, "g": 0.12, "b": 0.08, "a": 1.0},
+        "metallic": 0.4,
+        "roughness": 0.45
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0},
+      "RigidBody": {"mass": 15.0}
+    },
+    {
+      "name": "barrel",
+      "Transform3D": {
+        "position": {"x": 5.6, "y": 0.5, "z": -5.2},
+        "scale": {"x": 0.7, "y": 1.0, "z": 0.7}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.75, "g": 0.12, "b": 0.08, "a": 1.0},
+        "metallic": 0.4,
+        "roughness": 0.45
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0},
+      "RigidBody": {"mass": 15.0}
+    },
+    {
+      "name": "dust",
+      "Transform3D": {"position": {"x": 0.0, "y": 2.6, "z": -1.0}},
+      "ParticleEmitter": {"effect": "effects/dust_motes.particles.json"}
     },
     {
       "name": "lamp",

@@ -37,6 +37,8 @@ struct DrawCommand {
     bool outline = false;
     /// Index into geometry() for a triangle mesh (UI), or -1 for a quad.
     int geometry = -1;
+    /// Add colours to what is underneath instead of blending (glows, sparks).
+    bool additive = false;
     /// Pixels outside this rectangle are not drawn (when `clipped`).
     bool clipped = false;
     Rect clip;
@@ -113,10 +115,11 @@ public:
                          int layer = 1000);
     /// Draws indexed triangles in screen pixels, offset by `translation`,
     /// optionally clipped to `clip`. Vertex colours use straight alpha and
-    /// multiply the texture. The game UI uses it.
+    /// multiply the texture. With `additive`, colours add to what is underneath.
+    /// The game UI and 2D particles use it.
     void drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
                             std::span<const int> indices, Vec2 translation,
-                            std::optional<Rect> clip, int layer);
+                            std::optional<Rect> clip, int layer, bool additive = false);
     /// Saves the next presented frame (3D and 2D together) to a PNG file.
     /// Does nothing when headless.
     void requestScreenshot(std::string path) { m_screenshotPath = std::move(path); }
