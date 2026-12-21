@@ -22,6 +22,8 @@ void readVoice(ScriptCall& call, VoiceOptions& options) {
         call.fail("expected a voice options table");
         return;
     }
+    if (auto send = call.optNumber(2, "reverbSend"))
+        options.reverbSend = static_cast<float>(*send);
     if (auto bus = call.optString(2, "bus"))
         options.bus = *bus;
     if (auto volume = call.optNumber(2, "volume"))
@@ -81,6 +83,7 @@ void Game::resetSpatialAudio() {
     m_sources.clear();
     m_listenerEntity = {};
     m_mixer.setListener({});
+    m_mixer.setReverbZone({}, 0);
 }
 
 void Game::updateSpatialAudio(float dt) {
@@ -104,6 +107,33 @@ void Game::updateSpatialAudio(float dt) {
     m_listenerEntity = listener;
     m_listenerPosition = pose.position;
 
+    Entity zone;
+    Reverb environment;
+    float weight = 0;
+    int zonePriority = 0;
+    if (listener.valid()) {
+        m_world.each<AudioReverbZone, Transform3D>(
+            [&](Entity e, AudioReverbZone& z, Transform3D& t) {
+                if (!z.enabled || !(z.innerRadius >= 0 && z.outerRadius > z.innerRadius &&
+                                    std::isfinite(z.outerRadius)))
+                    return;
+                const float d = length(t.position - pose.position);
+                Reverb r{z.wet, z.decay, z.damping};
+                if (!(d < z.outerRadius) || !r.valid())
+                    return;
+                float w = std::min(1.0f, (z.outerRadius - d) / (z.outerRadius - z.innerRadius));
+                if (zone.valid() && (z.priority < zonePriority ||
+                                     (z.priority == zonePriority &&
+                                      (w < weight || (w == weight && e.index > zone.index)))))
+                    return;
+                zone = e;
+                zonePriority = z.priority;
+                weight = w;
+                environment = r;
+            });
+    }
+    m_mixer.setReverbZone(environment, weight);
+
     for (auto& [key, track] : m_sources)
         track.seen = false;
     m_world.each<AudioSource, Transform3D>([&](Entity entity, AudioSource& source, Transform3D& t) {
@@ -121,6 +151,7 @@ void Game::updateSpatialAudio(float dt) {
         }
         VoiceOptions options;
         options.bus = source.bus;
+        options.reverbSend = source.reverbSend;
         options.volume = source.volume;
         options.pitch = source.pitch;
         options.paused = source.paused;
@@ -148,6 +179,25 @@ void Game::updateSpatialAudio(float dt) {
 }
 
 void Game::bindAudioScripts() {
+    m_scripts->bind("audio", "setReverb", [this](ScriptCall& call) {
+        if (!call.isTable(1)) {
+            call.fail("expected a reverb settings table");
+            return;
+        }
+        auto r = m_mixer.reverb();
+        if (auto n = call.optNumber(1, "wet"))
+            r.wet = static_cast<float>(*n);
+        if (auto n = call.optNumber(1, "decay"))
+            r.decay = static_cast<float>(*n);
+        if (auto n = call.optNumber(1, "damping"))
+            r.damping = static_cast<float>(*n);
+        call.push(!call.failed() && m_mixer.setReverb(r));
+    });
+    m_scripts->bind("audio", "reverb", [this](ScriptCall& call) {
+        auto r = m_mixer.effectiveReverb();
+        call.pushJson(
+            json::Value{{"wet", r.wet}, {"decay", r.decay}, {"damping", r.damping}}.dump());
+    });
     m_scripts->bind("audio", "play", [this](ScriptCall& call) {
         const auto path = call.string(1);
         VoiceOptions options;
@@ -205,6 +255,7 @@ void Game::bindAudioScripts() {
                                 {"position", state->position},
                                 {"duration", state->duration},
                                 {"streaming", state->streaming},
+                                {"reverbSend", v.reverbSend},
                                 {"spatial", v.spatial.has_value()}};
             if (v.spatial) {
                 const auto& s = *v.spatial;

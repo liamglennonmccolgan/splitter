@@ -786,6 +786,28 @@ then falls by inverse distance times a linear fade to zero at maxDistance
 and 343 m/s, limited to half to double speed. Both rolloff and doppler
 default to 1. Set doppler to zero for fixed pitch.
 
+### Reverb and environmental zones
+
+The mixer has one stereo reverb return, off by default. Use
+`audio.setReverb({wet = 0.2, decay = 1.5, damping = 0.35})` to patch
+the global room. Wet level and high-frequency damping range from 0 to 1.
+Decay is the positive time in seconds for a 60 dB drop. Read the settings
+at the listener with `audio.reverb()`. In C++ use `Mixer::setReverb`,
+`reverb` (global) and `effectiveReverb` (including the zone).
+
+Set `reverbSend` on a voice or an AudioSource from 0 (dry, useful for
+music or UI) to 1 (default). The send follows voice gain, distance and
+child bus levels. Four feedback delays feed a stereo return. Master gain,
+mute and pause affect both the dry sound and the tail. Stopping individual
+voices lets echoes decay. Stopping master or all voices clears the tail.
+
+Attach `AudioReverbZone` to a Transform3D for a spherical region like the
+FPS fountain. An enabled AudioListener gets the full zone inside
+`innerRadius`, fading linearly to the global room at `outerRadius`. Both
+are in metres, with 0 <= innerRadius < outerRadius. The highest enabled
+priority wins. Ties prefer the strongest blend then lowest entity index.
+Invalid zones are ignored. Use wet = 0 for a dry area inside a larger room.
+
 ## Physics
 
 3D physics is Jolt, hidden behind `physics/Physics.hpp` (no Jolt types in
@@ -1115,4 +1137,4 @@ All pinned in `cmake/Dependencies.cmake`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
-6. **Advanced audio** (in progress). Buses, routing and per-voice controls first, followed by positional audio, streaming and reverb.
+6. **Advanced audio** (implemented on feature branches). Buses, routing, per-voice controls, positional audio, streaming and environmental reverb.

@@ -86,6 +86,8 @@ bool finiteVector(Vec3 v) {
 }
 
 bool valid(const VoiceOptions& options) {
+    if (!(options.reverbSend >= 0 && options.reverbSend <= 1))
+        return false;
     if (options.spatial) {
         const auto& s = *options.spatial;
         if (!finiteVector(s.position) || !finiteVector(s.velocity) ||
@@ -99,6 +101,97 @@ bool valid(const VoiceOptions& options) {
            options.pan <= 1.0f;
 }
 } // namespace
+
+bool Reverb::valid() const {
+    return wet >= 0 && wet <= 1 && decay > 0 && std::isfinite(decay) && damping >= 0 &&
+           damping <= 1;
+}
+
+// Four delay lines with an orthogonal feedback matrix. Different lengths
+// spread the echoes, and a one-pole filter absorbs highs on each trip.
+struct Mixer::ReverbFilter {
+    struct Line {
+        explicit Line(std::size_t n) : samples(n) {}
+        std::vector<float> samples;
+        std::size_t index = 0;
+        float gain = 0, low = 0;
+    };
+    Line lines[4] = {Line(1423), Line(1601), Line(1867), Line(2053)};
+    void tune(float decay) {
+        for (auto& line : lines)
+            line.gain =
+                std::min(0.99999f, std::pow(0.001f, static_cast<float>(line.samples.size()) /
+                                                        Mixer::kSampleRate / decay));
+    }
+    void apply(float* out, float input, Reverb r) {
+        float feedback[4];
+        float halfSum = 0;
+        for (std::size_t i = 0; i < 4; ++i) {
+            auto& l = lines[i];
+            float value = l.samples[l.index];
+            out[i % 2] += value * (0.5f * r.wet);
+            l.low = value + 0.98f * r.damping * (l.low - value);
+            feedback[i] = l.low * l.gain;
+            halfSum += 0.5f * feedback[i];
+        }
+        for (std::size_t i = 0; i < 4; ++i) {
+            auto& l = lines[i];
+            float next = input + feedback[i] - halfSum;
+            l.samples[l.index] = std::abs(next) < 1e-15f ? 0 : next;
+            if (++l.index == l.samples.size())
+                l.index = 0;
+        }
+    }
+    void clear() {
+        for (auto& l : lines) {
+            std::fill(l.samples.begin(), l.samples.end(), 0.0f);
+            l.low = 0;
+        }
+    }
+};
+
+Mixer::Mixer() = default;
+Mixer::~Mixer() = default;
+
+bool Mixer::setReverb(Reverb settings) {
+    if (!settings.valid())
+        return false;
+    std::lock_guard lock(m_mutex);
+    m_global = settings;
+    updateReverb();
+    return true;
+}
+Reverb Mixer::reverb() const {
+    std::lock_guard lock(m_mutex);
+    return m_global;
+}
+Reverb Mixer::effectiveReverb() const {
+    std::lock_guard lock(m_mutex);
+    return m_effective;
+}
+bool Mixer::setReverbZone(Reverb zone, float weight) {
+    if (!zone.valid() || !(weight >= 0 && weight <= 1))
+        return false;
+    std::lock_guard lock(m_mutex);
+    m_zone = zone;
+    m_weight = weight;
+    updateReverb();
+    return true;
+}
+void Mixer::updateReverb() {
+    Reverb r{std::lerp(m_global.wet, m_zone.wet, m_weight),
+             std::lerp(m_global.decay, m_zone.decay, m_weight),
+             std::lerp(m_global.damping, m_zone.damping, m_weight)};
+    if (r == m_effective)
+        return;
+    if (r.wet > 0) {
+        if (!m_filter)
+            m_filter = std::make_unique<ReverbFilter>();
+        m_filter->tune(r.decay);
+    } else
+        m_filter.reset();
+    m_effective = r;
+}
 
 bool Mixer::setBuses(const AudioBuses& changes, std::string* error) {
     std::lock_guard lock(m_mutex);
@@ -143,6 +236,8 @@ bool Mixer::stopBus(std::string_view name) {
     std::lock_guard lock(m_mutex);
     if (!m_buses.contains(name))
         return false;
+    if (name == "master" && m_filter)
+        m_filter->clear();
     std::erase_if(m_voices, [&](const Voice& v) {
         std::string_view route = v.options.bus;
         while (!route.empty()) {
@@ -178,7 +273,9 @@ void Mixer::updateRoute(Voice& v) const {
     std::string_view route = options.bus;
     while (!route.empty()) {
         const auto& b = m_buses.find(route)->second;
-        gain = b.muted ? 0.0f : gain * b.volume;
+        // Master gain is applied once after the shared effect return.
+        if (!b.parent.empty())
+            gain = b.muted ? 0.0f : gain * b.volume;
         v.paused = v.paused || b.paused;
         route = b.parent;
     }
@@ -296,6 +393,8 @@ void Mixer::stop(VoiceId voice) {
 void Mixer::stopAll() {
     std::lock_guard lock(m_mutex);
     m_voices.clear();
+    if (m_filter)
+        m_filter->clear();
 }
 
 bool Mixer::playing(VoiceId voice) const {
@@ -314,8 +413,6 @@ void Mixer::setMasterVolume(float volume) {
     if (!std::isfinite(volume))
         return;
     m_buses.at("master").volume = std::max(0.0f, volume);
-    for (auto& v : m_voices)
-        updateRoute(v);
 }
 
 float Mixer::masterVolume() const {
@@ -324,10 +421,28 @@ float Mixer::masterVolume() const {
 }
 
 void Mixer::mix(float* out, std::size_t frames) {
+    if (!frames)
+        return;
     std::fill(out, out + frames * kChannels, 0.0f);
     std::lock_guard lock(m_mutex);
+    const auto& master = m_buses.at("master");
+    if (master.paused)
+        return;
+    for (std::size_t i = 0; i < frames;) {
+        const auto count = std::min<std::size_t>(frames - i, 512);
+        mixBlock(out + 2 * i, count);
+        i += count;
+    }
+    std::erase_if(m_voices,
+                  [](const Voice& v) { return v.cursor >= static_cast<double>(v.frames); });
+    for (std::size_t i = 0; i < frames * kChannels; ++i)
+        out[i] = master.muted ? 0.0f : std::clamp(out[i] * master.volume, -1.0f, 1.0f);
+}
+
+void Mixer::mixBlock(float* out, std::size_t frames) {
+    float sends[512]{};
     for (auto& v : m_voices) {
-        if (v.paused)
+        if (v.paused || v.cursor >= static_cast<double>(v.frames))
             continue;
         const auto count = v.frames;
         auto at = [&](std::size_t frame) {
@@ -351,6 +466,8 @@ void Mixer::mix(float* out, std::size_t frames) {
                 left = right = 0.5f * (left + right);
             out[2 * i] += v.left * left;
             out[2 * i + 1] += v.right * right;
+            if (m_filter)
+                sends[i] += 0.5f * v.options.reverbSend * (v.left * left + v.right * right);
             v.cursor += v.rate;
             if (v.cursor >= length) {
                 if (!v.options.loop)
@@ -359,12 +476,9 @@ void Mixer::mix(float* out, std::size_t frames) {
             }
         }
     }
-    std::erase_if(m_voices,
-                  [](const Voice& v) { return v.cursor >= static_cast<double>(v.frames); });
-    // Many overlapping sounds can exceed full scale; clip instead of wrapping.
-    for (std::size_t i = 0; i < frames * kChannels; ++i) {
-        out[i] = std::clamp(out[i], -1.0f, 1.0f);
-    }
+    if (m_filter)
+        for (std::size_t i = 0; i < frames; ++i)
+            m_filter->apply(out + 2 * i, sends[i], m_effective);
 }
 
 // --- AudioDevice -----------------------------------------------------------------

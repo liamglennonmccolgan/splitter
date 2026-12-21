@@ -17,6 +17,15 @@ void registerAudioComponents(ComponentRegistry& registry) {
         .field("minDistance", &AudioSource::minDistance)
         .field("maxDistance", &AudioSource::maxDistance)
         .field("rolloff", &AudioSource::rolloff)
-        .field("doppler", &AudioSource::doppler);
+        .field("doppler", &AudioSource::doppler)
+        .field("reverbSend", &AudioSource::reverbSend);
+    registry.add<AudioReverbZone>("AudioReverbZone")
+        .field("enabled", &AudioReverbZone::enabled)
+        .field("priority", &AudioReverbZone::priority)
+        .field("innerRadius", &AudioReverbZone::innerRadius)
+        .field("outerRadius", &AudioReverbZone::outerRadius)
+        .field("wet", &AudioReverbZone::wet)
+        .field("decay", &AudioReverbZone::decay)
+        .field("damping", &AudioReverbZone::damping);
 }
 } // namespace splitter

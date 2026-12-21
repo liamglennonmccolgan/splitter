@@ -1,10 +1,13 @@
 # Splitter handoff
 
 **Step 5 is complete.** PR #29 merged into `main` at `b5f6a66`, completing
-both networking models and all ten game features. **Step 6 is advanced
-audio.** PR #31 adds buses. Positional sound follows on `codex/audio-spatial`.
+both networking models and all ten game features. **Step 6 is implemented on feature branches.**
+PR #31 covers buses and voice controls. The follow-ups are stacked locally
+in order on `codex/audio-spatial`, `codex/audio-streaming` and
+`codex/audio-reverb`. Bring each change onto current main after its
+predecessor merges, especially if GitHub squash-merges the earlier PR.
 
-Written 2026-12-20 for whoever picks up Splitter next (Codex, another agent,
+Updated 2026-12-21 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
 next, and how the owner (Liam) likes to work. Read `AGENTS.md` for the
 day-to-day rules and `docs/ARCHITECTURE.md` for the design; this file is the
@@ -79,6 +82,8 @@ These are standing preferences, learned over many sessions. Follow them.
    9. Particles merged in PR #26.
    10. Networking transport, replication and two-player FPS merged in PR #28.
        Deterministic two-player RTS lockstep merged in PR #29.
+6. **Advanced audio** is implemented on the branches listed above. See
+   [Step 6](#step-6-advanced-audio) for sample and test coverage.
 
 Alongside step 5, an `ndim` module (N-dimensional polytopes, hyperspaces,
 4D cell traversal, portal rendering) was merged in PRs #18 and #20. Liam
@@ -89,6 +94,7 @@ propose more 4D work unless he brings it back.
 
 | PR | Branch | State | What to do |
 |----|--------|-------|------------|
+| [#31 Audio buses and voice controls](https://github.com/liamglennonmccolgan/splitter/pull/31) | `codex/audio-buses` | Ready for review | Liam merges. Positional audio depends on this change. |
 | #17 License notices in editor Help menu | `claude/project-thread-m93ljp` | Ready, older than recent merges | Probably needs `main` merged in. Liam hasn't decided; ask before reworking. Known gap: FreeType BDF/PCF and HarfBuzz sub-notices not included. |
 | #22 Wormholes | `claude/project-thread-4mbuzn` | Draft, shelved | Leave alone. Built on #21. |
 | #21 4D overworld + editor prefab placement fix | `claude/project-thread-fjadfw` | Draft | Leave alone. The prefab placement fix in it may be worth extracting later if Liam asks. |
@@ -125,8 +131,14 @@ The FPS camera carries an AudioListener. Barrel explosions play at the
 impact site and the pad has an attached AudioSource. Headless tests cover
 distance, pan, Doppler and source lifetime. On `codex/audio-streaming` the
 platformer streams its music from disk in bounded pages. Headless tests
-exercise Ogg Vorbis and PCM WAV, looping, seeking and refill. Environmental
-reverb is next.
+exercise Ogg Vorbis and PCM WAV, looping, seeking and refill.
+
+The FPS fountain pad has an AudioReverbZone. Approach it and fire to hear
+the transition. Lua can change the global room or adjust reverbSend on
+individual voices. Tests check the impulse tail, master controls and
+listener transitions between overlapping zones. These are spherical
+zones with a single shared return. Streaming is local-file playback,
+including packaged assets on the web. Pitch and Doppler change speed.
 
 ## Other roadmap items (not scheduled)
 
