@@ -4,12 +4,14 @@
 #include "RtsGame.hpp"
 #include "TestUtil.hpp"
 
+#include <splitter/assets/AssetManager.hpp>
 #include <splitter/camera/CameraRigs.hpp>
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/kits/rts/Rts.hpp>
 #include <splitter/nav/Navigation.hpp>
 #include <splitter/physics/Physics.hpp>
 #include <splitter/platform/FileSystem.hpp>
+#include <splitter/platform/Input.hpp>
 #include <splitter/render/Components3D.hpp>
 #include <splitter/render/Particles.hpp>
 #include <splitter/scene/Scene.hpp>
@@ -158,3 +160,94 @@ TEST_CASE("the RTS sample field is saved in canonical form") {
         FAIL("field.json is not canonical; compare it with " << out.generic_string());
     }
 }
+
+#ifndef __EMSCRIPTEN__
+namespace {
+struct MatchPlayer {
+    World world;
+    Input input;
+    AssetManager assets{assetRoot()};
+    ScriptEngine scripts{world, input, assets};
+    net::Session session;
+
+    void start() {
+        registerRender3DComponents(world.registry());
+        registerParticleComponents(world.registry());
+        registerCameraComponents(world.registry());
+        registerPhysicsComponents(world.registry());
+        registerNavComponents(world.registry());
+        registerScriptComponents(world.registry());
+        rts::registerComponents(world.registry());
+        auto sceneText = fs::readFile(assetRoot() + "/scenes/field.json");
+        REQUIRE(sceneText);
+        REQUIRE(scene::load(world, *sceneText));
+        session.enableLockstep();
+        session.bind(scripts);
+        scripts.bind("ui", "text", [](ScriptCall&) {});
+        // Run the sample's actual command methods without a renderer.
+        REQUIRE(scripts.run(R"(
+            c = require("scripts/commander.lua")
+            c:start()
+            assert(#c.units == 240)
+            for _,u in ipairs(c.armies[c.team]) do
+                world.set(u.entity, "Selectable", {selected=true})
+            end
+            assert(c:queueOrder({x=c.team=="blue" and -10 or 10,z=-16}))
+        )"));
+    }
+    void tick() {
+        session.beginStep(world);
+        REQUIRE(scripts.run("c:lockstep()"));
+        session.endStep(world, 1.0f / 60.0f);
+    }
+};
+} // namespace
+
+TEST_CASE("RTS lockstep keeps 240 units aligned around the ridge despite unequal frame rates") {
+    MatchPlayer blue, green;
+    REQUIRE(blue.session.host("127.0.0.1", 0, false));
+    REQUIRE(green.session.join("127.0.0.1", blue.session.port()));
+    blue.start();
+    green.start();
+    REQUIRE(blue.scripts.run("assert(c.team=='blue')"));
+    REQUIRE(green.scripts.run("assert(c.team=='green')"));
+    constexpr std::uint64_t turns = 70;
+    for (int i = 0; i < 3000 && (blue.session.turn() < turns || green.session.turn() < turns);
+         ++i) {
+        if (blue.session.turn() < turns)
+            blue.tick();
+        if (i % 2 == 0 && green.session.turn() < turns)
+            green.tick();
+    }
+    REQUIRE(blue.session.turn() == turns);
+    REQUIRE(green.session.turn() == turns);
+    for (auto* player : {&blue, &green}) {
+        REQUIRE(player->scripts.run(R"(
+            while c.phase < 12 do c:lockstep() end
+            local cells = {}
+            local crossed = {blue=0,green=0}
+            for _,team in ipairs({"blue","green"}) do
+                for _,u in ipairs(c.armies[team]) do
+                    assert(c.open[u.cell] and not cells[u.cell])
+                    cells[u.cell] = true
+                    if world.get(u.entity,"Transform3D").position.z < -4 then
+                        crossed[team] = crossed[team]+1
+                    end
+                end
+                assert(crossed[team] > 90, team .. " crossed " .. crossed[team])
+            end
+        )"));
+    }
+    auto unitsA = rts::selected(blue.world, "blue");
+    auto unitsB = rts::selected(green.world, "green");
+    CHECK(unitsA.size() == 120);
+    CHECK(unitsB.size() == 120);
+    for (auto e : blue.world.entities()) {
+        if (!blue.world.has<rts::Selectable>(e))
+            continue;
+        REQUIRE(green.world.has<rts::Selectable>(e));
+        CHECK(blue.world.get<Transform3D>(e)->position ==
+              green.world.get<Transform3D>(e)->position);
+    }
+}
+#endif

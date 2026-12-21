@@ -824,7 +824,59 @@ reliable and unreliable sequenced channels. WebSockets always deliver in
 order over TCP. Binary packets start with S for state or M for messages,
 then UTF-8 JSON. The initial limits are 64 KiB per packet, 4 KiB per
 message, ten nesting levels and 128 queued game messages. There is no
-prediction, rollback, delta compression or RTS lockstep yet.
+prediction, rollback or delta compression yet.
+
+### Deterministic lockstep
+
+Use the RTS sample in two terminals, or serve the web version and open
+`splitter_rts.html?--join&127.0.0.1` as the guest. Override the default
+port on both ends with `--port`. The host controls blue and the guest
+controls green. Drag to select, right-click open ground to move, press
+Space to stop and Escape to quit.
+
+```powershell
+.\build\debug\apps\rts\splitter_rts.exe --host 127.0.0.1
+.\build\debug\apps\rts\splitter_rts.exe --join 127.0.0.1
+```
+
+Call `Session::enableLockstep()` after host or join, before polling.
+This mode replaces snapshots and ordinary messages with a two-player
+barrier. The engine keeps polling, rendering and reading local input.
+The game advances shared state only when it consumes a complete turn.
+The protocol does not make arbitrary floating-point systems deterministic.
+
+- `net.turn()` returns the next zero-based turn and status. A match waits
+  for the first peer. Additional guests get `full`.
+- When status is `open`, call `net.submitTurn(input, checksum)`. Send an
+  empty table even when idle. A true result seals this player's input for
+  this turn. Queue new input locally while status is `submitted`.
+- Reliable L packets carry a JSON array of turn number, unsigned 32-bit
+  pre-turn checksum and non-null input. Each side accepts the next expected
+  number and buffers at most one turn ahead. Input uses the same JSON
+  round trip locally and remotely. Keep inputs within 4 KiB.
+- `net.takeTurn()` returns nil until both inputs arrive with matching
+  checksums. On success it returns host input then guest input exactly
+  once and increments the turn. `desync`, `protocol error` and
+  `disconnected` freeze the match. Restart both processes to play again.
+  There is no late join, reconnection, rollback or cheat prevention.
+
+The networked commander keeps its own integer cell state. One turn spans
+12 fixed steps at most five times per second at 60 Hz. The next input
+exchange overlaps presentation of the current move. Each player can
+queue eight move or stop orders per turn. Each order contains a mask in
+stable squad spawn order and a destination cell. Only the sender's squad
+can be commanded. Both sides apply blue then green and checksum the
+walkable map, unit cells and goals. Selection, particle effects, camera
+and interpolated transforms are local. Network play disables hot reload
+and scene restart to avoid resetting one side.
+
+Offline play uses the original Detour crowd and formation slots. Online
+play uses shared breadth-first distance fields on a one-metre grid,
+conservative obstacle footprints, stable priority by distance then unit
+index, and cell reservations. Diagonals cost one turn and cannot cut
+blocked corners. Crowds can queue or stop short around occupied goals.
+Use identical assets on both ends. Web targets track individual asset
+files so editing a nested script triggers repacking.
 
 ## Editor
 
@@ -960,4 +1012,4 @@ All pinned in `cmake/Dependencies.cmake`.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
-5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; then networking.
+5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).

@@ -75,10 +75,9 @@ These are standing preferences, learned over many sessions. Follow them.
    8. Lighting and post-processing (HDR, bloom, SSAO, FXAA, IBL,
       point/spot shadows): merged, PR #25.
    9. Particles merged in PR #26.
-   10. Networking is in progress on `codex/network-replication`. Transport,
-       server snapshots and the two-player FPS room are the first part.
-       See the networking section of ARCHITECTURE.md for usage and limits.
-       RTS lockstep is the second part, on a separate branch after merge.
+   10. Networking transport, replication and two-player FPS merged in PR #28.
+       Two-player RTS lockstep is in progress on `codex/rts-lockstep`.
+       See ARCHITECTURE.md for the two launch commands and protocol limits.
 
 Alongside step 5, an `ndim` module (N-dimensional polytopes, hyperspaces,
 4D cell traversal, portal rendering) was merged in PRs #18 and #20. Liam
@@ -109,9 +108,10 @@ Agreed plan (from the step 5 plan Liam approved):
 - Same rules as every feature: data-driven (which components replicate is
   declared in data, not C++), Lua bindings, headless doctest tests (a
   loopback server and client in one process works well), works on web.
-- Note: a web client needs a WebSocket peer. Either the native server also
-  listens on WebSockets, or document that web games need a relay. Pick the
-  more versatile option and flag it.
+- The native server accepts browsers directly via CivetWeb. FPS uses port
+  24560 and RTS uses 24561 by default. The networked RTS runs an integer
+  grid simulation with checksum checks each turn. Offline play retains
+  Detour and formation orders. A disconnect or mismatch requires a restart.
 
 ## After step 5 (not scheduled)
 

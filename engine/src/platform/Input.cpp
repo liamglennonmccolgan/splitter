@@ -387,8 +387,12 @@ bool Input::handleEvent(const SDL_Event& event) {
         return true;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (event.button.button >= 1 && event.button.button <= 5) {
-            setMouseButton(static_cast<MouseButton>(event.button.button - 1),
+        // SDL numbers the middle button before the right button.
+        if (event.button.button >= SDL_BUTTON_LEFT && event.button.button <= SDL_BUTTON_X2) {
+            constexpr MouseButton buttons[] = {MouseButton::Left, MouseButton::Middle,
+                                               MouseButton::Right, MouseButton::X1,
+                                               MouseButton::X2};
+            setMouseButton(buttons[event.button.button - SDL_BUTTON_LEFT],
                            event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
         }
         setMousePosition({event.button.x, event.button.y});

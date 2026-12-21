@@ -27,6 +27,25 @@ TEST_CASE("input bindings parse and print the same text") {
     CHECK_FALSE(InputBinding::parse("Space").has_value());
 }
 
+TEST_CASE("SDL right and middle clicks trigger distinct named mouse actions") {
+    Input input = withMap(R"({"actions": {"order": ["Mouse:Right"], "pan": ["Mouse:Middle"]}})");
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    event.button.button = SDL_BUTTON_RIGHT;
+    input.handleEvent(event);
+    CHECK(input.actionPressed("order"));
+    CHECK_FALSE(input.actionDown("pan"));
+    event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    input.handleEvent(event);
+    CHECK(input.actionReleased("order"));
+    input.endStep();
+    event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    event.button.button = SDL_BUTTON_MIDDLE;
+    input.handleEvent(event);
+    CHECK(input.actionPressed("pan"));
+    CHECK_FALSE(input.actionDown("order"));
+}
+
 TEST_CASE("action maps report bad bindings") {
     std::string error;
     CHECK_FALSE(ActionMap::fromJson(R"({"actions": {"jump": ["Key:Spcae"]}})", &error));
