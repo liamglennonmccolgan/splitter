@@ -223,9 +223,88 @@ TEST_CASE("Lua audio controls use game buses, preserve old calls and update voic
         assert(not audio.setVoice(id, {pan=2}))
         local second = audio.play("sounds/jump.wav", {bus="effects", muted=true})
         assert(audio.voice(second).muted)
+        assert(audio.setVoice(second, {source={x=1,y=0,z=0}, maxDistance=5}))
+        assert(audio.voice(second).source.x==1 and audio.voice(second).spatial)
+        assert(not audio.setVoice(second, {minDistance=6}))
+        assert(audio.setVoice(second, {spatial=false}))
+        assert(not audio.voice(second).spatial)
         assert(audio.stopBus("music"))
         assert(not audio.playing(id) and audio.voice(id)==nil and audio.playing(second))
         assert(not audio.setVoice(id, {volume=1}))
         audio.stopAll()
     )"));
+}
+
+TEST_CASE("spatial audio follows listener orientation, distance and radial velocities") {
+    Mixer mixer;
+    VoiceOptions v;
+    auto& s = v.spatial.emplace();
+    s.position = {2, 0, 0};
+    s.maxDistance = 3;
+    s.velocity = {-171.5f, 0, 0};
+    const auto id = mixer.play(constantSound(16, 1), v);
+    REQUIRE(id);
+    float out[2];
+    mixer.mix(out, 1);
+    CHECK(out[0] == 0);
+    CHECK(out[1] == doctest::Approx(0.25));
+    CHECK(mixer.voice(id)->position * Mixer::kSampleRate == doctest::Approx(2));
+    ListenerPose listener;
+    listener.rotation = Quat::fromEuler({0, kPi, 0});
+    listener.velocity = s.velocity;
+    REQUIRE(mixer.setListener(listener));
+    mixer.mix(out, 1);
+    CHECK(out[0] == doctest::Approx(0.25));
+    CHECK(out[1] == doctest::Approx(0));
+    CHECK(mixer.voice(id)->position * Mixer::kSampleRate == doctest::Approx(3));
+    listener.position = {-1, 0, 0};
+    REQUIRE(mixer.setListener(listener));
+    mixer.mix(out, 1);
+    CHECK(out[0] + out[1] == 0);
+    listener.position = s.position;
+    REQUIRE(mixer.setListener(listener));
+    mixer.mix(out, 1);
+    CHECK(out[0] == 1);
+    CHECK(out[1] == 1);
+    s.rolloff = -1;
+    CHECK_FALSE(mixer.setVoice(id, v));
+    listener.velocity.x = std::numeric_limits<float>::infinity();
+    CHECK_FALSE(mixer.setListener(listener));
+}
+
+TEST_CASE("spatial audio components track moving entities and stop on destruction") {
+    test::TempDir dir("audio-source");
+    dir.write("game.json", R"({"startScene":"scene.json"})");
+    auto bytes = fs::readFile(test::sourceDir() + "/apps/platformer/assets/sounds/jump.wav");
+    REQUIRE(bytes);
+    dir.write("jump.wav", *bytes);
+    dir.write("scene.json", R"({"entities":[
+        {"name":"ear","Transform3D":{},"AudioListener":{},"Script":{"path":"test.lua"}},
+        {"name":"bell","Transform3D":{},"AudioSource":{"sound":"jump.wav","loop":true}}
+    ]})");
+    dir.write("test.lua", R"(
+local M={}
+function M:update(dt)
+    self.tick=(self.tick or 0)+1
+    if self.tick==2 then
+        local e=world.find("bell")
+        assert(audio.voice(1).spatial)
+        world.set(e,"Transform3D",{position={x=1,y=0,z=0}})
+    elseif self.tick==3 then
+        local v=audio.voice(1)
+        assert(v.source.x==1 and v.velocity.x>0)
+        world.destroy(world.find("bell"))
+    end
+end
+return M
+)");
+    auto settings = GameSettings::load(dir.path());
+    REQUIRE(settings);
+    auto config = settings->appConfig();
+    config.headless = true;
+    config.maxFrames = 5;
+    Game game(config, *settings);
+    REQUIRE(game.run() == 0);
+    CHECK(game.scripts().errorCount() == 0);
+    CHECK(game.mixer().activeVoices() == 0);
 }

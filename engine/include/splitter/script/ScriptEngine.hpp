@@ -69,6 +69,7 @@ public:
     std::optional<std::string> optString(int index, const char* key);
     std::optional<bool> optBoolean(int index, const char* key);
     std::optional<Vec2> optVec2(int index, const char* key);
+    std::optional<Vec3> optVec3(int index, const char* key);
     std::optional<Color> optColor(int index, const char* key);
     /// The argument (a table, number, string, or boolean) as JSON text.
     /// Tables with keys 1..n become arrays, other tables objects; functions

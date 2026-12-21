@@ -80,7 +80,19 @@ std::optional<Sound> decodeSound(std::string_view bytes) {
 // --- Mixer ---------------------------------------------------------------------
 
 namespace {
+bool finiteVector(Vec3 v) {
+    return std::isfinite(lengthSquared(v));
+}
+
 bool valid(const VoiceOptions& options) {
+    if (options.spatial) {
+        const auto& s = *options.spatial;
+        if (!finiteVector(s.position) || !finiteVector(s.velocity) ||
+            !(s.minDistance > 0 && s.maxDistance > s.minDistance && std::isfinite(s.maxDistance)) ||
+            !(s.rolloff >= 0 && std::isfinite(s.rolloff)) ||
+            !(s.doppler >= 0 && std::isfinite(s.doppler)))
+            return false;
+    }
     return std::isfinite(options.volume) && options.volume >= 0.0f &&
            std::isfinite(options.pitch) && options.pitch > 0.0f && options.pan >= -1.0f &&
            options.pan <= 1.0f;
@@ -142,6 +154,21 @@ bool Mixer::stopBus(std::string_view name) {
     return true;
 }
 
+bool Mixer::setListener(const ListenerPose& pose) {
+    const auto q = pose.rotation;
+    const float norm = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (!finiteVector(pose.position) || !finiteVector(pose.velocity) || !std::isfinite(norm) ||
+        norm < 1e-8f)
+        return false;
+    std::lock_guard lock(m_mutex);
+    m_listener = pose;
+    m_listener.rotation = normalize(q);
+    for (auto& v : m_voices)
+        if (v.options.spatial)
+            updateRoute(v);
+    return true;
+}
+
 // Resolve the full route on control changes. The audio callback never looks up bus names.
 void Mixer::updateRoute(Voice& v) const {
     const auto& options = v.options;
@@ -154,8 +181,36 @@ void Mixer::updateRoute(Voice& v) const {
         v.paused = v.paused || b.paused;
         route = b.parent;
     }
-    v.left = gain * std::min(1.0f, 1.0f - options.pan);
-    v.right = gain * std::min(1.0f, 1.0f + options.pan);
+    float pan = options.pan;
+    v.rate = options.pitch;
+    if (options.spatial) {
+        const auto& s = *options.spatial;
+        const auto offset = s.position - m_listener.position;
+        const float d = length(offset);
+        if (d >= s.maxDistance) {
+            gain = 0;
+        } else if (d > 0) {
+            const auto direction = offset / d;
+            pan =
+                std::clamp(pan + dot(direction, rotate(m_listener.rotation, kRight)), -1.0f, 1.0f);
+            if (d > s.minDistance) {
+                const float range = s.maxDistance - s.minDistance;
+                gain *= ((s.maxDistance - d) / range) /
+                        (1.0f + s.rolloff * ((d - s.minDistance) / s.minDistance));
+            }
+            // Project each velocity onto the listener-to-source ray. Clamp before
+            // division so a teleport cannot turn playback backwards.
+            constexpr float speed = 343.0f;
+            auto radial = [&](Vec3 velocity) {
+                return std::clamp(s.doppler * dot(velocity, direction), -0.9f * speed,
+                                  0.9f * speed);
+            };
+            v.rate *= std::clamp(
+                (speed + radial(m_listener.velocity)) / (speed + radial(s.velocity)), 0.5f, 2.0f);
+        }
+    }
+    v.left = gain * std::min(1.0f, 1.0f - pan);
+    v.right = gain * std::min(1.0f, 1.0f + pan);
 }
 
 Mixer::VoiceId Mixer::play(Sound sound, float volume, bool loop) {
@@ -268,9 +323,12 @@ void Mixer::mix(float* out, std::size_t frames) {
                 const float x = samples[2 * a + channel];
                 return x + (samples[2 * b + channel] - x) * fraction;
             };
-            out[2 * i] += v.left * sample(0);
-            out[2 * i + 1] += v.right * sample(1);
-            v.cursor += v.options.pitch;
+            float left = sample(0), right = sample(1);
+            if (v.options.spatial)
+                left = right = 0.5f * (left + right);
+            out[2 * i] += v.left * left;
+            out[2 * i + 1] += v.right * right;
+            v.cursor += v.rate;
             if (v.cursor >= length) {
                 if (!v.options.loop)
                     break;

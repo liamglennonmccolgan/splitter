@@ -15,6 +15,7 @@
 #include "splitter/net/Session.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -248,6 +249,8 @@ private:
     void registerAll(ComponentRegistry& registry);
     void bindEngineScripts();
     void bindAudioScripts();
+    void updateSpatialAudio(float dt);
+    void resetSpatialAudio();
     void bind3DScripts();
     void bindAnimationScripts();
     /// The entity's MeshRenderer model, if it has a rig to animate.
@@ -287,6 +290,15 @@ private:
     std::unique_ptr<GridNav> m_gridNav;
     std::unique_ptr<HyperSystem> m_hyper;
     std::unique_ptr<ParticleSystem> m_particles;
+    struct TrackedSound {
+        Mixer::VoiceId id = 0;
+        std::string sound;
+        Vec3 position;
+        bool seen = false;
+    };
+    std::map<std::uint64_t, TrackedSound> m_sources;
+    Entity m_listenerEntity;
+    Vec3 m_listenerPosition;
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;

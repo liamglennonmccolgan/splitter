@@ -746,6 +746,26 @@ audio.seek(id, 0.5)
 - The platformer pause menu adjusts Master, Music and Effects independently.
   Pickups inherit Effects. Changing simulation time scale does not pause audio.
 
+### Positional audio
+
+Attach an `AudioListener` to a camera or another entity with a `Transform3D`.
+The highest enabled priority wins, with lower entity index breaking ties.
+Without a listener the mixer starts at the origin facing down -Z. C++ can
+also set a `ListenerPose` directly. Attach an `AudioSource` with a sound
+asset path to follow a world transform. Set its bus, volume, pitch, loop,
+playing and paused fields in a scene or Lua. The runtime estimates velocity
+each fixed step, clears playing at completion and stops removed sources.
+
+For one-shots like the FPS barrel explosion use
+`audio.play(path, {source = at, minDistance = 5, maxDistance = 40})`.
+Use `audio.setVoice` to move the source, pass a velocity in metres per
+second, or disable positioning with `spatial = false`. Spatial voices
+mix to mono before stereo panning. Gain stays full to minDistance (1 m),
+then falls by inverse distance times a linear fade to zero at maxDistance
+(100 m). Set rolloff to zero for a linear fade. Doppler uses radial speeds
+and 343 m/s, limited to half to double speed. Both rolloff and doppler
+default to 1. Set doppler to zero for fixed pitch.
+
 ## Physics
 
 3D physics is Jolt, hidden behind `physics/Physics.hpp` (no Jolt types in
