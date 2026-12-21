@@ -6,7 +6,7 @@ function Pad:start()
 end
 
 function Pad:onContact(other)
-  if world.name(other) == "player" and not self.reached then
+  if (world.name(other) == "player" or world.name(other) == "guest") and not self.reached then
     self.reached = true
     log("The player reached the pad")
     audio.play("sounds/chime.wav", 0.6)

@@ -15,13 +15,17 @@ function Player:start()
   self.camera = world.find("camera")
   self.hits = 0
   input.captureMouse(true)
+  self.role = net.role()
+  if self.role ~= "offline" then
+    self:startNetwork()
+  end
 end
 
-function Player:shoot()
-  local view = world.get(self.camera, "Transform3D")
+function Player:shoot(view, shooter)
+  view = view or world.get(self.camera, "Transform3D")
   local dir = math3d.forward(view.rotation)
   audio.play("sounds/shot.wav", 0.4)
-  local hit, point, normal = physics.raycast(view.position, dir, SHOT_RANGE, self.entity)
+  local hit, point, normal = physics.raycast(view.position, dir, SHOT_RANGE, shooter or self.entity)
   if not hit then
     return
   end
@@ -59,19 +63,127 @@ function Player:explode(barrel)
   end
 end
 
+-- Identical room assets give both sides the same body order, even when the
+-- host has already blown up a barrel by the time a guest joins.
+function Player:startNetwork()
+  local client = self.role == "client"
+  for i, e in ipairs(world.each("RigidBody")) do
+    world.set(e, "Replicated", {id = "body" .. i, components = {"Transform3D"}, despawn = true})
+    if client then
+      world.remove(e, "RigidBody")
+      world.remove(e, "Collider")
+    end
+  end
+  world.set(world.find("pad"), "Replicated",
+            {id = "pad", components = {"MeshRenderer", "ParticleEmitter"}})
+  self.guest = world.spawn("guest")
+  self.guestSpawn = {x = 2, y = 0, z = 8}
+  world.set(self.guest, "Transform3D", {position = self.guestSpawn})
+  world.set(self.entity, "Replicated", {id = "host", components = {"Transform3D"}})
+  world.set(self.guest, "Replicated", {id = "guest", components = {"Transform3D"}})
+  if client then
+    world.remove(self.entity, "CharacterController")
+    world.set(self.camera, "FirstPersonCamera", {follow = "guest"})
+  else
+    world.set(self.guest, "CharacterController", {})
+  end
+  -- Only draw the other player. The local camera sits inside its own body.
+  self.other = client and self.entity or self.guest
+  self.seats = {}
+  self.timeout = 0
+  self.cooldown = 0
+end
+
+local function bounded(value, limit)
+  if type(value) ~= "number" then return 0 end
+  return math.max(-limit, math.min(limit, value))
+end
+
+function Player:networkStep(dt)
+  local peers = net.peers()
+  local peer = peers[1]
+  if self.role == "client" then
+    local sender, seat = net.receive()
+    if sender then self.seat = seat end
+    if peer and self.seat == "playing" then
+      local view = world.get(self.camera, "FirstPersonCamera")
+      local fire, jump = input.pressed("fire"), input.pressed("jump")
+      net.send(peer, {
+        forward = input.axis("moveBack", "moveForward"),
+        right = input.axis("moveLeft", "moveRight"),
+        sprint = input.down("sprint"), jump = jump, fire = fire,
+        yaw = view.yaw, pitch = view.pitch
+      }, fire or jump)
+    end
+  else
+    local present = false
+    for _, id in ipairs(peers) do
+      if id == self.peer then present = true end
+    end
+    if not present then
+      self.peer = peer
+      self.command = nil
+    end
+    local seats = {}
+    for _, id in ipairs(peers) do
+      local seat = id == self.peer and "playing" or "spectating"
+      if self.seats[id] == seat or net.send(id, seat) then seats[id] = seat end
+    end
+    self.seats = seats
+    local jump, fire = false, false
+    self.timeout = self.timeout - dt
+    self.cooldown = self.cooldown - dt
+    while true do
+      local sender, command = net.receive()
+      if not sender then break end
+      if sender == self.peer and type(command) == "table" then
+        self.command = command
+        self.timeout = 0.25
+        jump = jump or command.jump == true
+        fire = fire or command.fire == true
+      end
+    end
+    local cmd = self.timeout > 0 and self.command or {}
+    local yaw = bounded(cmd.yaw, math.pi)
+    local x, z = bounded(cmd.right, 1), -bounded(cmd.forward, 1)
+    local settings = world.get(self.entity, "FpsController")
+    local speed = cmd.sprint == true and settings.sprintSpeed or settings.walkSpeed
+    local scale = speed / math.max(1, math.sqrt(x*x + z*z))
+    local move = math3d.rotate(math3d.euler(0, yaw), {x = x*scale, y = 0, z = z*scale})
+    world.set(self.guest, "CharacterController", {move = move, jump = jump})
+    local p = world.get(self.guest, "Transform3D").position
+    if p.y < FALL_LIMIT then
+      world.set(self.guest, "Transform3D", {position = self.guestSpawn})
+    elseif fire and self.cooldown <= 0 then
+      self.cooldown = 0.1
+      self:shoot({position = {x = p.x, y = p.y + 1.6, z = p.z},
+                  rotation = math3d.euler(bounded(cmd.pitch, 1.55), yaw)}, self.guest)
+    end
+  end
+  if peer and not world.has(self.other, "MeshRenderer") then
+    world.set(self.other, "MeshRenderer", {mesh = "capsule", offset = {x = 0, y = 0.9, z = 0},
+              color = {r = 0.1, g = 0.6, b = 0.95, a = 1}})
+  elseif not peer then
+    world.remove(self.other, "MeshRenderer")
+  end
+  local status = peer and (self.seat or "connected") or "waiting"
+  ui.text(16, 16, self.role .. " / " .. status, {size = 18})
+end
+
 function Player:update(dt)
+  if self.role ~= "offline" then self:networkStep(dt) end
   if input.pressed("fire") then
     input.captureMouse(true)
-    self:shoot()
+    if self.role ~= "client" then self:shoot() end
   end
   if input.pressed("release") then
     input.captureMouse(false)
   end
 
-  if world.get(self.entity, "Transform3D").position.y < FALL_LIMIT then
+  if self.role ~= "client" and world.get(self.entity, "Transform3D").position.y < FALL_LIMIT then
     world.set(self.entity, "Transform3D", {position = self.spawn})
   end
-  if input.pressed("restart") then
+  if self.role == "offline" and input.pressed("restart") then
     scene.load(scene.current())
   end
   if input.pressed("quit") then

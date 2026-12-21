@@ -4,7 +4,7 @@
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
-#include "json/Json.hpp"
+#include "scene/Fields.hpp"
 
 #include <cmath>
 #include <map>
@@ -31,6 +31,10 @@ float cleanDegrees(float radians) {
     const float degrees = std::round(radiansToDegrees(radians) * 10000.0f) / 10000.0f;
     return degrees == 0.0f ? 0.0f : degrees; // no "-0.0" in files
 }
+
+} // namespace
+
+using json::Value;
 
 Value writeField(const FieldInfo& field, void* c) {
     switch (field.type) {
@@ -83,6 +87,8 @@ Value writeField(const FieldInfo& field, void* c) {
     return nullptr;
 }
 
+namespace {
+
 bool readFloat(const Value& v, float& out) {
     if (!v.is_number()) {
         return false;
@@ -103,6 +109,8 @@ bool readMembers(const Value& v, std::initializer_list<std::pair<const char*, fl
     }
     return true;
 }
+
+} // namespace
 
 bool readField(const FieldInfo& field, const Value& v, void* c) {
     switch (field.type) {
@@ -187,6 +195,8 @@ bool readField(const FieldInfo& field, const Value& v, void* c) {
     }
     return false;
 }
+
+namespace {
 
 /// Checks one entity object against the registry. `null` for a component
 /// means "remove it" (an instance taking something away from its prefab).

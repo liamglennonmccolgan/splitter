@@ -781,6 +781,51 @@ the RTS sample's 240 agents step in a few milliseconds in a debug build.
 script module: `setDestination`, `stop`, and `findPath` in both kinds of game,
 plus `nearest` and `randomPoint` in 3D.
 
+## Networking
+
+Games start offline. C++ selects endpoints through `Game::network().host(address, port)`
+or `join(address, port)`. Lua has no permission to open sockets on its own.
+The native host accepts ENet over UDP and WebSockets over TCP at the same
+IPv4 address and port. Pass false as the third host argument for UDP only.
+Native clients use ENet. Browser clients use Emscripten WebSockets at
+`ws://address:port/splitter` or a complete WebSocket URL supplied to join.
+Use a TLS proxy for wss. These sessions have no authentication or built-in
+encryption. Use trusted peers on a private network.
+
+To play the FPS room locally, run these commands in two terminals.
+
+```powershell
+.\build\debug\apps\fps\splitter_fps.exe --host 127.0.0.1
+.\build\debug\apps\fps\splitter_fps.exe --join 127.0.0.1
+```
+
+Both accept `--port 24560` (the default). A served web build joins with
+`splitter_fps.html?--join&127.0.0.1`. The first guest controls the second
+character. Additional connections watch until the seat is free. The host
+simulates both characters, raycasts and all rigid bodies. The client sends
+movement and aim, with reliable jump and fire edges. Both copies need the
+same scene order because the sample assigns body keys in Lua at startup.
+
+Each fixed step, after transform history is captured, the session polls
+transport events and applies the latest full server snapshot before game
+systems and scripts. After cameras update, the server publishes at up to
+20 Hz. A scene or Lua script declares each replica on both sides, for example
+`"Replicated": {"id": "ball", "components": ["Transform3D"], "despawn": true}`.
+Use unique, stable keys. Only locally listed reflected components are
+updated, using the scene field codec. A null component removes it. Missing
+keys destroy only replicas with despawn enabled. Games create matching
+entities themselves. The server ignores inbound snapshots.
+
+Lua reads `net.role()` (offline, server or client), `net.peers()` (local
+connection IDs), and `net.receive()` (peer and value, or nil). Send JSON
+values with `net.send(peer, value [, reliable])`, which returns success.
+Validate player permissions and inputs in game rules. ENet uses separate
+reliable and unreliable sequenced channels. WebSockets always deliver in
+order over TCP. Binary packets start with S for state or M for messages,
+then UTF-8 JSON. The initial limits are 64 KiB per packet, 4 KiB per
+message, ten nesting levels and 128 queued game messages. There is no
+prediction, rollback, delta compression or RTS lockstep yet.
+
 ## Editor
 
 The editor (`engine/src/editor/`, target `Splitter::Editor`) is a `GameTool`:
@@ -863,6 +908,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.
 8. `scene`: serialization of worlds to and from JSON.
+   - `net`: transport, server snapshots and Lua messaging. Uses the scene field codec.
 9. `ui`: game UI documents (RmlUi). Draws through `render`.
 10. `runtime`: `Game`, which wires every module above into a ready-to-run app driven by `game.json`.
 11. `kits/<genre>` (optional): genre features such as the platformer controller and tile collision (`kits/platformer`), first-person movement (`kits/fps`), and RTS selection and formation orders (`kits/rts`).
@@ -877,6 +923,8 @@ All pinned in `cmake/Dependencies.cmake`.
 
 | Library        | Version          | Used for |
 |----------------|------------------|----------|
+| ENet | v1.3.18 | Native reliable and sequenced UDP channels, MIT. |
+| CivetWeb | v1.16 | Embedded WebSocket listener so browsers can join native hosts directly. MIT, with file serving, CGI and SSL disabled. |
 | SDL3           | release-3.4.22   | Windows, input, audio, file access, 2D rendering. |
 | doctest        | v2.5.3           | Tests only. |
 | nlohmann/json  | v3.12.0          | Parsing and writing JSON inside engine sources. Insertion-ordered, so saved files keep key order. |

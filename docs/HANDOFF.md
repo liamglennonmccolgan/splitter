@@ -74,9 +74,11 @@ These are standing preferences, learned over many sessions. Follow them.
    7. PBR materials: merged, PR #24.
    8. Lighting and post-processing (HDR, bloom, SSAO, FXAA, IBL,
       point/spot shadows): merged, PR #25.
-   9. Particles: **PR #26, open, CI green on all four jobs, waiting for
-      Liam to merge.**
-   10. Networking: **not started. This is the next piece of work.**
+   9. Particles merged in PR #26.
+   10. Networking is in progress on `codex/network-replication`. Transport,
+       server snapshots and the two-player FPS room are the first part.
+       See the networking section of ARCHITECTURE.md for usage and limits.
+       RTS lockstep is the second part, on a separate branch after merge.
 
 Alongside step 5, an `ndim` module (N-dimensional polytopes, hyperspaces,
 4D cell traversal, portal rendering) was merged in PRs #18 and #20. Liam
@@ -87,13 +89,12 @@ propose more 4D work unless he brings it back.
 
 | PR | Branch | State | What to do |
 |----|--------|-------|------------|
-| #26 Particles | `claude/step5-particles` | Ready, CI green | Liam merges. If `main` moves first, merge `main` in, rebuild, re-test. |
 | #17 License notices in editor Help menu | `claude/project-thread-m93ljp` | Ready, older than recent merges | Probably needs `main` merged in. Liam hasn't decided; ask before reworking. Known gap: FreeType BDF/PCF and HarfBuzz sub-notices not included. |
 | #22 Wormholes | `claude/project-thread-4mbuzn` | Draft, shelved | Leave alone. Built on #21. |
 | #21 4D overworld + editor prefab placement fix | `claude/project-thread-fjadfw` | Draft | Leave alone. The prefab placement fix in it may be worth extracting later if Liam asks. |
 | #9 Android port | `claude/project-thread-c2hexm` | Draft, deferred | Don't touch the branch. APKs build; on the emulator every sample starts and loads its scene but never reaches frame 120 (the loop stalls). Next debug steps if revived: per-frame logging, SDL pause/focus events blocking the loop. |
 
-## Next: networking (step 5, item 10)
+## In progress: networking (step 5, item 10)
 
 Agreed plan (from the step 5 plan Liam approved):
 

@@ -12,6 +12,7 @@
 #include "splitter/render/Text.hpp"
 #include "splitter/render/Texture.hpp"
 #include "splitter/scene/Scene.hpp"
+#include "splitter/net/Session.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
 #include <memory>
@@ -138,6 +139,7 @@ public:
     Game(AppConfig config, GameSettings settings);
     ~Game() override;
 
+    [[nodiscard]] net::Session& network() { return m_network; }
     [[nodiscard]] World& world() { return m_world; }
     [[nodiscard]] Input& input() { return m_input; }
     [[nodiscard]] AssetManager& assets() { return m_assets; }
@@ -268,6 +270,7 @@ private:
     GameSettings m_settings;
     AssetManager m_assets;
     World m_world;
+    net::Session m_network;
     Input m_input;
     // Declared before the caches so GPU textures are destroyed before the renderers.
     Renderer2D m_renderer;

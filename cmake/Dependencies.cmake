@@ -3,6 +3,26 @@
 # CMake and a C++20 compiler installed.
 include(FetchContent)
 
+if(NOT EMSCRIPTEN)
+    FetchContent_Declare(enet GIT_REPOSITORY https://github.com/lsalzman/enet.git
+                         GIT_TAG v1.3.18 GIT_SHALLOW TRUE)
+    FetchContent_Declare(civetweb GIT_REPOSITORY https://github.com/civetweb/civetweb.git
+                         GIT_TAG v1.16 GIT_SHALLOW TRUE SOURCE_SUBDIR unused)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    FetchContent_MakeAvailable(enet civetweb)
+    unset(CMAKE_POLICY_VERSION_MINIMUM)
+    target_include_directories(enet SYSTEM PUBLIC ${enet_SOURCE_DIR}/include)
+    add_library(splitter_ws STATIC ${civetweb_SOURCE_DIR}/src/civetweb.c)
+    target_include_directories(splitter_ws SYSTEM PUBLIC ${civetweb_SOURCE_DIR}/include)
+    target_compile_definitions(splitter_ws PRIVATE USE_WEBSOCKET NO_SSL NO_CGI NO_FILES NO_CACHING)
+    find_package(Threads REQUIRED)
+    target_link_libraries(splitter_ws PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+    if(WIN32)
+        target_link_libraries(enet PRIVATE ws2_32 winmm)
+        target_link_libraries(splitter_ws PRIVATE ws2_32)
+    endif()
+endif()
+
 set(FETCHCONTENT_QUIET OFF)
 
 # --- SDL3: windowing, input, audio, and (later) the SDL GPU API -------------

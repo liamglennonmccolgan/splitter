@@ -59,6 +59,9 @@ add_library(splitter_engine
     src/script/LuaBindings.cpp
     # scene
     src/scene/Scene.cpp
+    # net
+    src/net/Transport.cpp
+    src/net/Session.cpp
     # ui
     src/ui/UiBackend.cpp
     src/ui/UiSystem.cpp
@@ -92,7 +95,9 @@ target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)
 if(EMSCRIPTEN)
     # Save games persist in the browser's IndexedDB (see runtime/SaveStore.cpp).
-    target_link_options(splitter_engine INTERFACE -lidbfs.js)
+    target_link_options(splitter_engine INTERFACE -lidbfs.js -lwebsocket.js)
+else()
+    target_link_libraries(splitter_engine PRIVATE enet splitter_ws)
 endif()
 
 # The editor: a separate library so games that never attach it do not link
