@@ -1,5 +1,6 @@
 #include "splitter/runtime/Game.hpp"
 
+#include "splitter/audio/Components.hpp"
 #include "splitter/camera/CameraRigs.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Hierarchy.hpp"
@@ -154,6 +155,7 @@ Game::Game(AppConfig config, GameSettings settings)
 Game::~Game() = default;
 
 void Game::registerAll(ComponentRegistry& registry) {
+    registerAudioComponents(registry);
     registerRenderComponents(registry);
     registerRender3DComponents(registry);
     registerCameraComponents(registry);
@@ -324,6 +326,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
             return false;
         }
     }
+    resetSpatialAudio();
     m_world.clear();
     m_scripts->reset();
     m_uiRects.clear();
@@ -1189,6 +1192,7 @@ void Game::onFixedUpdate(double step) {
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
     rigs.pointerInside = window() != nullptr && m_input.pointerInside();
     updateCameraRigs(m_world, m_input, rigs, gameDt);
+    updateSpatialAudio(gameDt);
     m_network.endStep(m_world, dt);
     if (hyperStep.rebased || !hyperStep.jumps.empty()) {
         // The world was re-centered: draw it where it is now rather than

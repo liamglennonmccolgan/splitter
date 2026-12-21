@@ -1,5 +1,6 @@
 #pragma once
 
+#include "splitter/core/Math3D.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -37,6 +38,21 @@ struct AudioBus {
 };
 using AudioBuses = std::map<std::string, AudioBus, std::less<>>;
 
+struct ListenerPose {
+    Vec3 position;
+    Vec3 velocity;
+    Quat rotation;
+};
+
+struct SpatialSound {
+    Vec3 position;
+    Vec3 velocity;
+    float minDistance = 1.0f;
+    float maxDistance = 100.0f;
+    float rolloff = 1.0f;
+    float doppler = 1.0f;
+};
+
 struct VoiceOptions {
     std::string bus = "master";
     float volume = 1.0f;
@@ -45,6 +61,7 @@ struct VoiceOptions {
     bool loop = false;
     bool muted = false;
     bool paused = false;
+    std::optional<SpatialSound> spatial = std::nullopt;
 };
 
 struct VoiceState {
@@ -81,6 +98,8 @@ public:
     [[nodiscard]] std::optional<AudioBus> bus(std::string_view name) const;
     /// Stops the entire subtree, leaving the routing intact.
     bool stopBus(std::string_view name);
+    /// Positions are metres, velocities metres per second. The default listener is at the origin.
+    bool setListener(const ListenerPose& pose);
     void setMasterVolume(float volume);
     [[nodiscard]] float masterVolume() const;
 
@@ -94,6 +113,7 @@ private:
         Sound sound;
         VoiceOptions options;
         double cursor = 0.0; ///< Fractional source frame.
+        double rate = 1.0;
         float left = 1.0f;
         float right = 1.0f;
         bool paused = false;
@@ -101,6 +121,7 @@ private:
 
     Voice* findVoice(VoiceId id);
     void updateRoute(Voice& voice) const;
+    ListenerPose m_listener;
     AudioBuses m_buses{{"master", AudioBus{""}}};
     mutable std::mutex m_mutex;
     std::vector<Voice> m_voices;

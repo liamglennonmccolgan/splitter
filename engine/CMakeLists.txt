@@ -54,6 +54,7 @@ add_library(splitter_engine
     src/nav/GridNav.cpp
     # audio
     src/audio/Audio.cpp
+    src/audio/Components.cpp
     # script
     src/script/ScriptEngine.cpp
     src/script/LuaBindings.cpp

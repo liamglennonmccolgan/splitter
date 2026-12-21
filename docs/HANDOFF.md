@@ -2,7 +2,7 @@
 
 **Step 5 is complete.** PR #29 merged into `main` at `b5f6a66`, completing
 both networking models and all ten game features. **Step 6 is advanced
-audio.** The first feature is in progress on `codex/audio-buses`.
+audio.** PR #31 adds buses. Positional sound follows on `codex/audio-spatial`.
 
 Written 2026-12-20 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
@@ -121,9 +121,10 @@ pause menu with Escape to adjust Master, Music and Effects. Pickups have
 their own bus under Effects. Tests in `tests/audio/test_audio.cpp` check
 sample values and Lua behavior without an audio device.
 
-The proposed follow-ups are 3D listeners and positional sources, streaming
-for long sounds, then reverb and environmental effects. Current playback
-decodes entire sounds into memory and pitch changes playback speed.
+The FPS camera carries an AudioListener. Barrel explosions play at the
+impact site and the pad has an attached AudioSource. Headless tests cover
+distance, pan, Doppler and source lifetime. Streaming for long sounds and
+environmental reverb are next.
 
 ## Other roadmap items (not scheduled)
 

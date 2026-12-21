@@ -13,6 +13,7 @@ local WHITE = {r = 1, g = 1, b = 1, a = 0.85}
 function Player:start()
   self.spawn = world.get(self.entity, "Transform3D").position
   self.camera = world.find("camera")
+  world.set(self.camera, "AudioListener", {})
   self.hits = 0
   input.captureMouse(true)
   self.role = net.role()
@@ -47,7 +48,7 @@ end
 function Player:explode(barrel)
   local at = world.get(barrel, "Transform3D").position
   world.destroy(barrel)
-  audio.play("sounds/shot.wav", 1.0)
+  audio.play("sounds/shot.wav", {source = at, minDistance = 5, maxDistance = 40})
   particles.spawn("effects/explosion_fire.particles.json", at)
   particles.spawn("effects/explosion_smoke.particles.json", at)
   particles.spawn("effects/explosion_debris.particles.json", at)

@@ -172,6 +172,20 @@ std::optional<Vec2> ScriptCall::optVec2(int index, const char* key) {
     }
     return v;
 }
+std::optional<Vec3> ScriptCall::optVec3(int index, const char* key) {
+    const int field = pushOption(m_state, index, key);
+    if (field == 0) {
+        return std::nullopt;
+    }
+    Vec3 v;
+    const bool ok = readVec3(m_state, field, v);
+    lua_pop(m_state, 1);
+    if (!ok) {
+        fail(std::string("option '") + key + "' must be a vector {x, y, z}");
+        return std::nullopt;
+    }
+    return v;
+}
 
 std::optional<Color> ScriptCall::optColor(int index, const char* key) {
     const int field = pushOption(m_state, index, key);
