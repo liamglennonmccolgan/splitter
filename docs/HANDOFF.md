@@ -1,5 +1,9 @@
 # Splitter handoff
 
+**Step 5 is complete.** PR #29 merged into `main` at `b5f6a66`, completing
+both networking models and all ten game features. Liam will choose the next
+priority from the unscheduled work below.
+
 Written 2026-12-20 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
 next, and how the owner (Liam) likes to work. Read `AGENTS.md` for the
@@ -10,7 +14,7 @@ state of play and the history behind it. Update it when the state changes.
 
 A general-purpose C++20 game engine, MIT licensed, built on permissively
 licensed libraries (SDL3, Jolt, Box2D, Lua 5.4, Recast/Detour, RmlUi,
-SDL_ttf, Dear ImGui, cgltf). Games are data: a `game.json`, JSON scenes and
+SDL_ttf, Dear ImGui, cgltf, ENet, CivetWeb). Games are data: a `game.json`, JSON scenes and
 prefabs, Lua scripts, RML/RCSS UI, glTF models. It runs on Windows, macOS,
 Linux and the web (Emscripten). Four samples prove it: `apps/platformer`
 (2D), `apps/fps`, `apps/crpg` (isometric RPG village), `apps/rts`
@@ -53,10 +57,8 @@ These are standing preferences, learned over many sessions. Follow them.
   build in `C:\splitter`, refreshed with `.\update-dev-build.ps1`
   (pulls `main` or `-Branch <name>`, builds the debug preset with MSVC +
   Ninja, `-Test` also runs ctest). That script is local only, not in the
-  repo. Keep it working when you change the build. That folder had an old,
-  untracked copy of the rules saved as `AGENTS.md`; now that `AGENTS.md` is
-  tracked, delete the local copy before the next update or `git merge` will
-  refuse to overwrite it.
+  repo. Keep it working when you change the build. The repository now
+  tracks `AGENTS.md` and the old local copy has been backed up.
 
 ## Where the roadmap stands
 
@@ -64,7 +66,7 @@ These are standing preferences, learned over many sessions. Follow them.
 2. Core runtime and 2D slice: done.
 3. 3D and genre systems (renderer, Jolt + Box2D physics, navmesh, RTS): done.
 4. Editor (ImGui) and web: done. Android drafted and deferred; iOS skipped.
-5. Game features, in this order:
+5. **Game features are complete.** All ten items have merged.
    1. Text and fonts (SDL_ttf + embedded Inter): merged, PR #10.
    2. Game UI (RmlUi 6.3, `UiDocument`): merged, PR #11.
    3. Prefabs and save games: merged, PR #12.
@@ -76,8 +78,7 @@ These are standing preferences, learned over many sessions. Follow them.
       point/spot shadows): merged, PR #25.
    9. Particles merged in PR #26.
    10. Networking transport, replication and two-player FPS merged in PR #28.
-       Two-player RTS lockstep is in progress on `codex/rts-lockstep`.
-       See ARCHITECTURE.md for the two launch commands and protocol limits.
+       Deterministic two-player RTS lockstep merged in PR #29.
 
 Alongside step 5, an `ndim` module (N-dimensional polytopes, hyperspaces,
 4D cell traversal, portal rendering) was merged in PRs #18 and #20. Liam
@@ -93,32 +94,34 @@ propose more 4D work unless he brings it back.
 | #21 4D overworld + editor prefab placement fix | `claude/project-thread-fjadfw` | Draft | Leave alone. The prefab placement fix in it may be worth extracting later if Liam asks. |
 | #9 Android port | `claude/project-thread-c2hexm` | Draft, deferred | Don't touch the branch. APKs build; on the emulator every sample starts and loads its scene but never reaches frame 120 (the loop stalls). Next debug steps if revived: per-frame logging, SDL pause/focus events blocking the loop. |
 
-## In progress: networking (step 5, item 10)
+## Networking on main
 
-Agreed plan (from the step 5 plan Liam approved):
+Both samples start offline. See [Networking](ARCHITECTURE.md#networking)
+for launch commands, Lua bindings and protocol limits. Native clients use
+ENet. Browsers join native hosts directly over WebSockets via CivetWeb.
 
-- **Transport** behind one interface: ENet v1.3.18 (MIT) on native, WebSockets
-  on the web (Emscripten's WebSocket API; the browser can't do UDP).
-  Reliable and unreliable channels. Valve's GameNetworkingSockets was
-  rejected (protobuf + OpenSSL, no web build).
-- **Two models on top:** server-authoritative replication of chosen
-  components for action games, and deterministic lockstep for the RTS.
-- Expected to be two PRs: transport plus replication first, lockstep second.
-- **Proven by** two-player versions of the FPS room and the RTS.
-- Same rules as every feature: data-driven (which components replicate is
-  declared in data, not C++), Lua bindings, headless doctest tests (a
-  loopback server and client in one process works well), works on web.
-- The native server accepts browsers directly via CivetWeb. FPS uses port
-  24560 and RTS uses 24561 by default. The networked RTS runs an integer
-  grid simulation with checksum checks each turn. Offline play retains
-  Detour and formation orders. A disconnect or mismatch requires a restart.
+- **FPS (PR #28, port 24560)** uses server-authoritative replication.
+  The host simulates both players and the physics world. The `Replicated`
+  component selects which data to synchronize.
+- **RTS (PR #29, port 24561)** gives each player 120 units. Both peers
+  exchange commands and compare checksums before advancing each turn.
+  Online matches use integer grid movement. Offline play retains Detour
+  and formation orders. A disconnect or checksum mismatch requires a restart.
+
+Both PRs passed Windows, macOS, Linux and web CI. Headless tests cover
+loopback networking and compare all 240 RTS units at unequal update rates.
+Both samples were also tested with a browser client and a native host.
 
 ## After step 5 (not scheduled)
 
-From the plan, behind networking: finish Android then iOS; audio (buses,
-3D positional sound, streaming, reverb); world building (terrain, foliage,
-splines); tooling (profiler overlay, input rebinding, localization, texture
-compression); GPU particles; consoles (need NDA SDKs). Liam picks the order.
+Liam has not set the order for the remaining work.
+
+- Finish Android and then add iOS support.
+- Add audio buses, 3D positional sound, streaming and reverb.
+- Build terrain, foliage and spline tools.
+- Add a profiler overlay, input rebinding, localization and texture compression.
+- Add GPU particles.
+- Explore console support once NDA SDKs are available.
 
 Known flagged gaps left by step 5, any of which he might ask for:
 
@@ -136,6 +139,8 @@ Known flagged gaps left by step 5, any of which he might ask for:
   light only (no point or spot shadows, bloom, SSAO).
 - Particles: CPU only, no soft or lit particles, no sub-emitters or trails,
   no editor panel for effects.
+- Networking assumes trusted peers with matching assets. There is no built-in
+  authentication or encryption, client prediction, rollback or RTS reconnection.
 - Web: 3D uses the software renderer (SDL GPU has no WebGPU yet), no
   threads, no editor, no hot reload.
 
@@ -147,7 +152,10 @@ Known flagged gaps left by step 5, any of which he might ask for:
   `python3 tools/compile_shaders.py`. Regenerating unchanged shaders is
   byte-identical, so a clean diff means nothing changed.
 - Changes to Markdown and `docs/` alone run no CI.
-- UI-document tests can flake under parallel ctest; they pass on rerun.
+- UI-document tests can flake under parallel ctest. They pass on rerun.
+- On Windows at `b5f6a66`, the server snapshot test failed once while
+  starting its loopback host on `127.0.0.1` with an automatically assigned
+  port. It passed three consecutive retries. The cause is unconfirmed.
 - Screenshots of every feature live in Liam's project files (outside the
   repo). Take new ones with `--frames N --screenshot file.png`
   (`xvfb-run -a` on headless Linux).
