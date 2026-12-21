@@ -14,7 +14,7 @@ body {
     left: 50%;
     top: 50%;
     width: 360dp;
-    margin-left: -180dp;
+    margin-left: -214dp;
     margin-top: -230dp;
     padding: 28dp 32dp;
     background-color: #1f2d4aee;
@@ -55,17 +55,24 @@ button:active {
     color: #1f2d4a;
 }
 
-#volume-row {
+.level {
     display: block;
-    margin-top: 18dp;
+    position: relative;
+    text-align: left;
+    margin-top: 12dp;
+    height: 20dp;
+    line-height: 20dp;
     font-size: 16dp;
 }
 
 input.range {
     display: block;
-    width: 100%;
+    position: absolute;
+    right: 0;
+    top: 3dp;
+    width: 272dp;
     height: 14dp;
-    margin-top: 8dp;
+    cursor: pointer;
 }
 
 input.range slidertrack {

@@ -67,6 +67,7 @@ add_library(splitter_engine
     src/ui/UiSystem.cpp
     # runtime
     src/runtime/Game.cpp
+    src/runtime/GameAudio.cpp
     src/runtime/GameNdim.cpp
     src/runtime/SaveStore.cpp
     # kits

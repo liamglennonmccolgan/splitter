@@ -21,6 +21,10 @@ int ScriptCall::argCount() const {
     return lua_gettop(m_state);
 }
 
+bool ScriptCall::isTable(int index) const {
+    return lua_istable(m_state, index);
+}
+
 bool ScriptCall::isNil(int index) const {
     return lua_isnoneornil(m_state, index);
 }

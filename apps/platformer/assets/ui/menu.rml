@@ -11,9 +11,17 @@
         <button id="load">Load game</button>
         <button id="restart">Restart level</button>
         <button id="quit">Quit</button>
-        <div id="volume-row">
-            Volume
+        <div class="level">
+            Master
             <input id="volume" type="range" min="0" max="1" step="0.05" value="1"/>
+        </div>
+        <div class="level">
+            Music
+            <input id="music" type="range" min="0" max="1" step="0.05" value="1"/>
+        </div>
+        <div class="level">
+            Effects
+            <input id="effects" type="range" min="0" max="1" step="0.05" value="1"/>
         </div>
     </div>
 </body>

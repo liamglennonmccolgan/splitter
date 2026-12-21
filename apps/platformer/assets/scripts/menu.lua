@@ -16,6 +16,9 @@ end
 
 function Menu:start()
   ui.setValue(self.entity, "volume", tostring(audio.volume()))
+  for _, bus in ipairs({"music", "effects"}) do
+    ui.setValue(self.entity, bus, tostring(audio.bus(bus).volume))
+  end
   refreshLoadButton(self)
 end
 
@@ -49,6 +52,8 @@ function Menu:onUi(event)
     game.quit()
   elseif event.type == "change" and event.id == "volume" then
     audio.setVolume(tonumber(event.value) or 1)
+  elseif event.type == "change" and (event.id == "music" or event.id == "effects") then
+    audio.setBus(event.id, {volume = tonumber(event.value) or 1})
   end
 end
 
