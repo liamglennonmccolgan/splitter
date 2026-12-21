@@ -17,6 +17,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <charconv>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -51,6 +52,35 @@ int main(int argc, char** argv) {
     }
 #endif
     auto game = std::make_unique<sample::FpsGame>(config, *settings);
+    std::string_view host, join;
+    std::uint16_t port = 24560;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg != "--host" && arg != "--join" && arg != "--port")
+            continue;
+        if (++i == argc) {
+            splitter::log::error("Missing value for {}", arg);
+            return 1;
+        }
+        const std::string_view value(argv[i]);
+        if (arg == "--host")
+            host = value;
+        if (arg == "--join")
+            join = value;
+        if (arg == "--port") {
+            const auto* end = value.data() + value.size();
+            const auto result = std::from_chars(value.data(), end, port);
+            if (result.ec != std::errc{} || result.ptr != end || port == 0) {
+                splitter::log::error("Invalid network port");
+                return 1;
+            }
+        }
+    }
+    if ((!host.empty() && !join.empty()) || (!host.empty() && !game->network().host(host, port)) ||
+        (!join.empty() && !game->network().join(join, port))) {
+        splitter::log::error("Cannot start FPS network session");
+        return 1;
+    }
 #ifdef SPLITTER_WITH_EDITOR
     if (editor) {
         splitter::attachEditor(*game, splitter::editorOptions(argc, argv));

@@ -6,6 +6,7 @@
 #include <splitter/camera/CameraRigs.hpp>
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/kits/fps/Fps.hpp>
+#include <splitter/net/Components.hpp>
 #include <splitter/physics/Physics.hpp>
 #include <splitter/platform/FileSystem.hpp>
 #include <splitter/render/Components3D.hpp>
@@ -125,3 +126,82 @@ TEST_CASE("the FPS sample room is saved in canonical form") {
         FAIL("room.json is not canonical; compare it with " << out.generic_string());
     }
 }
+
+#ifndef __EMSCRIPTEN__
+namespace {
+// Drive the opposite endpoint synchronously so headless execution needs no
+// wall-clock pacing or second window.
+class NetworkRoom final : public sample::FpsGame {
+public:
+    using FpsGame::FpsGame;
+    net::Session partner;
+    World remote;
+    bool sawInput = false;
+    bool seated = false;
+
+    bool connect(bool hosting) {
+        registerNetworkComponents(remote.registry());
+        const Entity guest = remote.create("guest");
+        remote.add<Replicated>(guest, {"guest", {"Transform3D"}});
+        remote.add<Transform3D>(guest).position.z = 5.0f;
+        auto& server = hosting ? network() : partner;
+        auto& client = hosting ? partner : network();
+        return server.host("127.0.0.1", 0, false) && client.join("127.0.0.1", server.port());
+    }
+
+protected:
+    void onSimulate(float dt) override {
+        partner.beginStep(remote);
+        for (const auto& message : partner.takeMessages()) {
+            if (message.data.find("forward") != std::string::npos)
+                sawInput = true;
+            if (message.data.find("playing") != std::string::npos)
+                seated = true;
+        }
+        if (!partner.peers().empty()) {
+            auto peer = *partner.peers().begin();
+            if (partner.role() == net::Role::Server) {
+                if (!seated)
+                    seated = partner.send(peer, R"("playing")");
+                input().setKey(Key::W, true);
+            } else if (seated) {
+                partner.send(peer, R"({"forward":1,"yaw":0})", net::Delivery::Sequenced);
+            }
+        }
+        partner.endStep(remote, dt);
+        FpsGame::onSimulate(dt);
+    }
+};
+} // namespace
+
+TEST_CASE("the FPS room accepts guest input on the host and follows snapshots on a client") {
+    bool hosting = true;
+    SUBCASE("host") {
+        hosting = true;
+    }
+    SUBCASE("client") {
+        hosting = false;
+    }
+    auto settings = GameSettings::load(assetRoot());
+    REQUIRE(settings.has_value());
+    settings->hotReload = false;
+    auto config = settings->appConfig();
+    config.headless = true;
+    config.maxFrames = 100;
+    NetworkRoom game(config, *settings);
+    REQUIRE(game.connect(hosting));
+    REQUIRE(game.run() == 0);
+    CHECK(game.scripts().errorCount() == 0);
+    REQUIRE(game.seated);
+    const auto* guest = game.world().get<Transform3D>(game.world().findByName("guest"));
+    REQUIRE(guest);
+    if (hosting) {
+        CHECK(guest->position.z < 4.0f);
+        CHECK(game.remote.get<Transform3D>(game.remote.findByName("guest"))->position.z < 4.0f);
+    } else {
+        CHECK(game.sawInput);
+        CHECK(guest->position.z == 5.0f);
+        CHECK(game.world().get<Transform3D>(game.world().findByName("camera"))->position.z == 5.0f);
+    }
+}
+#endif

@@ -9,6 +9,7 @@
 #include "splitter/nav/Navigation.hpp"
 #include "splitter/ndim/Components.hpp"
 #include "splitter/ndim/HyperSystem.hpp"
+#include "splitter/net/Components.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
 #include "splitter/render/Animation.hpp"
@@ -130,6 +131,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerSceneComponents(registry);
     registerNdimComponents(registry);
     registerParticleComponents(registry);
+    registerNetworkComponents(registry);
     registerComponents(registry);
 }
 
@@ -584,6 +586,7 @@ void Game::bindEngineScripts() {
     bindSaveScripts();
     bindNdimScripts();
     bindParticleScripts();
+    m_network.bind(*m_scripts);
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
         call.push(static_cast<double>(size.x));
@@ -1125,6 +1128,7 @@ void Game::onFixedUpdate(double step) {
     // Game time: scripts and systems see the scaled step; at 0 (a pause menu)
     // they still run, so they can unpause, but physics and navigation stop.
     const float gameDt = dt * m_timeScale;
+    m_network.beginStep(m_world);
     onSimulate(gameDt);
     m_scripts->update(gameDt);
     if (m_renderAssets3D) {
@@ -1177,6 +1181,7 @@ void Game::onFixedUpdate(double step) {
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
     rigs.pointerInside = window() != nullptr && m_input.pointerInside();
     updateCameraRigs(m_world, m_input, rigs, gameDt);
+    m_network.endStep(m_world, dt);
     if (hyperStep.rebased || !hyperStep.jumps.empty()) {
         // The world was re-centered: draw it where it is now rather than
         // blending from where it was in the old frame.
@@ -1280,6 +1285,7 @@ void Game::onUpdate(double delta) {
 }
 
 void Game::releaseDevices() {
+    m_network.stop();
     m_audioDevice.close();
     m_mixer.stopAll();
     // Textures and models hold GPU objects; drop them while the renderers still exist.

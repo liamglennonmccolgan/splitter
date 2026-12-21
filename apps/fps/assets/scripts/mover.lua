@@ -11,6 +11,7 @@ function Mover:start()
 end
 
 function Mover:update(dt)
+  if net.role() == "client" then return end
   self.time = self.time + dt
   local offset = math.sin(self.time * 2 * math.pi / PERIOD) * DISTANCE
   local o = self.origin

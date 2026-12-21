@@ -42,6 +42,7 @@ add_executable(splitter_tests
     kits/test_platformer.cpp
     kits/test_rts.cpp
     apps/test_platformer_sample.cpp
+    net/test_network.cpp
     apps/test_fps_sample.cpp
     apps/test_crpg_sample.cpp
     apps/test_rts_sample.cpp
