@@ -4,7 +4,7 @@
 // are data under assets/, and the commander script holds the rules.
 //
 //   splitter_rts [--assets DIR] [--editor [--select NAME] [--play]] [--headless] [--frames N]
-//   [--screenshot FILE]
+//   [--screenshot FILE] [--host IPv4 | --join ADDRESS] [--port 24561]
 #include "RtsGame.hpp"
 
 #include <splitter/core/Log.hpp>
@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
     }
 
     std::string error;
-    const auto settings = splitter::GameSettings::load(assetRoot, &error);
+    auto settings = splitter::GameSettings::load(assetRoot, &error);
     if (!settings) {
         splitter::log::error("Cannot start: {}", error);
         return 1;
@@ -49,7 +49,19 @@ int main(int argc, char** argv) {
         config.height = std::max(config.height, 900);
     }
 #endif
+    // A local scene reload would reset only one player's turn state.
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--host" || arg == "--join") {
+            settings->hotReload = false;
+        }
+    }
     auto game = std::make_unique<sample::RtsGame>(config, *settings);
+    if (!game->network().configure(argc, argv, 24561)) {
+        splitter::log::error("Cannot start RTS network session");
+        return 1;
+    }
+    game->network().enableLockstep();
 #ifdef SPLITTER_WITH_EDITOR
     if (editor) {
         splitter::attachEditor(*game, splitter::editorOptions(argc, argv));

@@ -143,4 +143,87 @@ TEST_CASE("a client cannot submit a state packet as server authority") {
     }));
     CHECK(world.alive(e));
 }
+TEST_CASE("lockstep waits for both players and returns host first even when the guest runs ahead") {
+    Session host, guest;
+    World a, b;
+    REQUIRE(host.host("127.0.0.1", 0, false));
+    REQUIRE(guest.join("127.0.0.1", host.port()));
+    host.enableLockstep();
+    guest.enableLockstep();
+    auto tick = [&] {
+        host.beginStep(a);
+        guest.beginStep(b);
+    };
+    REQUIRE(waitUntil([&] {
+        tick();
+        return host.turnStatus() == "open" && guest.turnStatus() == "open";
+    }));
+    CHECK_FALSE(host.submitTurn("null", 0));
+    CHECK_FALSE(host.submitTurn(std::string(4097, '1'), 0));
+    REQUIRE(host.submitTurn("[1]", 42));
+    CHECK_FALSE(host.submitTurn("[2]", 42));
+    for (int i = 0; i < 5; ++i)
+        tick();
+    CHECK_FALSE(guest.takeTurn());
+    CHECK_FALSE(host.takeTurn());
+    REQUIRE(guest.submitTurn("[3]", 42));
+    std::optional<std::array<std::string, 2>> inputs;
+    REQUIRE(waitUntil([&] {
+        tick();
+        inputs = guest.takeTurn();
+        return inputs.has_value();
+    }));
+    CHECK((*inputs)[0] == "[1]");
+    CHECK((*inputs)[1] == "[3]");
+    REQUIRE(guest.submitTurn("{}", 99));
+    for (int i = 0; i < 5; ++i)
+        tick();
+    REQUIRE(waitUntil([&] {
+        tick();
+        auto result = host.takeTurn();
+        return result == inputs;
+    }));
+    CHECK(host.turn() == 1);
+    CHECK_FALSE(host.takeTurn());
+    REQUIRE(host.submitTurn("{}", 100));
+    REQUIRE(waitUntil([&] {
+        tick();
+        host.takeTurn();
+        guest.takeTurn();
+        return host.turnStatus() == "desync" && guest.turnStatus() == "desync";
+    }));
+    CHECK(guest.turn() == 1);
+    CHECK(host.turn() == 1);
+    CHECK_FALSE(guest.submitTurn("{}", 100));
+}
+
+TEST_CASE("lockstep rejects extra players and freezes a disconnected match") {
+    Session host, guest, extra;
+    World world;
+    REQUIRE(host.host("127.0.0.1", 0, false));
+    host.enableLockstep();
+    REQUIRE(guest.join("127.0.0.1", host.port()));
+    guest.enableLockstep();
+    REQUIRE(waitUntil([&] {
+        host.beginStep(world);
+        guest.beginStep(world);
+        return host.turnStatus() == "open";
+    }));
+    REQUIRE(extra.join("127.0.0.1", host.port()));
+    extra.enableLockstep();
+    REQUIRE(waitUntil([&] {
+        host.beginStep(world);
+        extra.beginStep(world);
+        return extra.turnStatus() == "full";
+    }));
+    CHECK(host.peers().size() == 1);
+    guest.stop();
+    REQUIRE(waitUntil([&] {
+        host.beginStep(world);
+        return host.turnStatus() == "disconnected";
+    }));
+    CHECK_FALSE(host.submitTurn("{}", 0));
+    host.stop();
+    CHECK(host.turnStatus() == "offline");
+}
 #endif
