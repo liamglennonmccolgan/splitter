@@ -8,6 +8,7 @@
 #include <stb_vorbis.c>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -78,14 +79,141 @@ std::optional<Sound> decodeSound(std::string_view bytes) {
 
 // --- Mixer ---------------------------------------------------------------------
 
-Mixer::VoiceId Mixer::play(Sound sound, float volume, bool loop) {
-    if (!sound || sound->frames() == 0) {
-        return 0;
-    }
+namespace {
+bool valid(const VoiceOptions& options) {
+    return std::isfinite(options.volume) && options.volume >= 0.0f &&
+           std::isfinite(options.pitch) && options.pitch > 0.0f && options.pan >= -1.0f &&
+           options.pan <= 1.0f;
+}
+} // namespace
+
+bool Mixer::setBuses(const AudioBuses& changes, std::string* error) {
     std::lock_guard lock(m_mutex);
+    auto next = m_buses;
+    for (const auto& [name, settings] : changes)
+        next.insert_or_assign(name, settings);
+    for (const auto& [name, settings] : next) {
+        auto reject = [&](const std::string& reason) {
+            if (error)
+                *error = "audio bus '" + name + "': " + reason;
+            return false;
+        };
+        if (name.empty() || (name == "master") != settings.parent.empty())
+            return reject("only master may have no parent");
+        if (!std::isfinite(settings.volume) || settings.volume < 0.0f)
+            return reject("expected a non-negative finite volume");
+        auto* current = &settings;
+        for (std::size_t depth = 0; !current->parent.empty(); ++depth) {
+            if (depth >= next.size())
+                return reject("routing cycle");
+            auto it = next.find(current->parent);
+            if (it == next.end())
+                return reject("unknown parent '" + current->parent + "'");
+            current = &it->second;
+        }
+    }
+    m_buses.swap(next);
+    for (auto& v : m_voices)
+        updateRoute(v);
+    return true;
+}
+
+std::optional<AudioBus> Mixer::bus(std::string_view name) const {
+    std::lock_guard lock(m_mutex);
+    auto it = m_buses.find(name);
+    if (it == m_buses.end())
+        return std::nullopt;
+    return it->second;
+}
+
+bool Mixer::stopBus(std::string_view name) {
+    std::lock_guard lock(m_mutex);
+    if (!m_buses.contains(name))
+        return false;
+    std::erase_if(m_voices, [&](const Voice& v) {
+        std::string_view route = v.options.bus;
+        while (!route.empty()) {
+            if (route == name)
+                return true;
+            route = m_buses.find(route)->second.parent;
+        }
+        return false;
+    });
+    return true;
+}
+
+// Resolve the full route on control changes. The audio callback never looks up bus names.
+void Mixer::updateRoute(Voice& v) const {
+    const auto& options = v.options;
+    float gain = options.muted ? 0.0f : options.volume;
+    v.paused = options.paused;
+    std::string_view route = options.bus;
+    while (!route.empty()) {
+        const auto& b = m_buses.find(route)->second;
+        gain = b.muted ? 0.0f : gain * b.volume;
+        v.paused = v.paused || b.paused;
+        route = b.parent;
+    }
+    v.left = gain * std::min(1.0f, 1.0f - options.pan);
+    v.right = gain * std::min(1.0f, 1.0f + options.pan);
+}
+
+Mixer::VoiceId Mixer::play(Sound sound, float volume, bool loop) {
+    VoiceOptions options;
+    options.volume = volume;
+    options.loop = loop;
+    return play(std::move(sound), options);
+}
+
+Mixer::VoiceId Mixer::play(Sound sound, const VoiceOptions& options) {
+    if (!sound || !sound->frames() || !valid(options))
+        return 0;
+    std::lock_guard lock(m_mutex);
+    if (!m_buses.contains(options.bus))
+        return 0;
     const VoiceId id = m_nextId++;
-    m_voices.push_back(Voice{id, std::move(sound), 0, volume, loop});
+    if (!m_nextId)
+        ++m_nextId;
+    auto& v = m_voices.emplace_back(Voice{id, std::move(sound), options});
+    updateRoute(v);
     return id;
+}
+
+Mixer::Voice* Mixer::findVoice(VoiceId id) {
+    for (auto& v : m_voices)
+        if (v.id == id)
+            return &v;
+    return nullptr;
+}
+
+bool Mixer::setVoice(VoiceId id, const VoiceOptions& options) {
+    std::lock_guard lock(m_mutex);
+    auto* v = findVoice(id);
+    if (!v || !valid(options) || !m_buses.contains(options.bus))
+        return false;
+    v->options = options;
+    updateRoute(*v);
+    return true;
+}
+
+std::optional<VoiceState> Mixer::voice(VoiceId id) const {
+    std::lock_guard lock(m_mutex);
+    for (const auto& v : m_voices) {
+        if (v.id == id)
+            return VoiceState{v.options, v.cursor / kSampleRate,
+                              static_cast<double>(v.sound->frames()) / kSampleRate};
+    }
+    return std::nullopt;
+}
+
+bool Mixer::seek(VoiceId id, double seconds) {
+    std::lock_guard lock(m_mutex);
+    auto* v = findVoice(id);
+    const double frame = seconds * kSampleRate;
+    if (!v || !(frame >= 0.0 && frame < static_cast<double>(v->sound->frames())))
+        return false;
+    v->cursor = frame;
+    return true;
 }
 
 void Mixer::stop(VoiceId voice) {
@@ -111,37 +239,48 @@ std::size_t Mixer::activeVoices() const {
 
 void Mixer::setMasterVolume(float volume) {
     std::lock_guard lock(m_mutex);
-    m_master = std::max(0.0f, volume);
+    if (!std::isfinite(volume))
+        return;
+    m_buses.at("master").volume = std::max(0.0f, volume);
+    for (auto& v : m_voices)
+        updateRoute(v);
 }
 
 float Mixer::masterVolume() const {
     std::lock_guard lock(m_mutex);
-    return m_master;
+    return m_buses.at("master").volume;
 }
 
 void Mixer::mix(float* out, std::size_t frames) {
     std::fill(out, out + frames * kChannels, 0.0f);
     std::lock_guard lock(m_mutex);
-    for (Voice& voice : m_voices) {
-        const auto& samples = voice.sound->samples;
-        const std::size_t length = voice.sound->frames();
-        const float gain = voice.volume * m_master;
-        std::size_t written = 0;
-        while (written < frames && voice.cursor < length) {
-            const std::size_t n = std::min(frames - written, length - voice.cursor);
-            const float* src = samples.data() + voice.cursor * kChannels;
-            float* dst = out + written * kChannels;
-            for (std::size_t i = 0; i < n * kChannels; ++i) {
-                dst[i] += src[i] * gain;
-            }
-            written += n;
-            voice.cursor += n;
-            if (voice.cursor >= length && voice.loop) {
-                voice.cursor = 0;
+    for (auto& v : m_voices) {
+        if (v.paused)
+            continue;
+        const auto& samples = v.sound->samples;
+        const auto count = v.sound->frames();
+        const auto length = static_cast<double>(count);
+        for (std::size_t i = 0; i < frames; ++i) {
+            const auto a = static_cast<std::size_t>(v.cursor);
+            const auto b = a + 1 < count ? a + 1 : (v.options.loop ? 0 : a);
+            const float fraction = static_cast<float>(v.cursor - static_cast<double>(a));
+            auto sample = [&](std::size_t channel) {
+                const float x = samples[2 * a + channel];
+                return x + (samples[2 * b + channel] - x) * fraction;
+            };
+            out[2 * i] += v.left * sample(0);
+            out[2 * i + 1] += v.right * sample(1);
+            v.cursor += v.options.pitch;
+            if (v.cursor >= length) {
+                if (!v.options.loop)
+                    break;
+                v.cursor = std::fmod(v.cursor, length);
             }
         }
     }
-    std::erase_if(m_voices, [](const Voice& v) { return v.cursor >= v.sound->frames(); });
+    std::erase_if(m_voices, [](const Voice& v) {
+        return v.cursor >= static_cast<double>(v.sound->frames());
+    });
     // Many overlapping sounds can exceed full scale; clip instead of wrapping.
     for (std::size_t i = 0; i < frames * kChannels; ++i) {
         out[i] = std::clamp(out[i], -1.0f, 1.0f);

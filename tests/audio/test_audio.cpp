@@ -1,7 +1,9 @@
 #include "TestUtil.hpp"
 
+#include <limits>
 #include <splitter/audio/Audio.hpp>
 #include <splitter/platform/FileSystem.hpp>
+#include <splitter/runtime/Game.hpp>
 
 #include <doctest/doctest.h>
 
@@ -65,4 +67,165 @@ TEST_CASE("looping voices wrap around and loud mixes are clipped") {
     CHECK(out[19] == 1.0f);
     mixer.stop(loop);
     CHECK_FALSE(mixer.playing(loop));
+}
+
+TEST_CASE("audio buses multiply gains and reroute a playing subtree without changing siblings") {
+    Mixer mixer;
+    REQUIRE(mixer.setBuses({{"coin", {"effects", 0.5f}},
+                            {"effects", {"master", 0.5f}},
+                            {"music", {"master", 0.25f}}}));
+    mixer.setMasterVolume(0.5f);
+    const auto sound = constantSound(8, 1.0f);
+    const auto coin = mixer.play(sound, VoiceOptions{"coin", 0.5f});
+    const auto music = mixer.play(sound, VoiceOptions{"music"});
+    REQUIRE(coin != 0);
+    REQUIRE(music != 0);
+    float out[2];
+    mixer.mix(out, 1);
+    CHECK(out[0] == doctest::Approx(0.1875f));
+    REQUIRE(mixer.setBuses({{"effects", {"music", 0.5f}}}));
+    mixer.mix(out, 1);
+    CHECK(out[0] == doctest::Approx(0.140625f));
+    CHECK(mixer.voice(coin)->position == doctest::Approx(2.0 / Mixer::kSampleRate));
+    REQUIRE(mixer.stopBus("effects"));
+    CHECK_FALSE(mixer.playing(coin));
+    CHECK(mixer.playing(music));
+    REQUIRE(mixer.stopBus("master"));
+    CHECK(mixer.activeVoices() == 0);
+    CHECK_FALSE(mixer.stopBus("missing"));
+}
+
+TEST_CASE("audio rejects invalid routes atomically and keeps existing voices alive") {
+    Mixer mixer;
+    REQUIRE(mixer.setBuses({{"effects", {}}, {"steps", {"effects"}}}));
+    CHECK_FALSE(mixer.setBuses({{"music", {}}, {"effects", {"steps"}}}));
+    CHECK_FALSE(mixer.bus("music"));
+    CHECK(mixer.bus("effects")->parent == "master");
+    CHECK_FALSE(mixer.setBuses({{"master", {"effects"}}}));
+    CHECK_FALSE(mixer.setBuses({{"broken", {"missing"}}}));
+    CHECK_FALSE(mixer.setBuses({{"broken", {"master", -1.0f}}}));
+    CHECK_FALSE(mixer.setBuses({{"", {}}}));
+    auto sound = constantSound(8, 1.0f);
+    CHECK(mixer.play(sound, VoiceOptions{"missing"}) == 0);
+    auto id = mixer.play(sound);
+    CHECK_FALSE(mixer.setVoice(id, VoiceOptions{"missing"}));
+    VoiceOptions bad;
+    bad.pitch = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(mixer.setVoice(id, bad));
+    bad.pitch = 0.0f;
+    CHECK_FALSE(mixer.setVoice(id, bad));
+    CHECK_FALSE(mixer.seek(id, -1));
+    CHECK_FALSE(mixer.seek(id, 1));
+    CHECK(mixer.voice(id)->options.bus == "master");
+    CHECK(mixer.playing(id));
+}
+
+TEST_CASE("audio pause freezes a cursor and mute advances it across nested buses") {
+    Mixer mixer;
+    REQUIRE(mixer.setBuses({{"effects", {"master", 1.0f, false, true}}, {"steps", {"effects"}}}));
+    const auto id = mixer.play(constantSound(4, 0.5f), VoiceOptions{"steps"});
+    float out[4];
+    mixer.mix(out, 2);
+    CHECK(out[0] == 0);
+    CHECK(mixer.voice(id)->position == 0);
+    REQUIRE(mixer.setBuses({{"effects", {"master", 1.0f, true, false}}}));
+    mixer.mix(out, 2);
+    CHECK(out[2] == 0);
+    CHECK(mixer.voice(id)->position == doctest::Approx(2.0 / Mixer::kSampleRate));
+    VoiceOptions v;
+    v.pan = 1;
+    v.paused = true;
+    REQUIRE(mixer.setVoice(id, v));
+    mixer.mix(out, 2);
+    CHECK(mixer.playing(id));
+    v.paused = false;
+    REQUIRE(mixer.setVoice(id, v));
+    mixer.mix(out, 2);
+    CHECK(out[0] == 0);
+    CHECK(out[1] == 0.5f);
+    CHECK_FALSE(mixer.playing(id));
+    CHECK_FALSE(mixer.voice(id));
+    CHECK_FALSE(mixer.setVoice(id, v));
+    CHECK_FALSE(mixer.seek(id, 0));
+}
+
+TEST_CASE("audio voice pitch interpolates across loops and seeking preserves stereo balance") {
+    Mixer mixer;
+    auto sound = std::make_shared<SoundBuffer>();
+    sound->samples = {0.0f, 0.25f, 1.0f, 0.75f};
+    VoiceOptions v;
+    v.loop = true;
+    v.pitch = 0.5f;
+    v.pan = -0.5f;
+    auto id = mixer.play(sound, v);
+    float out[8];
+    mixer.mix(out, 4);
+    CHECK(out[0] == 0.0f);
+    CHECK(out[1] == 0.125f);
+    CHECK(out[2] == 0.5f);
+    CHECK(out[3] == 0.25f);
+    CHECK(out[4] == 1);
+    CHECK(out[6] == 0.5f);
+    CHECK(out[7] == 0.25f);
+    REQUIRE(mixer.seek(id, 1.0 / Mixer::kSampleRate));
+    v.pitch = 5;
+    v.volume = 0.25f;
+    REQUIRE(mixer.setVoice(id, v));
+    mixer.mix(out, 1);
+    CHECK(out[0] == 0.25f);
+    CHECK(mixer.voice(id)->position == 0);
+    v.loop = false;
+    REQUIRE(mixer.setVoice(id, v));
+    mixer.mix(out, 1);
+    CHECK_FALSE(mixer.playing(id));
+}
+
+TEST_CASE("audio bus configuration reports invalid game data before starting") {
+    test::TempDir dir("invalid-audio-buses");
+    for (auto text :
+         {R"({"audioBuses":{"fx":{"parent":"fx"}}})",
+          R"({"audioBuses":{"fx":{"parent":"missing"}}})", R"({"audioBuses":{"fx":{"muted":1}}})",
+          R"({"audioBuses":{"fx":{"volum":1}}})"}) {
+        dir.write("game.json", text);
+        std::string error;
+        CHECK_FALSE(GameSettings::load(dir.path(), &error));
+        CHECK(error.find("fx") != std::string::npos);
+    }
+}
+
+TEST_CASE("Lua audio controls use game buses, preserve old calls and update voices in place") {
+    auto settings = GameSettings::load(test::sourceDir() + "/apps/platformer/assets");
+    REQUIRE(settings);
+    settings->startScene.clear();
+    settings->hotReload = false;
+    AppConfig config = settings->appConfig();
+    config.headless = true;
+    config.maxFrames = 1;
+    Game game(config, *settings);
+    REQUIRE(game.run() == 0);
+    REQUIRE(game.scripts().run(R"(
+        assert(audio.bus("pickups").parent == "effects")
+        audio.setVolume(0.5)
+        assert(audio.bus("master").volume == 0.5)
+        local id = audio.play("sounds/jump.wav", 0.25, true)
+        assert(id > 0 and audio.voice(id).loop)
+        assert(audio.setBus("music", {volume=0.25, muted=true}))
+        assert(audio.setBus("solo", {parent="music"}))
+        assert(not audio.setBus("music", {parent="solo"}))
+        assert(audio.setVoice(id, {bus="solo", pitch=2, paused=true}))
+        assert(audio.setVoice(id, {pan=-1, loop=false}))
+        assert(audio.seek(id,0.05))
+        local v = audio.voice(id)
+        assert(v.position == 0.05 and v.duration > 0.1)
+        assert(v.volume == 0.25 and v.bus == "solo" and v.paused and not v.loop)
+        assert(v.pitch == 2 and v.pan == -1)
+        assert(not audio.setVoice(id, {bus="unknown"}))
+        assert(not audio.setVoice(id, {pan=2}))
+        local second = audio.play("sounds/jump.wav", {bus="effects", muted=true})
+        assert(audio.voice(second).muted)
+        assert(audio.stopBus("music"))
+        assert(not audio.playing(id) and audio.voice(id)==nil and audio.playing(second))
+        assert(not audio.setVoice(id, {volume=1}))
+        audio.stopAll()
+    )"));
 }

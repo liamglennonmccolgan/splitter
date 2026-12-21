@@ -60,6 +60,7 @@ public:
     /// A table {r, g, b, a} with components 0 to 1; missing keys are 1.
     Color color(int index);
     [[nodiscard]] bool isNil(int index) const;
+    [[nodiscard]] bool isTable(int index) const;
 
     /// Fields of an options table at `index`, such as `{size = 32}`. nullopt
     /// when the argument is not a table or the field is missing; a field of

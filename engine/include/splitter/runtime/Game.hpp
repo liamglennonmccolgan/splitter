@@ -48,6 +48,7 @@ struct GameSettings {
     bool hotReload = true;
     /// Folder for save games. Empty uses the platform's per-user data folder.
     std::string saveDirectory;
+    AudioBuses audioBuses;
 
     /// Reads `<assetRoot>/game.json`. Returns nullopt and fills `error` on failure.
     static std::optional<GameSettings> load(const std::string& assetRoot,
@@ -65,7 +66,9 @@ struct GameSettings {
 ///
 /// Scripts get these extra functions on top of ScriptEngine's:
 ///   audio.play(path [, volume [, loop]]) -> voice, audio.playing(voice),
-///   audio.stop(voice), audio.stopAll(),
+///   audio.play(path, options), audio.voice(id), audio.setVoice(id, options),
+///   audio.seek(id, seconds), audio.bus(name), audio.setBus(name, options),
+///   audio.stopBus(name), audio.stop(voice), audio.stopAll(),
 ///   scene.load(path), scene.current(), game.quit(),
 ///   input.captureMouse(on)  (hide the cursor and report only motion, for FPS look)
 ///   ui.rect(x, y, w, h [, color [, outline]])  (a screen rectangle in pixels, drawn
@@ -221,6 +224,7 @@ public:
     void setMouseCaptured(bool captured);
 
     /// Plays a sound by asset path. Returns 0 if it cannot be loaded.
+    Mixer::VoiceId playSound(std::string_view assetPath, const VoiceOptions& options);
     Mixer::VoiceId playSound(std::string_view assetPath, float volume = 1.0f, bool loop = false);
 
 protected:
@@ -243,6 +247,7 @@ protected:
 private:
     void registerAll(ComponentRegistry& registry);
     void bindEngineScripts();
+    void bindAudioScripts();
     void bind3DScripts();
     void bindAnimationScripts();
     /// The entity's MeshRenderer model, if it has a rig to animate.

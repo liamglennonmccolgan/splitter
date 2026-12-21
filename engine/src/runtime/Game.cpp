@@ -71,6 +71,41 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     }
     settings.use3D = graphics == "3d";
     settings.hotReload = d.value("hotReload", settings.hotReload);
+    if (auto buses = d.find("audioBuses"); buses != d.end()) {
+        if (!buses->is_object()) {
+            if (error)
+                *error = "audioBuses must be an object";
+            return std::nullopt;
+        }
+        for (const auto& [name, config] : buses->items()) {
+            AudioBus bus;
+            if (name == "master")
+                bus.parent.clear();
+            if (!config.is_object()) {
+                if (error)
+                    *error = "audio bus '" + name + "' must be an object";
+                return std::nullopt;
+            }
+            for (const auto& [key, value] : config.items()) {
+                if (key == "parent" && value.is_string())
+                    bus.parent = value.get<std::string>();
+                else if (key == "volume" && value.is_number())
+                    bus.volume = value.get<float>();
+                else if (key == "paused" && value.is_boolean())
+                    bus.paused = value.get<bool>();
+                else if (key == "muted" && value.is_boolean())
+                    bus.muted = value.get<bool>();
+                else {
+                    if (error)
+                        *error = "invalid audio bus field '" + name + "." + key + "'";
+                    return std::nullopt;
+                }
+            }
+            settings.audioBuses.emplace(name, std::move(bus));
+        }
+        if (!Mixer{}.setBuses(settings.audioBuses, error))
+            return std::nullopt;
+    }
     return settings;
 }
 
@@ -136,6 +171,11 @@ void Game::registerAll(ComponentRegistry& registry) {
 }
 
 bool Game::onStart() {
+    std::string busError;
+    if (!m_mixer.setBuses(m_settings.audioBuses, &busError)) {
+        log::error("Invalid audio routing: {}", busError);
+        return false;
+    }
     registerAll(m_world.registry());
     bindEngineScripts();
 
@@ -485,40 +525,8 @@ void Game::addTool(std::unique_ptr<GameTool> tool) {
     }
 }
 
-Mixer::VoiceId Game::playSound(std::string_view assetPath, float volume, bool loop) {
-    const Sound* sound = m_sounds->get(assetPath);
-    return sound == nullptr ? 0 : m_mixer.play(*sound, volume, loop);
-}
-
 void Game::bindEngineScripts() {
-    m_scripts->bind("audio", "play", [this](ScriptCall& call) {
-        const std::string path = call.string(1);
-        const float volume = call.isNil(2) ? 1.0f : static_cast<float>(call.number(2));
-        const bool loop = call.boolean(3);
-        if (!call.failed()) {
-            call.push(static_cast<double>(playSound(path, volume, loop)));
-        }
-    });
-    m_scripts->bind("audio", "playing", [this](ScriptCall& call) {
-        const auto voice = static_cast<Mixer::VoiceId>(call.number(1));
-        call.push(!call.failed() && m_mixer.playing(voice));
-    });
-    m_scripts->bind("audio", "stop", [this](ScriptCall& call) {
-        const auto voice = static_cast<Mixer::VoiceId>(call.number(1));
-        if (!call.failed()) {
-            m_mixer.stop(voice);
-        }
-    });
-    m_scripts->bind("audio", "stopAll", [this](ScriptCall&) { m_mixer.stopAll(); });
-    m_scripts->bind("audio", "setVolume", [this](ScriptCall& call) {
-        const double volume = call.number(1);
-        if (!call.failed()) {
-            m_mixer.setMasterVolume(static_cast<float>(volume));
-        }
-    });
-    m_scripts->bind("audio", "volume", [this](ScriptCall& call) {
-        call.push(static_cast<double>(m_mixer.masterVolume()));
-    });
+    bindAudioScripts();
     m_scripts->bind("scene", "load", [this](ScriptCall& call) {
         const std::string path = call.string(1);
         if (!call.failed()) {

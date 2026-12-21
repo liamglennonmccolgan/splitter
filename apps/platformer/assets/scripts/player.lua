@@ -11,7 +11,7 @@ function Player:start()
   physics.setGravity({x = 0, y = -38})
   -- Globals outlive scene reloads, so the music keeps playing across restarts.
   if not (MUSIC and audio.playing(MUSIC)) then
-    MUSIC = audio.play("sounds/music.ogg", 0.3, true)
+    MUSIC = audio.play("sounds/music.ogg", {bus = "music", volume = 0.3, loop = true})
   end
 end
 
@@ -23,7 +23,7 @@ end
 function Player:update(dt)
   local pos = world.get(self.entity, "Transform2D").position
   if world.get(self.entity, "PlatformerController").jumped then
-    audio.play("sounds/jump.wav", 0.6)
+    audio.play("sounds/jump.wav", {bus = "effects", volume = 0.6})
     self:dust(pos)
   end
   -- Landing after a real fall kicks up dust too.

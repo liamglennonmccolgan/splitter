@@ -2,9 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -25,6 +27,32 @@ using Sound = std::shared_ptr<const SoundBuffer>;
 /// converts them to the mixer's format. Works without an audio device.
 std::optional<Sound> decodeSound(std::string_view fileBytes);
 
+/// Buses form a tree rooted at "master". Only the root has an empty parent.
+/// Muting keeps playback moving. Pausing freezes every cursor below the bus.
+struct AudioBus {
+    std::string parent = "master";
+    float volume = 1.0f;
+    bool muted = false;
+    bool paused = false;
+};
+using AudioBuses = std::map<std::string, AudioBus, std::less<>>;
+
+struct VoiceOptions {
+    std::string bus = "master";
+    float volume = 1.0f;
+    float pan = 0.0f;   ///< Stereo balance, -1 left to +1 right.
+    float pitch = 1.0f; ///< Positive playback rate. 2 plays an octave up in half the time.
+    bool loop = false;
+    bool muted = false;
+    bool paused = false;
+};
+
+struct VoiceState {
+    VoiceOptions options;
+    double position = 0.0; ///< Seconds in the source sound.
+    double duration = 0.0;
+};
+
 /// Mixes any number of playing sounds into one stereo stream.
 ///
 /// Pure software and thread-safe: the audio device calls mix() from its own
@@ -38,11 +66,21 @@ public:
 
     /// Starts a sound. Returns an id for stop(), or 0 if `sound` is empty.
     VoiceId play(Sound sound, float volume = 1.0f, bool loop = false);
+    VoiceId play(Sound sound, const VoiceOptions& options);
+    /// Changes controls and routing without restarting the sound.
+    bool setVoice(VoiceId id, const VoiceOptions& options);
+    [[nodiscard]] std::optional<VoiceState> voice(VoiceId id) const;
+    bool seek(VoiceId id, double seconds);
     void stop(VoiceId voice);
     void stopAll();
     [[nodiscard]] bool playing(VoiceId voice) const;
     [[nodiscard]] std::size_t activeVoices() const;
 
+    /// Adds or replaces buses atomically. Rejects missing parents and cycles.
+    bool setBuses(const AudioBuses& changes, std::string* error = nullptr);
+    [[nodiscard]] std::optional<AudioBus> bus(std::string_view name) const;
+    /// Stops the entire subtree, leaving the routing intact.
+    bool stopBus(std::string_view name);
     void setMasterVolume(float volume);
     [[nodiscard]] float masterVolume() const;
 
@@ -54,15 +92,19 @@ private:
     struct Voice {
         VoiceId id = 0;
         Sound sound;
-        std::size_t cursor = 0; ///< in frames
-        float volume = 1.0f;
-        bool loop = false;
+        VoiceOptions options;
+        double cursor = 0.0; ///< Fractional source frame.
+        float left = 1.0f;
+        float right = 1.0f;
+        bool paused = false;
     };
 
+    Voice* findVoice(VoiceId id);
+    void updateRoute(Voice& voice) const;
+    AudioBuses m_buses{{"master", AudioBus{""}}};
     mutable std::mutex m_mutex;
     std::vector<Voice> m_voices;
     VoiceId m_nextId = 1;
-    float m_master = 1.0f;
 };
 
 /// Connects a Mixer to the default playback device through SDL.

@@ -684,6 +684,68 @@ stop.
 
 RmlUi is a process-wide library, so one `UiSystem` exists at a time.
 
+## Audio
+
+`Mixer` mixes decoded WAV and Ogg Vorbis sounds into 48 kHz stereo float
+samples. The audio callback and headless tests use the same mixer. Headless
+games advance voices on game frames even without a playback device.
+
+Every mixer starts with a `master` bus at unity gain. Declare additional
+buses in `game.json` in any order. The platformer uses the following tree.
+
+```json
+{
+  "audioBuses": {
+    "music": {},
+    "effects": {},
+    "pickups": {"parent": "effects"}
+  }
+}
+```
+
+Each bus routes to one parent, defaulting to `master`. Only the master has
+an empty parent. `volume` is a linear gain (default 1), and `muted` and
+`paused` default to false. A mute silences playback while clocks advance.
+A pause holds source positions. Both flags propagate down the tree, and
+all gains along a route multiply. The mixer clips once after summing voices.
+Unknown parents, cycles and invalid gains reject the whole update. Bus
+settings live for the game session and survive scene changes.
+
+C++ calls `Mixer::setBuses` with complete settings for the named buses,
+leaving other buses intact. Use `Mixer::voice` to read a voice and
+`setVoice` to replace its options without losing its position. The mixer
+resolves routing and stereo gains under its lock when controls change.
+The device callback uses cached gains and fractional frame positions.
+
+Lua scripts can set individual fields at runtime. For example, the
+following routes a looping sound through effects, then moves it to music.
+
+```lua
+local id = audio.play("sounds/music.ogg", {bus = "effects", volume = 0.3, loop = true})
+audio.setVoice(id, {bus = "music", pan = -0.25, pitch = 1.1})
+audio.setBus("music", {volume = 0.6})
+audio.seek(id, 0.5)
+```
+
+- `audio.play(path [, volume [, loop]])` still plays through master.
+  `audio.play(path, options)` and `audio.setVoice(id, options)` accept
+  `bus`, `volume`, `pan`, `pitch`, `loop`, `muted` and `paused`.
+  Playback returns 0 for an unavailable sound or invalid route or range.
+- `pan` balances stereo from -1 (left) to 1 (right). Center preserves
+  both channels. Positive `pitch` scales the playback rate using linear
+  interpolation, so doubling it also halves playback time.
+- `audio.voice(id)` returns local settings plus source `position` and
+  `duration` in seconds, or nil for an expired ID. `audio.seek` accepts
+  positions from zero up to but excluding duration. Paused and muted
+  voices remain active for `audio.playing`.
+- `audio.bus(name)` reads local settings. `audio.setBus(name, options)`
+  creates or patches a bus, including live reparenting. `audio.stopBus(name)`
+  stops every voice routed through that bus and its descendants.
+  These setters, seek and stopBus return a success flag. `audio.volume()`
+  and `audio.setVolume(gain)` control master as before.
+- The platformer pause menu adjusts Master, Music and Effects independently.
+  Pickups inherit Effects. Changing simulation time scale does not pause audio.
+
 ## Physics
 
 3D physics is Jolt, hidden behind `physics/Physics.hpp` (no Jolt types in
@@ -1013,3 +1075,4 @@ All pinned in `cmake/Dependencies.cmake`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
+6. **Advanced audio** (in progress). Buses, routing and per-voice controls first, followed by positional audio, streaming and reverb.

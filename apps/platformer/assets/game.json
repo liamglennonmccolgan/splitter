@@ -3,5 +3,10 @@
   "window": {"width": 1280, "height": 720},
   "startScene": "scenes/level1.json",
   "input": "config/input.json",
+  "audioBuses": {
+    "music": {},
+    "effects": {},
+    "pickups": {"parent": "effects"}
+  },
   "hotReload": true
 }

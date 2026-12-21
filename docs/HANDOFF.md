@@ -1,8 +1,8 @@
 # Splitter handoff
 
 **Step 5 is complete.** PR #29 merged into `main` at `b5f6a66`, completing
-both networking models and all ten game features. Liam will choose the next
-priority from the unscheduled work below.
+both networking models and all ten game features. **Step 6 is advanced
+audio.** The first feature is in progress on `codex/audio-buses`.
 
 Written 2026-12-20 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
@@ -112,12 +112,24 @@ Both PRs passed Windows, macOS, Linux and web CI. Headless tests cover
 loopback networking and compare all 240 RTS units at unequal update rates.
 Both samples were also tested with a browser client and a native host.
 
-## After step 5 (not scheduled)
+## Step 6 (advanced audio)
+
+The first change adds named buses in `game.json`, live routing, per-voice
+volume, stereo balance, pitch, looping, pause, mute and seeking. See
+[Audio](ARCHITECTURE.md#audio) for the C++ and Lua APIs. Open the platformer
+pause menu with Escape to adjust Master, Music and Effects. Pickups have
+their own bus under Effects. Tests in `tests/audio/test_audio.cpp` check
+sample values and Lua behavior without an audio device.
+
+The proposed follow-ups are 3D listeners and positional sources, streaming
+for long sounds, then reverb and environmental effects. Current playback
+decodes entire sounds into memory and pitch changes playback speed.
+
+## Other roadmap items (not scheduled)
 
 Liam has not set the order for the remaining work.
 
 - Finish Android and then add iOS support.
-- Add audio buses, 3D positional sound, streaming and reverb.
 - Build terrain, foliage and spline tools.
 - Add a profiler overlay, input rebinding, localization and texture compression.
 - Add GPU particles.
