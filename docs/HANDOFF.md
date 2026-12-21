@@ -123,8 +123,10 @@ sample values and Lua behavior without an audio device.
 
 The FPS camera carries an AudioListener. Barrel explosions play at the
 impact site and the pad has an attached AudioSource. Headless tests cover
-distance, pan, Doppler and source lifetime. Streaming for long sounds and
-environmental reverb are next.
+distance, pan, Doppler and source lifetime. On `codex/audio-streaming` the
+platformer streams its music from disk in bounded pages. Headless tests
+exercise Ogg Vorbis and PCM WAV, looping, seeking and refill. Environmental
+reverb is next.
 
 ## Other roadmap items (not scheduled)
 

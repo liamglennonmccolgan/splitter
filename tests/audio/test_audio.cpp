@@ -204,6 +204,10 @@ TEST_CASE("Lua audio controls use game buses, preserve old calls and update voic
     Game game(config, *settings);
     REQUIRE(game.run() == 0);
     REQUIRE(game.scripts().run(R"(
+        local music=audio.stream("sounds/music.ogg", {bus="music", loop=true})
+        assert(music>0 and audio.voice(music).streaming)
+        assert(audio.seek(music, 0.75))
+        audio.stop(music)
         assert(audio.bus("pickups").parent == "effects")
         audio.setVolume(0.5)
         assert(audio.bus("master").volume == 0.5)
@@ -307,4 +311,93 @@ return M
     REQUIRE(game.run() == 0);
     CHECK(game.scripts().errorCount() == 0);
     CHECK(game.mixer().activeVoices() == 0);
+}
+
+TEST_CASE("audio streams refill, pause, seek and loop without a device") {
+    Mixer mixer;
+    auto root = test::sourceDir() + "/apps/platformer/assets/sounds/";
+    CHECK_FALSE(mixer.playStream(root + "missing.ogg"));
+    CHECK_FALSE(mixer.playStream(root + "../game.json"));
+    VoiceOptions options;
+    options.loop = true;
+    auto id = mixer.playStream(root + "music.ogg", options);
+    REQUIRE(id);
+    const auto state = mixer.voice(id);
+    REQUIRE(state);
+    CHECK(state->streaming);
+    CHECK(state->duration > 1);
+    std::vector<float> out(2048);
+    double energy = 0;
+    for (int i = 0; i < 48; ++i) {
+        mixer.pumpStreams();
+        mixer.mix(out.data(), 1024);
+        for (float v : out)
+            energy += v * v;
+    }
+    CHECK(energy > 0.01);
+    REQUIRE(mixer.playing(id));
+    CHECK(mixer.voice(id)->position == doctest::Approx(1.024));
+    REQUIRE(mixer.seek(id, state->duration - 0.005));
+    mixer.mix(out.data(), 480);
+    REQUIRE(mixer.playing(id));
+    CHECK(mixer.voice(id)->position == doctest::Approx(0.005));
+    options.paused = true;
+    REQUIRE(mixer.setVoice(id, options));
+    mixer.mix(out.data(), 480);
+    CHECK(mixer.voice(id)->position == doctest::Approx(0.005));
+    options.loop = options.paused = false;
+    REQUIRE(mixer.setVoice(id, options));
+    REQUIRE(mixer.seek(id, state->duration - 0.005));
+    mixer.mix(out.data(), 480);
+    CHECK_FALSE(mixer.playing(id));
+    mixer.pumpStreams();
+}
+
+TEST_CASE("WAV streaming holds an empty buffer until refill and preserves stereo across seeks") {
+    test::TempDir dir("wave-stream");
+    std::string data;
+    auto put = [&](unsigned n, int size) {
+        for (int i = 0; i < size; ++i) {
+            data += static_cast<char>(n & 255u);
+            n >>= 8;
+        }
+    };
+    constexpr unsigned frames = 48000;
+    data += "RIFF";
+    put(36 + frames * 4, 4);
+    data += "WAVEfmt ";
+    put(16, 4);
+    put(1, 2);
+    put(2, 2);
+    put(48000, 4);
+    put(192000, 4);
+    put(4, 2);
+    put(16, 2);
+    data += "data";
+    put(frames * 4, 4);
+    for (unsigned i = 0; i < frames; ++i) {
+        put(i, 2);
+        put(16384, 2);
+    }
+    dir.write("track.wav", data);
+    dir.write("bad.wav", data.substr(0, 52));
+    Mixer mixer;
+    CHECK_FALSE(mixer.playStream(dir.path() + "/bad.wav"));
+    auto id = mixer.playStream(dir.path() + "/track.wav");
+    REQUIRE(id);
+    std::vector<float> out(frames * 2);
+    mixer.mix(out.data(), frames);
+    REQUIRE(mixer.playing(id));
+    auto cursor = mixer.voice(id)->position;
+    CHECK(cursor > 0);
+    CHECK(cursor < 1);
+    CHECK(out.back() == 0);
+    mixer.pumpStreams();
+    mixer.mix(out.data(), 1);
+    CHECK(out[0] == doctest::Approx(cursor * 48000 / 32768));
+    CHECK(out[1] == 0.5f);
+    REQUIRE(mixer.seek(id, 0.25));
+    mixer.mix(out.data(), 1);
+    CHECK(out[0] == doctest::Approx(12000.0 / 32768));
+    CHECK_FALSE(mixer.seek(id, 1));
 }

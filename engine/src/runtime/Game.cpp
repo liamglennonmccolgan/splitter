@@ -1226,6 +1226,7 @@ void Game::onUpdate(double delta) {
     if (!m_inFixedStep) {
         applyPendingSave();
     }
+    m_mixer.pumpStreams();
     if (!m_audioDevice.isOpen()) {
         // No device (headless or no sound card): advance sounds on the game
         // clock so they still finish, exactly as they would with a device.

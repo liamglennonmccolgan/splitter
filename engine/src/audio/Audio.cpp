@@ -1,5 +1,6 @@
 #include "splitter/audio/Audio.hpp"
 
+#include "Stream.hpp"
 #include "splitter/core/Log.hpp"
 
 #include <SDL3/SDL.h>
@@ -182,7 +183,7 @@ void Mixer::updateRoute(Voice& v) const {
         route = b.parent;
     }
     float pan = options.pan;
-    v.rate = options.pitch;
+    v.rate = options.pitch * (v.sampleRate / kSampleRate);
     if (options.spatial) {
         const auto& s = *options.spatial;
         const auto offset = s.position - m_listener.position;
@@ -221,15 +222,24 @@ Mixer::VoiceId Mixer::play(Sound sound, float volume, bool loop) {
 }
 
 Mixer::VoiceId Mixer::play(Sound sound, const VoiceOptions& options) {
-    if (!sound || !sound->frames() || !valid(options))
+    if (!sound || !sound->frames())
         return 0;
+    Voice voice{0, std::move(sound), options};
+    voice.frames = voice.sound->frames();
+    return startVoice(std::move(voice));
+}
+
+Mixer::VoiceId Mixer::startVoice(Voice voice) {
     std::lock_guard lock(m_mutex);
-    if (!m_buses.contains(options.bus))
+    if (!valid(voice.options) || !m_buses.contains(voice.options.bus))
         return 0;
     const VoiceId id = m_nextId++;
     if (!m_nextId)
         ++m_nextId;
-    auto& v = m_voices.emplace_back(Voice{id, std::move(sound), options});
+    voice.id = id;
+    if (voice.stream)
+        m_streams.emplace(id, voice.stream);
+    auto& v = m_voices.emplace_back(std::move(voice));
     updateRoute(v);
     return id;
 }
@@ -255,19 +265,26 @@ std::optional<VoiceState> Mixer::voice(VoiceId id) const {
     std::lock_guard lock(m_mutex);
     for (const auto& v : m_voices) {
         if (v.id == id)
-            return VoiceState{v.options, v.cursor / kSampleRate,
-                              static_cast<double>(v.sound->frames()) / kSampleRate};
+            return VoiceState{v.options, v.cursor / v.sampleRate,
+                              static_cast<double>(v.frames) / v.sampleRate, !!v.stream};
     }
     return std::nullopt;
 }
 
 bool Mixer::seek(VoiceId id, double seconds) {
-    std::lock_guard lock(m_mutex);
+    std::unique_lock lock(m_mutex);
     auto* v = findVoice(id);
-    const double frame = seconds * kSampleRate;
-    if (!v || !(frame >= 0.0 && frame < static_cast<double>(v->sound->frames())))
+    if (!v)
+        return false;
+    const double frame = seconds * v->sampleRate;
+    if (!(frame >= 0 && frame < static_cast<double>(v->frames)))
         return false;
     v->cursor = frame;
+    if (v->stream) {
+        lock.unlock();
+        pumpStreams();
+        return playing(id);
+    }
     return true;
 }
 
@@ -312,16 +329,22 @@ void Mixer::mix(float* out, std::size_t frames) {
     for (auto& v : m_voices) {
         if (v.paused)
             continue;
-        const auto& samples = v.sound->samples;
-        const auto count = v.sound->frames();
+        const auto count = v.frames;
+        auto at = [&](std::size_t frame) {
+            return v.stream ? v.stream->at(frame) : v.sound->samples.data() + 2 * frame;
+        };
         const auto length = static_cast<double>(count);
         for (std::size_t i = 0; i < frames; ++i) {
             const auto a = static_cast<std::size_t>(v.cursor);
             const auto b = a + 1 < count ? a + 1 : (v.options.loop ? 0 : a);
             const float fraction = static_cast<float>(v.cursor - static_cast<double>(a));
+            const float* first = at(a);
+            const float* second = at(b);
+            // Underflow holds position until the next game-thread refill.
+            if (!first || !second)
+                break;
             auto sample = [&](std::size_t channel) {
-                const float x = samples[2 * a + channel];
-                return x + (samples[2 * b + channel] - x) * fraction;
+                return first[channel] + (second[channel] - first[channel]) * fraction;
             };
             float left = sample(0), right = sample(1);
             if (v.options.spatial)
@@ -336,9 +359,8 @@ void Mixer::mix(float* out, std::size_t frames) {
             }
         }
     }
-    std::erase_if(m_voices, [](const Voice& v) {
-        return v.cursor >= static_cast<double>(v.sound->frames());
-    });
+    std::erase_if(m_voices,
+                  [](const Voice& v) { return v.cursor >= static_cast<double>(v.frames); });
     // Many overlapping sounds can exceed full scale; clip instead of wrapping.
     for (std::size_t i = 0; i < frames * kChannels; ++i) {
         out[i] = std::clamp(out[i], -1.0f, 1.0f);

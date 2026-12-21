@@ -68,6 +68,7 @@ struct VoiceState {
     VoiceOptions options;
     double position = 0.0; ///< Seconds in the source sound.
     double duration = 0.0;
+    bool streaming = false;
 };
 
 /// Mixes any number of playing sounds into one stereo stream.
@@ -84,6 +85,9 @@ public:
     /// Starts a sound. Returns an id for stop(), or 0 if `sound` is empty.
     VoiceId play(Sound sound, float volume = 1.0f, bool loop = false);
     VoiceId play(Sound sound, const VoiceOptions& options);
+    /// File-backed Ogg Vorbis or 16-bit PCM WAV. Call pumpStreams each game frame.
+    VoiceId playStream(const std::string& path, const VoiceOptions& options = {});
+    void pumpStreams();
     /// Changes controls and routing without restarting the sound.
     bool setVoice(VoiceId id, const VoiceOptions& options);
     [[nodiscard]] std::optional<VoiceState> voice(VoiceId id) const;
@@ -108,10 +112,14 @@ public:
     void mix(float* out, std::size_t frames);
 
 private:
+    struct Stream;
     struct Voice {
         VoiceId id = 0;
         Sound sound;
         VoiceOptions options;
+        std::shared_ptr<Stream> stream = {};
+        std::size_t frames = 0;
+        double sampleRate = kSampleRate;
         double cursor = 0.0; ///< Fractional source frame.
         double rate = 1.0;
         float left = 1.0f;
@@ -119,6 +127,10 @@ private:
         bool paused = false;
     };
 
+    VoiceId startVoice(Voice voice);
+    // Retain decoders until the game thread collects finished voices.
+    std::mutex m_pumpMutex;
+    std::map<VoiceId, std::shared_ptr<Stream>> m_streams;
     Voice* findVoice(VoiceId id);
     void updateRoute(Voice& voice) const;
     ListenerPose m_listener;

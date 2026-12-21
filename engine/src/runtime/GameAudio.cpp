@@ -161,6 +161,14 @@ void Game::bindAudioScripts() {
         if (!call.failed())
             call.push(static_cast<double>(playSound(path, options)));
     });
+    m_scripts->bind("audio", "stream", [this](ScriptCall& call) {
+        const auto path = call.string(1);
+        VoiceOptions options;
+        if (!call.isNil(2))
+            readVoice(call, options);
+        if (!call.failed())
+            call.push(static_cast<double>(m_mixer.playStream(m_assets.resolve(path), options)));
+    });
     m_scripts->bind("audio", "playing",
                     [this](ScriptCall& call) { call.push(m_mixer.playing(voiceId(call))); });
     m_scripts->bind("audio", "stop", [this](ScriptCall& call) {
@@ -196,6 +204,7 @@ void Game::bindAudioScripts() {
                                 {"paused", v.paused},
                                 {"position", state->position},
                                 {"duration", state->duration},
+                                {"streaming", state->streaming},
                                 {"spatial", v.spatial.has_value()}};
             if (v.spatial) {
                 const auto& s = *v.spatial;
