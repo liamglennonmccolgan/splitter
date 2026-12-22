@@ -141,7 +141,7 @@ Game::Game(AppConfig config, GameSettings settings)
       m_particles(std::make_unique<ParticleSystem>(m_assets)) {
     m_textures = std::make_unique<AssetCache<Texture>>(
         m_assets, [this](const std::string& path) -> std::optional<Texture> {
-            const auto bytes = m_assets.readText(path);
+            const auto bytes = m_assets.readImage(path);
             return bytes ? m_renderer.loadTexture(*bytes) : std::nullopt;
         });
     m_sounds = std::make_unique<AssetCache<Sound>>(

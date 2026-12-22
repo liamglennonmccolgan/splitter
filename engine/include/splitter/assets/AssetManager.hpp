@@ -26,6 +26,12 @@ public:
     /// Reads an asset as text or bytes. Logs and returns nullopt on failure.
     [[nodiscard]] std::optional<std::string> readText(std::string_view assetPath) const;
 
+    /// Reads an image's bytes. If the file is not there but its compressed
+    /// version is ("<assetPath>.ktx2", written by splitter_cook), reads that,
+    /// so data files keep naming the source image. The source wins when both
+    /// exist, so an edited image is never hidden by an old build output.
+    [[nodiscard]] std::optional<std::string> readImage(std::string_view assetPath) const;
+
     /// Calls `onChanged` from pollChanges() whenever the file's modification
     /// time changes. Watching a file that does not exist yet is allowed; the
     /// callback fires once it appears.

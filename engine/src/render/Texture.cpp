@@ -13,8 +13,8 @@ Texture::~Texture() {
 }
 
 Texture::Texture(Texture&& other) noexcept
-    : m_width(other.m_width), m_height(other.m_height), m_gpu(std::exchange(other.m_gpu, nullptr)) {
-}
+    : m_width(other.m_width), m_height(other.m_height), m_gpu(std::exchange(other.m_gpu, nullptr)),
+      m_format(other.m_format), m_storage(std::move(other.m_storage)) {}
 
 Texture& Texture::operator=(Texture&& other) noexcept {
     if (this != &other) {
@@ -24,6 +24,8 @@ Texture& Texture::operator=(Texture&& other) noexcept {
         m_width = other.m_width;
         m_height = other.m_height;
         m_gpu = std::exchange(other.m_gpu, nullptr);
+        m_format = other.m_format;
+        m_storage = std::move(other.m_storage);
     }
     return *this;
 }

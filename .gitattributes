@@ -7,3 +7,4 @@
 engine/src/render/shaders/generated/** linguist-generated=true
 *.otf binary
 *.ttf binary
+*.ktx2 binary

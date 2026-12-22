@@ -71,6 +71,11 @@ public:
     [[nodiscard]] std::uint32_t id() const { return m_id; }
     [[nodiscard]] int width() const { return m_width; }
     [[nodiscard]] int height() const { return m_height; }
+    /// How the GPU stores it: a compressed image becomes the best format the
+    /// GPU can sample, or RGBA8 if it has none.
+    [[nodiscard]] TextureFormat format() const { return m_format; }
+    /// GPU memory it takes, mip levels included. 0 when headless.
+    [[nodiscard]] std::size_t bytes() const { return m_bytes; }
 
 private:
     friend class Renderer3D;
@@ -80,6 +85,8 @@ private:
     std::uint32_t m_id = 0;
     int m_width = 0;
     int m_height = 0;
+    TextureFormat m_format = TextureFormat::Rgba8;
+    std::size_t m_bytes = 0;
 };
 
 /// A sky uploaded for image-based lighting (see render/Sky.hpp). Move-only, like Mesh.
@@ -377,6 +384,8 @@ public:
     [[nodiscard]] std::string backendName() const;
 
     [[nodiscard]] Mesh createMesh(MeshData data);
+    /// Uploads an image with its smaller mip levels: generated for RGBA8
+    /// pixels, or taken from a KTX2 file, which stays compressed on the GPU.
     [[nodiscard]] Texture3D createTexture(const ImageData& image);
     [[nodiscard]] Model createModel(const ModelData& data);
     [[nodiscard]] EnvironmentMap3D createEnvironment(std::shared_ptr<const EnvironmentData> data);

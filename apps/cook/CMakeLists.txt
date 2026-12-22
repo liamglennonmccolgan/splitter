@@ -1,0 +1,4 @@
+add_executable(splitter_cook_app main.cpp)
+set_target_properties(splitter_cook_app PROPERTIES OUTPUT_NAME splitter_cook)
+target_link_libraries(splitter_cook_app PRIVATE Splitter::Cook)
+splitter_set_warnings(splitter_cook_app)

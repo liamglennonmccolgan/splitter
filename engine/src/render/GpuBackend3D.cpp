@@ -237,10 +237,11 @@ public:
         if (!createPipelines() || !createSamplers()) {
             return false;
         }
-        const ImageData white{1, 1, {255, 255, 255, 255}};
-        m_white = uploadTexture(white);
-        const ImageData flat{1, 1, {128, 128, 255, 255}}; // a normal map that changes nothing
-        m_flatNormal = uploadTexture(flat);
+        const TextureData white{TextureFormat::Rgba8, 1, 1, {{255, 255, 255, 255}}};
+        m_white = uploadGpuTexture(m_device, white);
+        // A normal map that changes nothing.
+        const TextureData flat{TextureFormat::Rgba8, 1, 1, {{128, 128, 255, 255}}};
+        m_flatNormal = uploadGpuTexture(m_device, flat);
         m_shadowMap = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, detail::kShadowMapSize,
                                     detail::kShadowMapSize, true);
         m_shadowAtlas = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, kAtlasSize, kAtlasSize, true);
@@ -336,8 +337,12 @@ public:
         m_meshes.erase(it);
     }
 
-    bool createTexture(std::uint32_t id, const ImageData& image) override {
-        SDL_GPUTexture* texture = uploadTexture(image);
+    [[nodiscard]] bool supports(TextureFormat format) const override {
+        return gpuSupports(m_device, format);
+    }
+
+    bool createTexture(std::uint32_t id, const TextureData& data) override {
+        SDL_GPUTexture* texture = uploadGpuTexture(m_device, data);
         if (texture == nullptr) {
             return false;
         }
@@ -865,58 +870,6 @@ private:
         if (texture == nullptr) {
             log::error("SDL_CreateGPUTexture failed: {}", SDL_GetError());
         }
-        return texture;
-    }
-
-    /// Uploads RGBA8 pixels with a full mip chain.
-    SDL_GPUTexture* uploadTexture(const ImageData& image) {
-        if (image.width <= 0 || image.height <= 0 ||
-            image.rgba.size() < static_cast<std::size_t>(image.width * image.height * 4)) {
-            return nullptr;
-        }
-        const auto w = static_cast<std::uint32_t>(image.width);
-        const auto h = static_cast<std::uint32_t>(image.height);
-        SDL_GPUTextureCreateInfo info{};
-        info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = kColorFormat;
-        info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-        info.width = w;
-        info.height = h;
-        info.layer_count_or_depth = 1;
-        info.num_levels = static_cast<std::uint32_t>(std::bit_width(std::max(w, h)));
-        SDL_GPUTexture* texture = SDL_CreateGPUTexture(m_device, &info);
-        if (texture == nullptr) {
-            log::error("SDL_CreateGPUTexture failed: {}", SDL_GetError());
-            return nullptr;
-        }
-        SDL_GPUTransferBufferCreateInfo tinfo{};
-        tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        tinfo.size = w * h * 4;
-        SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &tinfo);
-        if (transfer == nullptr) {
-            SDL_ReleaseGPUTexture(m_device, texture);
-            return nullptr;
-        }
-        void* mapped = SDL_MapGPUTransferBuffer(m_device, transfer, false);
-        std::memcpy(mapped, image.rgba.data(), tinfo.size);
-        SDL_UnmapGPUTransferBuffer(m_device, transfer);
-
-        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        SDL_GPUTextureTransferInfo src{};
-        src.transfer_buffer = transfer;
-        SDL_GPUTextureRegion dst{};
-        dst.texture = texture;
-        dst.w = w;
-        dst.h = h;
-        dst.d = 1;
-        SDL_UploadToGPUTexture(copy, &src, &dst, false);
-        SDL_EndGPUCopyPass(copy);
-        if (info.num_levels > 1) {
-            SDL_GenerateMipmapsForGPUTexture(cmd, texture);
-        }
-        SDL_SubmitGPUCommandBuffer(cmd);
-        SDL_ReleaseGPUTransferBuffer(m_device, transfer);
         return texture;
     }
 

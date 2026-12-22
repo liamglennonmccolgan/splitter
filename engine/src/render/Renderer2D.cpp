@@ -1,12 +1,14 @@
 #include "splitter/render/Renderer2D.hpp"
 
+#include "render/TextureData.hpp"
 #include "splitter/core/Log.hpp"
 
 #include <SDL3/SDL.h>
-#include <stb_image.h>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
 
 namespace splitter {
 
@@ -87,20 +89,59 @@ std::optional<Texture> Renderer2D::createTexture(const unsigned char* rgba, int 
     return Texture(width, height, gpu);
 }
 
-std::optional<Texture> Renderer2D::loadTexture(std::string_view pngBytes) const {
-    int width = 0;
-    int height = 0;
-    int channels = 0;
-    unsigned char* pixels =
-        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(pngBytes.data()),
-                              static_cast<int>(pngBytes.size()), &width, &height, &channels, 4);
-    if (pixels == nullptr) {
-        log::error("Cannot decode image: {}", stbi_failure_reason());
+std::optional<Texture> Renderer2D::loadTexture(std::string_view bytes) const {
+    auto image = loadImage(bytes);
+    if (image && !image->ktx2.empty()) {
+        if (auto texture = createCompressedTexture(*image)) {
+            return texture;
+        }
+        image = decodeImage(bytes);
+    }
+    if (!image) {
+        log::error("Cannot decode image: not a PNG, JPEG, or Basis Universal KTX2 file");
         return std::nullopt;
     }
-    auto texture = createTexture(pixels, width, height);
-    stbi_image_free(pixels);
-    return texture;
+    return createTexture(image->rgba.data(), image->width, image->height);
+}
+
+std::optional<Texture> Renderer2D::createCompressedTexture(const ImageData& image) const {
+    if (m_renderer == nullptr) {
+        return Texture(image.width, image.height, nullptr);
+    }
+    if (m_device == nullptr) {
+        return std::nullopt;
+    }
+    auto data = detail::transcode(
+        image, [this](TextureFormat format) { return detail::gpuSupports(m_device, format); });
+    if (!data || data->format == TextureFormat::Rgba8) {
+        return std::nullopt;
+    }
+    // Sprites are drawn from the full-size level only, like uncompressed ones.
+    data->levels.resize(1);
+    SDL_GPUTexture* texels = detail::uploadGpuTexture(m_device, *data);
+    if (texels == nullptr) {
+        return std::nullopt;
+    }
+    std::shared_ptr<void> storage(texels, [device = m_device](void* texture) {
+        SDL_ReleaseGPUTexture(device, static_cast<SDL_GPUTexture*>(texture));
+    });
+    // SDL_Renderer has no compressed pixel formats, but it samples whatever
+    // GPU texture it is given.
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, texels);
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_ABGR8888);
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STATIC);
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, data->width);
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, data->height);
+    SDL_Texture* gpu = SDL_CreateTextureWithProperties(m_renderer, props);
+    SDL_DestroyProperties(props);
+    if (gpu == nullptr) {
+        log::warn("Cannot draw a compressed texture in 2D ({}); unpacking it", SDL_GetError());
+        return std::nullopt;
+    }
+    SDL_SetTextureScaleMode(gpu, SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureBlendMode(gpu, SDL_BLENDMODE_BLEND);
+    return Texture(data->width, data->height, gpu, data->format, std::move(storage));
 }
 
 void Renderer2D::beginFrame(const CameraView& camera) {

@@ -96,8 +96,9 @@ public:
     void setViewport(std::optional<Rect> pixels) { m_viewport = pixels; }
     [[nodiscard]] const std::optional<Rect>& viewport() const { return m_viewport; }
 
-    /// Decodes a PNG and uploads it. Works headless (no GPU texture is made).
-    [[nodiscard]] std::optional<Texture> loadTexture(std::string_view pngBytes) const;
+    /// Uploads a PNG, JPEG, or KTX2 file; KTX2 stays compressed if the GPU can
+    /// sample it. Works headless (no GPU texture is made).
+    [[nodiscard]] std::optional<Texture> loadTexture(std::string_view bytes) const;
     /// Uploads tightly packed RGBA8 pixels.
     [[nodiscard]] std::optional<Texture> createTexture(const unsigned char* rgba, int width,
                                                        int height) const;
@@ -142,6 +143,7 @@ public:
     [[nodiscard]] Rect visibleWorld() const;
 
 private:
+    [[nodiscard]] std::optional<Texture> createCompressedTexture(const ImageData& image) const;
     void submit();
 
     SDL_Renderer* m_renderer = nullptr;

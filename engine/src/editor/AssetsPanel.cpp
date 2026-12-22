@@ -20,7 +20,8 @@ bool hasExtension(std::string_view path, std::string_view ext) {
 }
 
 bool isImage(std::string_view path) {
-    return hasExtension(path, ".png") || hasExtension(path, ".jpg") || hasExtension(path, ".jpeg");
+    return hasExtension(path, ".png") || hasExtension(path, ".jpg") ||
+           hasExtension(path, ".jpeg") || hasExtension(path, ".ktx2");
 }
 
 /// A JSON file with an "entities" list is a scene.
@@ -51,7 +52,8 @@ void previewTooltip(Context& ctx, const AssetEntry& entry) {
         const float scale = std::min(1.0f, 256.0f / std::max(w, h));
         ImGui::Image(ImTextureRef(reinterpret_cast<ImTextureID>(texture->gpu())),
                      {w * scale, h * scale});
-        ImGui::Text("%d x %d", texture->width(), texture->height());
+        ImGui::Text("%d x %d, %s", texture->width(), texture->height(),
+                    textureFormatName(texture->format()));
     } else {
         ImGui::TextUnformatted(entry.path.c_str());
     }
