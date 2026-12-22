@@ -70,7 +70,8 @@ samples) opens its editor with `--editor`.
 - **Splines**: Edit > New Spline, or add a `Spline` component. Select one and
   click its points to move, lean (E), or widen (R) them; Shift+click adds a
   point on the path or at its end; Delete removes one. The inspector switches a
-  point between smooth, corner, and bezier.
+  point between smooth, corner, and bezier. Give an entity `SplineCopies` for a
+  row of prefabs along the path, each of which can then be changed by itself.
 - **Hierarchy**: every entity, filterable by name or component.
 - **Inspector**: every registered component and field of the selection,
   including a game's own; Add Component, and the x on a header removes one.

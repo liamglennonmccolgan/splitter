@@ -8,6 +8,7 @@
 #include <splitter/editor/Picking.hpp>
 #include <splitter/render/Components3D.hpp>
 #include <splitter/render/SplineMesh.hpp>
+#include <splitter/scene/SplineCopies.hpp>
 #include <splitter/spline/Spline.hpp>
 
 #include <doctest/doctest.h>
@@ -266,6 +267,65 @@ TEST_CASE("the editor adds, moves, and removes spline points, each undoable") {
               const Entity fresh = ed.createEntity("fresh", {});
               CHECK(ed.addComponent(fresh, "Spline"));
               CHECK(g.world().get<Spline>(fresh)->points.size() == 2);
+              checked = true;
+          }}});
+    CHECK(checked);
+}
+
+TEST_CASE("copies along a spline can be edited one by one, and undone") {
+    Fixture f("copies", true);
+    f.dir.write("post.json", R"({"name": "post", "Transform3D": {}, "MeshRenderer": {}})");
+    Game game(test::headlessConfig(*f.settings, 20), *f.settings);
+    const auto post = [](Game& g, int index) {
+        for (const Entity e : g.world().childrenOf(g.world().findByName("path"))) {
+            if (const auto* c = g.world().get<SplineCopy>(e); c != nullptr && c->index == index) {
+                return e;
+            }
+        }
+        return kNullEntity;
+    };
+    const auto count = [](Game& g) {
+        return g.world().childrenOf(g.world().findByName("path")).size();
+    };
+    bool checked = false;
+    test::runWithEditor(
+        game,
+        {{3,
+          [&](Game& g, EditorState& ed) {
+              const Entity path = g.world().findByName("path");
+              g.world().add<SplineCopies>(path).prefab = "post.json";
+              ed.commit();
+          }},
+         {5,
+          [&](Game& g, EditorState& ed) {
+              CHECK(count(g) == 5); // 8 m, every 2 m
+              ed.select(post(g, 2));
+              ed.destroy(post(g, 2));
+              CHECK(count(g) == 4);
+          }},
+         {7,
+          [&](Game& g, EditorState& ed) {
+              CHECK(count(g) == 4); // it stays gone
+              ed.undo();
+              CHECK(count(g) == 5);
+              CHECK(ed.selected() == post(g, 2));
+              g.world().get<Transform3D>(post(g, 4))->position.z = 3.0f;
+              ed.commit();
+          }},
+         {9,
+          [&](Game& g, EditorState& ed) {
+              CHECK(g.world().get<Transform3D>(post(g, 4))->position.z == 3.0f);
+              ed.play();
+          }},
+         {12, [&](Game& g, EditorState& ed) {
+              ed.stop();
+              CHECK(g.world().get<Transform3D>(post(g, 4))->position.z == doctest::Approx(3.0f));
+              ed.undo();
+              CHECK(g.world().get<Transform3D>(post(g, 4))->position.z == doctest::Approx(0.0f));
+              // A duplicate is an entity of its own, not a sixth copy.
+              const Entity twin = ed.duplicate(post(g, 1));
+              CHECK(count(g) == 6);
+              CHECK_FALSE(g.world().has<SplineCopy>(twin));
               checked = true;
           }}});
     CHECK(checked);

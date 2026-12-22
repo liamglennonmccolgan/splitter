@@ -71,6 +71,7 @@ add_library(splitter_engine
     src/script/LuaBindings.cpp
     # scene
     src/scene/Scene.cpp
+    src/scene/SplineCopies.cpp
     # net
     src/net/Transport.cpp
     src/net/Session.cpp

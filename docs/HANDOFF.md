@@ -152,10 +152,9 @@ Known flagged gaps left by step 5, any of which he might ask for:
 - Texture compression: 2D-only games unpack to RGBA8 (`SDL_Renderer` has no
   compressed formats); textures set only from Lua need a `cook.json` rule;
   HDR skies are not compressed. Verified on Vulkan; ASTC only by unpacking.
-- Splines: `bend` only bends a model where it has vertices; `repeat` makes one
-  mesh (no instancing, no per-copy scripts); no junctions between roads; roads
-  do not mold the ground under them (terrain is next); `loop`
-  on an open path teleports.
+- Splines: no junctions between roads; roads do not mold the ground under them
+  (terrain is next); `loop` on an open path teleports; a copy that anything
+  moves, even a script that spins it, stops following its path.
 - Lighting: software and web paths get tonemapping, spot lights and sky
   light only (no point or spot shadows, bloom, SSAO).
 - Particles: CPU only, no soft or lit particles, no sub-emitters or trails,

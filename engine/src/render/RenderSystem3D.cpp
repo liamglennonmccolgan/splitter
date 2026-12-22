@@ -214,7 +214,7 @@ const Model* RenderAssets3D::model(World& world, Entity entity) {
     if (version == 0) {
         return nullptr; // no spline to follow (yet)
     }
-    const bool copies = mesh->shape == "bend" || mesh->shape == "repeat";
+    const bool copies = mesh->shape == "bend";
     const Model* source = copies ? model(renderer->mesh) : nullptr;
     if (copies && source == nullptr) {
         return nullptr;

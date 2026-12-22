@@ -11,7 +11,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace splitter;
 
@@ -132,38 +136,41 @@ TEST_CASE("widths widen a road, and a finer angle makes more cross-sections") {
     CHECK(fine[0].triangleCount() > coarse[0].triangleCount() * 2);
 }
 
-TEST_CASE("models bend along a path or stand in a row") {
+TEST_CASE("any model bends along a path, cut finely enough to follow it") {
     const std::vector<MeshData> cube{primitives::box()};
     SplineMesh mesh;
     mesh.shape = "bend";
     const SplineCurve straight(line({0, 0, 0}, {0, 0, -10}));
     auto bent = buildSplineMesh(mesh, straight, cube);
     REQUIRE(bent.size() == 1);
-    CHECK(bent[0].triangleCount() == 12 * 10); // a 1 m model, ten times
+    CHECK(bent[0].triangleCount() == 12 * 10); // a 1 m model, ten times, uncut
     CHECK(volume(bent[0]) == doctest::Approx(10.0f));
     checkFacing(bent[0]);
-    checkFacing(buildSplineMesh(mesh, SplineCurve(bendy()), cube)[0]);
 
-    mesh.shape = "repeat";
-    mesh.spacing = 3.0f; // 10 m fits 3 gaps, so 4 posts
-    mesh.scale = {0.2f, 1.0f, 0.2f};
-    mesh.offset = {0.0f, 0.5f};
-    const auto posts = buildSplineMesh(mesh, straight, cube);
-    CHECK(posts[0].triangleCount() == 12 * 4);
-    CHECK(posts[0].bounds.min.y == doctest::Approx(0.0f));
-    CHECK(posts[0].bounds.min.z == doctest::Approx(-10.1f));
-    CHECK(volume(posts[0]) == doctest::Approx(4.0f * 0.04f));
+    // One plain cube stretched over the whole of a winding path still follows
+    // it: it is the 1 m square swept along, as a road of that size would be.
+    const SplineCurve winding(bendy());
+    mesh.spacing = winding.length();
+    bent = buildSplineMesh(mesh, winding, cube);
+    checkFacing(bent[0]);
+    SplineMesh road;
+    road.size = {1.0f, 1.0f};
+    road.offset = {0.0f, 0.5f};
+    const auto swept = buildSplineMesh(road, winding, {});
+    CHECK(volume(bent[0]) == doctest::Approx(volume(swept[0])).epsilon(0.001));
+    CHECK(length(bent[0].bounds.min - swept[0].bounds.min) < 0.001f);
+    CHECK(length(bent[0].bounds.max - swept[0].bounds.max) < 0.001f);
 
-    // On a slope, copies lean with the path unless told to stand upright.
-    const SplineCurve slope(line({0, 0, 0}, {0, 10, -10}));
-    mesh.offset = {};
-    mesh.scale = {1.0f, 1.0f, 1.0f};
-    CHECK(buildSplineMesh(mesh, slope, cube)[0].bounds.min.y < -0.6f);
-    mesh.upright = true;
-    CHECK(buildSplineMesh(mesh, slope, cube)[0].bounds.min.y == doctest::Approx(-0.5f));
+    // Around a sharp corner it is mitered.
+    Spline corner;
+    corner.mode = "corner";
+    corner.points = {{0, 0, 0}, {0, 0, -10}, {10, 0, -10}};
+    mesh.spacing = 20.0f;
+    bent = buildSplineMesh(mesh, SplineCurve(corner), cube);
+    checkFacing(bent[0]);
+    CHECK(volume(bent[0]) == doctest::Approx(20.0f));
+    CHECK(bent[0].bounds.min.z == doctest::Approx(-10.5f));
 
-    // One piece per copy, for moving colliders.
-    CHECK(buildSplineMesh(mesh, straight, cube, true).size() == 4);
     mesh.spacing = 0.00001f;
     CHECK(buildSplineMesh(mesh, straight, cube)[0].triangleCount() <= 12u * 5000u);
 }
@@ -223,6 +230,149 @@ TEST_CASE("a moving body can have a bent shape") {
     CHECK(world.get<Transform3D>(e)->position.y < 4.5f);
 }
 
+namespace {
+
+/// Every way a body can move, and a mass that nothing here can budge.
+constexpr const char* kMotions[] = {"static", "kinematic", "dynamic"};
+
+void freeze(RigidBody& body) {
+    body.gravityScale = 0.0f;
+    body.mass = 1e7f;
+}
+void freeze(RigidBody2D& body) {
+    body.gravityScale = 0.0f;
+    body.mass = 1e7f;
+}
+
+/// An S-shaped path with a slope, as a road, tube, gutter, bent model, or strip.
+Entity windingBody(World& world, const std::string& shape, const std::string& motion) {
+    const Entity e = world.create("path");
+    world.add<Transform3D>(e);
+    Spline s;
+    s.points = {{0, 1, 4}, {1.5f, 0.6f, 0}, {-1, 0.3f, -4}, {0, 0, -8}};
+    s.rolls = {0.0f, 0.2f, -0.2f, 0.0f};
+    world.add<Spline>(e, s);
+    SplineMesh mesh;
+    mesh.shape = shape == "strip" ? "road" : shape;
+    mesh.size = {2.0f, shape == "strip" ? 0.0f : 0.5f};
+    mesh.outline = {{-1, 0},      {1, 0},        {1, 1},     {0.7f, 1},
+                    {0.7f, 0.2f}, {-0.7f, 0.2f}, {-0.7f, 1}, {-1, 1}};
+    world.add<SplineMesh>(e, mesh);
+    world.add<MeshRenderer>(e);
+    world.add<Collider>(e).shape = "mesh";
+    RigidBody body;
+    body.motion = motion;
+    freeze(body);
+    world.add<RigidBody>(e, body);
+    return e;
+}
+
+} // namespace
+
+TEST_CASE("a 3D spline collider is the same shape however its body moves") {
+    for (const char* shape : {"road", "tube", "outline", "bend", "strip"}) {
+        INFO(std::string(shape));
+        std::vector<float> hits[3];
+        std::vector<Vec3> paths[3];
+        for (int m = 0; m < 3; ++m) {
+            World world;
+            PhysicsWorld physics;
+            windingBody(world, shape, kMotions[m]);
+            const Entity ball = world.create("ball");
+            world.add<Transform3D>(ball).position = {0.1f, 2.5f, 3.5f};
+            Collider c;
+            c.shape = "sphere";
+            c.radius = 0.25f;
+            world.add<Collider>(ball, c);
+            world.add<RigidBody>(ball);
+            physics.step(world, 1e-4f);
+            // Feel it all over from above, from below, and from the side.
+            for (float x = -3.03f; x < 3.0f; x += 0.2f) {
+                for (float z = -8.51f; z < 4.5f; z += 0.4f) {
+                    for (const auto& [from, to] : {std::pair{Vec3{x, 5, z}, Vec3{0, -1, 0}},
+                                                   std::pair{Vec3{x, -5, z}, Vec3{0, 1, 0}},
+                                                   std::pair{Vec3{-5, x, z}, Vec3{1, 0, 0}}}) {
+                        const auto hit = physics.raycast(from, to, 10.0f, ball);
+                        hits[m].push_back(hit ? hit->distance : -1.0f);
+                    }
+                }
+            }
+            for (int i = 0; i < 90; ++i) {
+                physics.step(world, kDt);
+                paths[m].push_back(world.get<Transform3D>(ball)->position);
+            }
+        }
+        CHECK(std::count_if(hits[0].begin(), hits[0].end(), [](float d) { return d > 0.0f; }) >
+              200);
+        for (int m = 1; m < 3; ++m) {
+            INFO(std::string(kMotions[m]));
+            float worstHit = 0.0f;
+            for (std::size_t i = 0; i < hits[0].size(); ++i) {
+                worstHit = std::max(worstHit, std::abs(hits[m][i] - hits[0][i]));
+            }
+            CHECK(worstHit < 0.001f);
+            float worstStep = 0.0f;
+            for (std::size_t i = 0; i < paths[0].size(); ++i) {
+                worstStep = std::max(worstStep, length(paths[m][i] - paths[0][i]));
+            }
+            CHECK(worstStep < 0.02f); // the ball rolls the same way down it
+        }
+    }
+}
+
+TEST_CASE("nothing catches on the seams of a 3D spline collider") {
+    for (const char* shape : {"road", "bend", "strip"}) {
+        for (const char* motion : kMotions) {
+            INFO((std::string(shape) + ", " + motion));
+            World world;
+            PhysicsWorld physics;
+            const Entity track = windingBody(world, shape, motion);
+            Spline& s = *world.get<Spline>(track);
+            s = Spline{};
+            s.mode = "corner";
+            for (int i = 0; i <= 40; ++i) { // flat, in many pieces
+                s.points.push_back({0.0f, 0.0f, static_cast<float>(i) * -0.5f});
+                s.widths.push_back(i % 2 == 0 ? 1.0f : 1.01f);
+            }
+            world.get<Collider>(track)->friction = 0.0f;
+            const Entity puck = world.create("puck");
+            const float top = std::string(shape) == "bend" ? 0.5f : 0.0f;
+            world.add<Transform3D>(puck).position = {0.0f, top + 0.26f, -1.0f};
+            Collider c;
+            c.size = {0.5f, 0.5f, 0.5f};
+            c.friction = 0.0f;
+            world.add<Collider>(puck, c);
+            RigidBody body;
+            body.velocity = {0.0f, 0.0f, -8.0f};
+            world.add<RigidBody>(puck, body);
+            for (int i = 0; i < 120; ++i) {
+                physics.step(world, kDt);
+            }
+            CHECK(world.get<Transform3D>(puck)->position.y ==
+                  doctest::Approx(top + 0.25f).epsilon(0.05));
+            CHECK(world.get<RigidBody>(puck)->velocity.z == doctest::Approx(-8.0f).epsilon(0.12));
+        }
+    }
+}
+
+TEST_CASE("a moving bent model rests on a triangle mesh floor") {
+    World world;
+    PhysicsWorld physics;
+    const Entity floor = world.create("floor");
+    world.add<Transform3D>(floor).scale = {30, 1, 30};
+    world.add<MeshRenderer>(floor).mesh = "plane";
+    world.add<Collider>(floor).shape = "mesh";
+    const Entity e = windingBody(world, "bend", "dynamic");
+    world.get<Spline>(e)->rolls.clear();
+    world.get<Transform3D>(e)->position.y = 2.0f;
+    *world.get<RigidBody>(e) = RigidBody{};
+    for (int i = 0; i < 240; ++i) {
+        physics.step(world, kDt);
+    }
+    CHECK(world.get<Transform3D>(e)->position.y > -1.0f);
+    CHECK(world.get<Transform3D>(e)->position.y < 1.0f);
+}
+
 TEST_CASE("agents walk up a spline mesh") {
     World world;
     NavWorld nav;
@@ -236,7 +386,7 @@ TEST_CASE("agents walk up a spline mesh") {
     CHECK(path->back().y > 3.0f);
 }
 
-TEST_CASE("ribbons and fills cover the right area, solid side on the left") {
+TEST_CASE("ribbons and fills cover the right area") {
     Spline square;
     square.mode = "corner";
     square.closed = true;
@@ -250,27 +400,16 @@ TEST_CASE("ribbons and fills cover the right area, solid side on the left") {
         }
         return area;
     };
-    const auto outlined = [](const Shape2D& s) {
-        float area = 0.0f;
-        for (const auto& loop : s.edges) {
-            area += signedArea(loop);
-        }
-        return area;
-    };
     for (int pass = 0; pass < 2; ++pass) {
         const SplineCurve c(square);
         CHECK(covered(buildFill(c)) == doctest::Approx(100.0f));
         CHECK(covered(buildFill(c, 1.0f)) == doctest::Approx(144.0f));
-        CHECK(outlined(buildFill(c, 1.0f)) == doctest::Approx(144.0f));
         const Shape2D ribbon = buildRibbon(c, 2.0f);
-        CHECK(ribbon.edges.size() == 2);
         CHECK(covered(ribbon) == doctest::Approx(80.0f)); // 12 x 12 less 8 x 8
-        CHECK(outlined(ribbon) == doctest::Approx(80.0f));
         std::reverse(square.points.begin(), square.points.end());
     }
     const Shape2D open = buildRibbon(SplineCurve(line({0, 0, 0}, {5, 0, 0})), 2.0f);
-    CHECK(open.edges.size() == 1);
-    CHECK(outlined(open) == doctest::Approx(10.0f));
+    CHECK(covered(open) == doctest::Approx(10.0f));
 }
 
 namespace {
@@ -365,4 +504,107 @@ TEST_CASE("2D characters walk over spline ground, and spline triggers notice the
     CHECK(world.get<Transform2D>(hero)->position.y > 0.5f);
     CHECK(grounded > 200);
     CHECK(entered);
+}
+
+TEST_CASE("a 2D spline collider is the same shape however its body moves") {
+    for (const bool filled : {false, true}) {
+        INFO(filled);
+        std::vector<float> hits[3];
+        std::vector<Vec2> paths[3];
+        for (int m = 0; m < 3; ++m) {
+            World world;
+            PhysicsWorld2D physics;
+            const Entity hill = world.create("hill");
+            world.add<Transform2D>(hill);
+            Spline s;
+            s.points = {{-8, 3, 0}, {-3, 0.5f, 0}, {1, 1.2f, 0}, {5, 0, 0}, {9, 0, 0}};
+            world.add<Spline>(hill, s);
+            SplineShape2D shape;
+            shape.width = 0.4f;
+            shape.filled = filled;
+            world.add<SplineShape2D>(hill, shape);
+            world.add<Collider2D>(hill).shape = "spline";
+            RigidBody2D body;
+            body.motion = kMotions[m];
+            freeze(body);
+            world.add<RigidBody2D>(hill, body);
+            const Entity crate = world.create("crate");
+            world.add<Transform2D>(crate).position = {-6.5f, 4.0f};
+            Collider2D c;
+            c.size = {0.5f, 0.5f};
+            c.friction = 0.0f;
+            world.add<Collider2D>(crate, c);
+            world.add<RigidBody2D>(crate);
+            physics.step(world, 1e-4f);
+            for (float x = -8.97f; x < 9.5f; x += 0.05f) {
+                for (const auto& [from, to] :
+                     {std::pair{Vec2{x, 9}, Vec2{0, -1}}, std::pair{Vec2{x, -9}, Vec2{0, 1}}}) {
+                    const auto hit = physics.raycast(from, to, 20.0f, crate);
+                    hits[m].push_back(hit ? hit->distance : -1.0f);
+                }
+            }
+            for (int i = 0; i < 120; ++i) {
+                physics.step(world, kDt);
+                paths[m].push_back(world.get<Transform2D>(crate)->position);
+            }
+        }
+        CHECK(paths[0].back().x > -4.0f); // it slid down
+        for (int m = 1; m < 3; ++m) {
+            INFO(std::string(kMotions[m]));
+            float worstHit = 0.0f;
+            for (std::size_t i = 0; i < hits[0].size(); ++i) {
+                worstHit = std::max(worstHit, std::abs(hits[m][i] - hits[0][i]));
+            }
+            CHECK(worstHit < 0.001f);
+            float worstStep = 0.0f;
+            for (std::size_t i = 0; i < paths[0].size(); ++i) {
+                const Vec2 d = paths[m][i] - paths[0][i];
+                worstStep = std::max(worstStep, std::hypot(d.x, d.y));
+            }
+            CHECK(worstStep < 0.02f);
+        }
+    }
+}
+
+TEST_CASE("nothing catches on the seams of a 2D spline collider") {
+    for (const char* motion : kMotions) {
+        INFO(std::string(motion));
+        World world;
+        PhysicsWorld2D physics;
+        const Entity track = world.create("track");
+        world.add<Transform2D>(track);
+        Spline s;
+        s.mode = "corner"; // flat, with a seam at every point
+        for (int i = 0; i <= 60; ++i) {
+            s.points.push_back({static_cast<float>(i) * 0.5f, 0.0f, 0.0f});
+        }
+        s.widths.assign(s.points.size(), 1.0f);
+        for (std::size_t i = 0; i < s.widths.size(); i += 2) {
+            s.widths[i] = 1.0001f;
+        }
+        world.add<Spline>(track, s);
+        SplineShape2D shape;
+        shape.width = 1.0f;
+        world.add<SplineShape2D>(track, shape);
+        Collider2D ice;
+        ice.shape = "spline";
+        ice.friction = 0.0f;
+        world.add<Collider2D>(track, ice);
+        RigidBody2D body;
+        body.motion = motion;
+        freeze(body);
+        world.add<RigidBody2D>(track, body);
+        const Entity puck = world.create("puck");
+        world.add<Transform2D>(puck).position = {1.0f, 0.76f};
+        Collider2D c;
+        c.size = {0.5f, 0.5f};
+        c.friction = 0.0f;
+        world.add<Collider2D>(puck, c);
+        world.add<RigidBody2D>(puck).velocity = {8.0f, 0.0f};
+        for (int i = 0; i < 180; ++i) {
+            physics.step(world, kDt);
+        }
+        CHECK(world.get<RigidBody2D>(puck)->velocity.x == doctest::Approx(8.0f).epsilon(0.01));
+        CHECK(world.get<Transform2D>(puck)->position.y == doctest::Approx(0.75f).epsilon(0.02));
+    }
 }

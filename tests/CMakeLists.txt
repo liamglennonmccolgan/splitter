@@ -41,6 +41,7 @@ add_executable(splitter_tests
     runtime/test_spline_game.cpp
     audio/test_audio.cpp
     script/test_script.cpp
+    scene/test_spline_copies.cpp
     scene/test_scene.cpp
     scene/test_prefabs.cpp
     scene/test_hierarchy_scenes.cpp

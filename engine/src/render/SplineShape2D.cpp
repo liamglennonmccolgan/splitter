@@ -33,26 +33,15 @@ Shape2D buildRibbon(const SplineCurve& curve, float width) {
         return shape;
     }
     const std::vector<Ring> rings = ringsAlong(curve, kMaxAngle);
-    std::vector<Vec2> left;
-    std::vector<Vec2> right;
     for (std::size_t i = 0; i < rings.size(); ++i) {
         const SplineSample& s = rings[i].sample;
         const float half = 0.5f * width * s.width;
-        left.push_back(beside(rings[i], half));
-        right.push_back(beside(rings[i], -half));
-        shape.points.insert(shape.points.end(), {left.back(), right.back()});
+        shape.points.insert(shape.points.end(), {beside(rings[i], half), beside(rings[i], -half)});
         shape.uvs.insert(shape.uvs.end(), {Vec2{s.distance, 0.0f}, Vec2{s.distance, 1.0f}});
         if (i > 0 && s.distance != rings[i - 1].sample.distance) {
             const auto b = static_cast<std::uint32_t>(2 * i);
             shape.indices.insert(shape.indices.end(), {b - 2, b - 1, b + 1, b - 2, b + 1, b});
         }
-    }
-    std::reverse(left.begin(), left.end());
-    if (curve.closed()) {
-        shape.edges = {std::move(right), std::move(left)};
-    } else {
-        right.insert(right.end(), left.begin(), left.end());
-        shape.edges = {std::move(right)};
     }
     return shape;
 }
@@ -84,7 +73,6 @@ Shape2D buildFill(const SplineCurve& curve, float grow) {
         shape.uvs.push_back({p.x, -p.y});
     }
     shape.indices = triangulate(shape.points);
-    shape.edges = {shape.points};
     return shape;
 }
 

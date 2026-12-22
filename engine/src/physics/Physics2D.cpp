@@ -6,6 +6,7 @@
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/SplineMesh.hpp"
+#include "splitter/spline/Polygon.hpp"
 
 #include <box2d/box2d.h>
 
@@ -130,8 +131,73 @@ struct BodyKey {
     }
 };
 
+/// One convex piece of a spline's shape.
+struct SplinePiece {
+    /// Directions its outer surface faces, as {from, extent} in radians,
+    /// counter-clockwise: its outer sides, and the fans at their outer corners.
+    std::vector<Vec2> facing;
+
+    [[nodiscard]] bool faces(float angle) const {
+        constexpr float kSlack = degreesToRadians(2.0f);
+        return std::any_of(facing.begin(), facing.end(), [&](Vec2 range) {
+            float turn = std::fmod(angle - range.x + kSlack, 2.0f * kPi);
+            turn = turn < 0.0f ? turn + 2.0f * kPi : turn;
+            return turn <= range.y + 2.0f * kSlack;
+        });
+    }
+};
+
+/// Splits a shape's triangles into convex pieces Box2D can use.
+std::vector<std::pair<std::vector<b2Vec2>, SplinePiece>> splinePieces(const Shape2D& shape) {
+    const auto parts = convexParts(shape.points, shape.indices, B2_MAX_POLYGON_VERTICES);
+    using Side = std::pair<std::uint32_t, std::uint32_t>;
+    std::set<Side> sides;
+    for (const auto& part : parts) {
+        for (std::size_t i = 0; i < part.size(); ++i) {
+            sides.insert({part[i], part[(i + 1) % part.size()]});
+        }
+    }
+    // Sides that no other piece shares are the surface.
+    const auto facingOf = [&](const Side& side) {
+        const Vec2 d = shape.points[side.second] - shape.points[side.first];
+        return std::atan2(-d.x, d.y); // to the right of a counter-clockwise side
+    };
+    std::multimap<std::uint32_t, float> arriving; // corner -> facing of the side ending there
+    std::multimap<std::uint32_t, float> leaving;
+    for (const Side& side : sides) {
+        if (!sides.contains({side.second, side.first})) {
+            leaving.emplace(side.first, facingOf(side));
+            arriving.emplace(side.second, facingOf(side));
+        }
+    }
+    std::vector<std::pair<std::vector<b2Vec2>, SplinePiece>> out;
+    for (const auto& part : parts) {
+        auto& [corners, piece] = out.emplace_back();
+        for (std::size_t i = 0; i < part.size(); ++i) {
+            const Side side{part[i], part[(i + 1) % part.size()]};
+            corners.push_back(toB2(shape.points[part[i]]));
+            if (!sides.contains({side.second, side.first})) {
+                piece.facing.push_back({facingOf(side), 0.0f});
+            }
+            const auto [in, inEnd] = arriving.equal_range(part[i]);
+            const auto [first, last] = leaving.equal_range(part[i]);
+            for (auto a = in; a != inEnd; ++a) {
+                for (auto b = first; b != last; ++b) {
+                    const float turn = std::remainder(b->second - a->second, 2.0f * kPi);
+                    if (turn > 0.0f) { // sticks out
+                        piece.facing.push_back({a->second, turn});
+                    }
+                }
+            }
+        }
+    }
+    return out;
+}
+
 struct BodyRecord : Owner {
     b2BodyId id = b2_nullBodyId;
+    /// Spline colliders only. Their shapes point here.
+    std::vector<std::unique_ptr<SplinePiece>> pieces;
     BodyKey key;
     /// The transform and velocity as last written by physics, to tell when
     /// game code moved the entity itself.
@@ -215,6 +281,7 @@ struct PhysicsWorld2D::Impl {
         b2WorldDef def = b2DefaultWorldDef();
         def.gravity = {0.0f, -9.81f};
         handle = b2CreateWorld(&def);
+        b2World_SetPreSolveCallback(handle, ignoreSeams, ignoreSeamHits, nullptr);
     }
     ~Impl() { b2DestroyWorld(handle); }
     Impl(const Impl&) = delete;
@@ -238,70 +305,58 @@ struct PhysicsWorld2D::Impl {
         return record != nullptr ? record->entity : kNullEntity;
     }
 
-    /// Fixed and moved-by-code bodies get smooth outlines, which nothing can
-    /// catch on. Simulated bodies need an inside to weigh, and triggers one to
-    /// be in, so those get triangles.
-    static bool addSplineShapes(World& world, Entity e, const BodyRecord& record,
-                                const b2ShapeDef& def) {
+    /// Builds a spline's shape out of solid convex pieces, the same for every
+    /// kind of body. Each piece knows which way its outer surface faces, so
+    /// ignoreSeams can drop contacts with the sides where pieces meet.
+    static bool addSplineShapes(World& world, Entity e, BodyRecord& record, b2ShapeDef def) {
         const Collider2D& c = record.key.collider;
-        const Shape2D shape = splineColliderShape(world, e, c.radius);
-        const auto place = [&](Vec2 p) {
-            return b2Vec2{(p.x + c.offset.x) * record.key.scale.x,
-                          (p.y + c.offset.y) * record.key.scale.y};
-        };
-        const bool solidInside = c.trigger || record.key.motion == b2_dynamicBody;
-        int made = 0;
-        if (solidInside) {
+        Shape2D shape = splineColliderShape(world, e, c.radius);
+        for (Vec2& p : shape.points) {
+            p = {(p.x + c.offset.x) * record.key.scale.x, (p.y + c.offset.y) * record.key.scale.y};
+        }
+        if (record.key.scale.x * record.key.scale.y < 0.0f) { // mirrored
             for (std::size_t i = 0; i + 2 < shape.indices.size(); i += 3) {
-                const b2Vec2 corners[3] = {place(shape.points[shape.indices[i]]),
-                                           place(shape.points[shape.indices[i + 1]]),
-                                           place(shape.points[shape.indices[i + 2]])};
-                const b2Hull hull = b2ComputeHull(corners, 3);
-                if (hull.count == 3) { // else a sliver
-                    const b2Polygon triangle = b2MakePolygon(&hull, 0.0f);
-                    b2CreatePolygonShape(record.id, &def, &triangle);
-                    ++made;
-                }
+                std::swap(shape.indices[i + 1], shape.indices[i + 2]);
             }
         }
-        const bool mirrored = record.key.scale.x * record.key.scale.y < 0.0f;
-        for (std::size_t k = 0; !solidInside && k < shape.edges.size(); ++k) {
-            // Box2D wants points a little apart, and at least four of them.
-            constexpr float kApart = 0.01f;
-            std::vector<b2Vec2> points;
-            for (const Vec2 p : shape.edges[k]) {
-                const b2Vec2 at = place(p);
-                if (points.empty() || b2Distance(points.back(), at) > kApart) {
-                    points.push_back(at);
-                }
+        record.pieces.clear();
+        def.enablePreSolveEvents = true;
+        for (auto& [corners, piece] : splinePieces(shape)) {
+            const b2Hull hull = b2ComputeHull(corners.data(), static_cast<int>(corners.size()));
+            if (hull.count < 3) {
+                continue; // a sliver
             }
-            while (points.size() > 1 && b2Distance(points.front(), points.back()) <= kApart) {
-                points.pop_back();
-            }
-            if (points.size() < 3) {
-                continue;
-            }
-            if (points.size() == 3) {
-                points.push_back(b2Lerp(points[2], points[0], 0.5f));
-            }
-            if (mirrored) {
-                std::reverse(points.begin(), points.end());
-            }
-            b2ChainDef chain = b2DefaultChainDef();
-            chain.points = points.data();
-            chain.pointCount = static_cast<int>(points.size());
-            chain.isLoop = true;
-            chain.materials = &def.material;
-            chain.materialCount = 1;
-            chain.filter = def.filter;
-            chain.enableSensorEvents = def.enableSensorEvents;
-            b2CreateChain(record.id, &chain);
-            ++made;
+            const b2Polygon polygon = b2MakePolygon(&hull, 0.0f);
+            record.pieces.push_back(std::make_unique<SplinePiece>(std::move(piece)));
+            def.userData = record.pieces.back().get();
+            b2CreatePolygonShape(record.id, &def, &polygon);
         }
-        if (made == 0) {
+        if (record.pieces.empty()) {
             log::warn("Collider2D spline on '{}' needs a spline with a length", world.nameOf(e));
         }
-        return made > 0;
+        return !record.pieces.empty();
+    }
+
+    /// Whether a contact on `shape` pushing toward `normal` (world space, out of
+    /// the shape) is with its outer surface.
+    static bool onSurface(b2ShapeId shape, b2Vec2 normal) {
+        const auto* piece = static_cast<const SplinePiece*>(b2Shape_GetUserData(shape));
+        if (piece == nullptr) {
+            return true;
+        }
+        const b2Vec2 local = b2InvRotateVector(b2Body_GetRotation(b2Shape_GetBody(shape)), normal);
+        return piece->faces(std::atan2(local.y, local.x));
+    }
+
+    /// Box2D calls these while stepping: they only read.
+    static void ignoreSeams(b2ShapeId a, b2ShapeId b, b2Manifold* manifold, void* /*context*/) {
+        if (!onSurface(a, manifold->normal) || !onSurface(b, b2Neg(manifold->normal))) {
+            manifold->pointCount = 0;
+        }
+    }
+    static bool ignoreSeamHits(b2ShapeId a, b2ShapeId b, b2Pos /*point*/, b2Vec2 normal,
+                               void* /*context*/) {
+        return onSurface(a, normal) && onSurface(b, b2Neg(normal));
     }
 
     bool addShapes(World& world, Entity e, BodyRecord& record) {

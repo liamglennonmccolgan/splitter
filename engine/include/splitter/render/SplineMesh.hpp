@@ -1,7 +1,6 @@
 #pragma once
-// Geometry built along splines: roads, walls, tubes, bent models, and rows of
-// copies in 3D, and ribbons and filled shapes in 2D. The same geometry is
-// drawn, collided with, and walked on.
+// Geometry built along splines: roads, walls, tubes, and bent models in 3D, and ribbons and filled
+// shapes in 2D. The same geometry is drawn, collided with, and walked on.
 
 #include "splitter/assets/AssetCache.hpp"
 #include "splitter/core/Math3D.hpp"
@@ -37,22 +36,21 @@ struct SplineMesh {
     /// "tube": round, `size.x` wide and `size.y` high, centered on the path.
     /// "outline": the closed shape in `outline`, swept along the path.
     /// "bend": the MeshRenderer's model, repeated end to end along its Z axis
-    ///     and bent to the path. It bends only where it has vertices.
-    /// "repeat": straight copies of the MeshRenderer's model (posts, trees, lamps).
+    ///     and bent to the path. It is cut finely enough to follow every curve,
+    ///     so any model will do.
+    /// For rows of separate things (posts, trees, lamps), see SplineCopies.
     std::string shape = "road";
     Vec2 size{4.0f, 0.2f};
     /// Points across the path for "outline": x to the right, y up.
     std::vector<Vec2> outline;
     /// Moves the shape across the path: x to the right, y up.
     Vec2 offset;
-    /// "bend" and "repeat": meters from one copy to the next, adjusted a little
-    /// so they fit the path evenly. 0 uses the model's own length.
+    /// "bend": meters each length of the model covers, adjusted a little so they
+    /// fit the path evenly. 0 uses the model's own length.
     float spacing = 0.0f;
-    /// "bend" and "repeat": scales the model first.
+    /// "bend": scales the model first.
     Vec3 scale{1.0f, 1.0f, 1.0f};
-    /// "repeat": copies stand upright and only turn with the path.
-    bool upright = false;
-    /// Closes the ends of an open path (not for "bend" and "repeat").
+    /// Closes the ends of an open path (not for "bend").
     bool caps = true;
     /// Most the path may turn between two cross-sections: smaller is rounder
     /// and has more triangles. Degrees in data files.
@@ -84,26 +82,36 @@ void registerSplineRenderComponents(ComponentRegistry& registry);
 
 // --- 3D ------------------------------------------------------------------------------
 
-/// Builds a SplineMesh's triangles along `curve`. "bend" and "repeat" return one
-/// mesh per entry of `source` (a model's parts); the others return one mesh
-/// and ignore `source`. With `pieces`, the result is cut into short lengths and
-/// single copies instead, which are close to convex (for moving colliders).
-[[nodiscard]] std::vector<MeshData> buildSplineMesh(const SplineMesh& mesh,
-                                                    const SplineCurve& curve,
-                                                    std::span<const MeshData> source,
-                                                    bool pieces = false);
+/// Builds a SplineMesh's triangles along `curve`. "bend" returns one mesh per
+/// entry of `source` (a model's parts); the others return one mesh and ignore
+/// `source`.
+[[nodiscard]] std::vector<MeshData>
+buildSplineMesh(const SplineMesh& mesh, const SplineCurve& curve, std::span<const MeshData> source);
+
+/// What a collider shaped by a SplineMesh is made of. It is the same whether
+/// the body is static, kinematic, or dynamic.
+struct SplineSolid {
+    std::vector<MeshData> pieces;
+    /// True: each piece is convex and solid (roads, tubes, outlines). False:
+    /// the pieces' triangles themselves (bent models and flat strips).
+    bool convex = false;
+};
+[[nodiscard]] SplineSolid buildSplineSolid(const SplineMesh& mesh, const SplineCurve& curve,
+                                           std::span<const MeshData> source);
 
 /// A number that changes whenever the mesh an entity's SplineMesh makes would
 /// (except when a model file reloads). 0 if it makes none: no SplineMesh, or
 /// no spline.
 [[nodiscard]] std::uint64_t splineMeshVersion(World& world, Entity entity);
 
-/// The mesh for an entity's SplineMesh, in the entity's own space. `load` turns
-/// the MeshRenderer's mesh name into a model's parts. Empty if it makes none.
-[[nodiscard]] std::vector<MeshData>
-entitySplineMesh(World& world, Entity entity,
-                 const std::function<std::vector<MeshData>(std::string_view name)>& load,
-                 bool pieces = false);
+/// Turns a MeshRenderer's mesh name into a model's parts.
+using ModelLoader = std::function<std::vector<MeshData>(std::string_view name)>;
+/// The mesh for an entity's SplineMesh, in the entity's own space. Empty if it
+/// makes none.
+[[nodiscard]] std::vector<MeshData> entitySplineMesh(World& world, Entity entity,
+                                                     const ModelLoader& load);
+/// What its collider is made of, in the same space.
+[[nodiscard]] SplineSolid entitySplineSolid(World& world, Entity entity, const ModelLoader& load);
 
 // --- 2D ------------------------------------------------------------------------------
 
@@ -113,8 +121,6 @@ struct Shape2D {
     std::vector<Vec2> points;
     std::vector<Vec2> uvs;
     std::vector<std::uint32_t> indices;
-    /// Outlines with the solid side on their left.
-    std::vector<std::vector<Vec2>> edges;
 };
 
 /// A ribbon `width` wide along a path.

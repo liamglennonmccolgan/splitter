@@ -1096,15 +1096,29 @@ carry any number of things.
   that carries characters. On an open path `loop` jumps back to the start, so
   use `pingpong` for platforms.
 - **`SplineMesh`** (3D) replaces the shape of the entity's `MeshRenderer`: a
-  `road` (or a wall), a `tube`, an `outline` swept along the path, a model bent
-  to it (`bend`), or copies in a row (`repeat`). The material stays the
+  `road` (or a wall), a `tube`, an `outline` swept along the path, or a model bent
+  to it (`bend`). Models are cut as they bend, so a plain box follows a curve
+  as well as a finely divided one. The material stays the
   MeshRenderer's. A `Collider` of shape `mesh` or `convex` with no mesh of its
-  own is solid in the same shape, and the navmesh walks on it. Bodies that move
-  under physics get convex pieces. Copies are one mesh, not separate entities.
+  own is solid in the same shape, and the navmesh walks on it.
+- **`SplineCopies`** (`scene/SplineCopies.hpp`, 2D and 3D) keeps a row of prefab
+  instances along a path: posts, lamps, trees, coins. Each is an ordinary child
+  entity (marked `SplineCopy`) with its own scripts and physics. Copies follow
+  when the path changes and come and go with its length. One that something
+  moved stays where it was put (`moved`), and a destroyed one is listed in
+  `removed` so it stays gone. Scene files hold only the changed ones. They live
+  in `scene` because making them needs prefabs.
 - **`SplineShape2D`** draws a ribbon and optionally fills the inside: ground,
-  hills, rivers, ropes. `Collider2D` shape `spline` is solid in the same
-  places, as smooth outlines (Box2D chains, no snagging on seams) when static or
-  kinematic, and as triangles when dynamic or a trigger.
+  hills, rivers, ropes. `Collider2D` shape `spline` is solid in the same places.
+- **Colliders are the same shape for static, kinematic, and dynamic bodies.**
+  Roads, tubes, outlines, and 2D shapes are solid convex pieces, one per stretch
+  and convex part of the cross-section. Bent models and flat strips are their
+  exact triangles, one shape each, since Jolt's `MeshShape` cannot touch other
+  meshes. Nothing catches where pieces meet: Jolt's enhanced internal edge
+  removal does that in 3D (with the spline's body always tested second, the only
+  one Jolt does it for), and in 2D a pre-solve callback drops contacts that do
+  not face out of the outer surface (`SplinePiece`). Tests compare ray casts and
+  the paths of falling bodies across all three kinds.
 - **Which path**: an empty `spline` field is the entity's own `Spline`, or its
   nearest parent's. A name is looked for among children, the parent, and
   siblings before the whole world, so a prefab can carry its own path.

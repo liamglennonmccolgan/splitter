@@ -135,8 +135,8 @@ TEST_CASE("spline meshes are drawn with their MeshRenderer's material") {
       {"name": "road", "Transform3D": {}, "MeshRenderer": {},
        "Spline": {"points": [{"x": 0.0, "y": 0.0, "z": 0.0}, {"x": 0.0, "y": 0.0, "z": -10.0}]},
        "SplineMesh": {}},
-      {"name": "posts", "Transform3D": {}, "MeshRenderer": {"mesh": "cylinder"},
-       "SplineMesh": {"spline": "road", "shape": "repeat", "spacing": 5.0}}
+      {"name": "pipe", "Transform3D": {}, "MeshRenderer": {"mesh": "cylinder"},
+       "SplineMesh": {"spline": "road", "shape": "bend", "spacing": 5.0}}
     ]})");
     auto game = makeGame(dir, 8);
     auto watcher = std::make_unique<Watcher>();
@@ -144,7 +144,7 @@ TEST_CASE("spline meshes are drawn with their MeshRenderer's material") {
     watcher->look = [&](Game& g, int frame) {
         World& world = g.world();
         const Entity road = world.findByName("road");
-        const Entity posts = world.findByName("posts");
+        const Entity pipe = world.findByName("pipe");
         RenderAssets3D& assets = *g.renderAssets3D();
         if (frame == 3) {
             const Model* model = assets.model(world, road);
@@ -154,15 +154,15 @@ TEST_CASE("spline meshes are drawn with their MeshRenderer's material") {
             const auto id = model->parts[0].mesh.id();
             CHECK(assets.model(world, road) == model);
             CHECK(model->parts[0].mesh.id() == id); // not rebuilt
-            const Model* row = assets.model(world, posts);
+            const Model* row = assets.model(world, pipe);
             REQUIRE(row != nullptr);
             CHECK(row->parts[0].mesh.data().triangleCount() ==
-                  3 * assets.model("cylinder")->parts[0].mesh.data().triangleCount());
+                  2 * assets.model("cylinder")->parts[0].mesh.data().triangleCount());
             CHECK(g.renderer3D().stats().triangles ==
                   12 + row->parts[0].mesh.data().triangleCount());
             world.get<Spline>(road)->points[1].z = -20.0f;
             CHECK(assets.model(world, road)->bounds.min.z == doctest::Approx(-20.0f));
-            CHECK(assets.model(world, posts)->bounds.min.z == doctest::Approx(-20.5f));
+            CHECK(assets.model(world, pipe)->bounds.min.z == doctest::Approx(-20.0f));
             ++checked;
         }
         if (frame == 5) {

@@ -24,7 +24,6 @@ void registerSplineRenderComponents(ComponentRegistry& registry) {
         .field("offset", &SplineMesh::offset)
         .field("spacing", &SplineMesh::spacing)
         .field("scale", &SplineMesh::scale)
-        .field("upright", &SplineMesh::upright)
         .field("caps", &SplineMesh::caps)
         .angle("maxAngle", &SplineMesh::maxAngle);
     registry.add<SplineShape2D>("SplineShape2D")
@@ -95,7 +94,7 @@ using namespace detail;
 namespace {
 
 constexpr int kTubeSides = 16;
-/// Most copies "bend" and "repeat" make, in case a spacing is far too small.
+/// Most lengths "bend" makes, in case a spacing is far too small.
 constexpr int kMaxCopies = 4096;
 
 /// One straight side of an outline, with what its two ends need.
@@ -114,6 +113,8 @@ struct Profile {
     /// Widths scale the height too (tubes).
     bool scaleHeight = false;
 };
+
+void finishProfile(Profile& profile);
 
 Profile makeProfile(const SplineMesh& mesh) {
     Profile profile;
@@ -142,10 +143,16 @@ Profile makeProfile(const SplineMesh& mesh) {
     for (Vec2& p : profile.outline) {
         p += mesh.offset;
     }
+    finishProfile(profile);
+    return profile;
+}
+
+/// Works out the sides and the cap of an outline.
+void finishProfile(Profile& profile) {
     const std::size_t n = profile.outline.size();
     if (n < 3) {
         profile.outline.clear();
-        return profile;
+        return;
     }
     std::vector<Vec2> normals(n);
     std::vector<float> starts(n + 1, 0.0f);
@@ -169,7 +176,6 @@ Profile makeProfile(const SplineMesh& mesh) {
                                  starts[n] - starts[i], starts[n] - starts[i + 1]});
     }
     profile.cap = triangulate(profile.outline);
-    return profile;
 }
 
 /// Sweeps a profile along the rings from `first` to `last`.
@@ -229,31 +235,103 @@ MeshData sweep(const Profile& profile, std::span<const Ring> rings, float vScale
     return mesh;
 }
 
-std::vector<MeshData> sweepAlong(const SplineMesh& mesh, const SplineCurve& curve, bool pieces) {
+std::vector<MeshData> sweepAlong(const SplineMesh& mesh, const SplineCurve& curve) {
     const Profile profile = makeProfile(mesh);
     if (profile.sides.empty() || curve.length() <= 0.0f) {
         return {};
     }
-    const std::vector<Ring> rings = ringsAlong(curve, mesh.maxAngle);
     // A texture that repeats every meter also meets itself around a loop.
     const float length = curve.length();
     const float vScale = curve.closed() ? std::max(std::round(length), 1.0f) / length : 1.0f;
-    if (!pieces) {
-        const bool caps = mesh.caps && !curve.closed();
-        return {sweep(profile, rings, vScale, caps, caps)};
-    }
+    const bool caps = mesh.caps && !curve.closed();
+    return {sweep(profile, ringsAlong(curve, mesh.maxAngle), vScale, caps, caps)};
+}
+
+/// The same shape as sweepAlong, as solid convex pieces: from each cross-section
+/// to the next, for each convex part of the outline.
+std::vector<MeshData> piecesAlong(const SplineMesh& mesh, const SplineCurve& curve) {
+    const Profile whole = makeProfile(mesh);
+    const std::vector<Ring> rings = ringsAlong(curve, mesh.maxAngle);
     std::vector<MeshData> out;
-    for (std::size_t i = 0; i + 1 < rings.size(); ++i) {
-        if (rings[i].sample.distance != rings[i + 1].sample.distance) {
-            out.push_back(sweep(profile, std::span(rings).subspan(i, 2), vScale, true, true));
+    constexpr std::size_t kMaxCorners = 64;
+    for (const auto& corners : convexParts(whole.outline, whole.cap, kMaxCorners)) {
+        Profile part;
+        part.scaleHeight = whole.scaleHeight;
+        for (const std::uint32_t i : corners) {
+            part.outline.push_back(whole.outline[i]);
+        }
+        finishProfile(part);
+        for (std::size_t i = 0; i + 1 < rings.size(); ++i) {
+            if (rings[i].sample.distance != rings[i + 1].sample.distance) {
+                out.push_back(sweep(part, std::span(rings).subspan(i, 2), 1.0f, true, true));
+            }
         }
     }
     return out;
 }
 
-/// Bends or places copies of a model along the path.
-std::vector<MeshData> copiesAlong(const SplineMesh& mesh, const SplineCurve& curve,
-                                  std::span<const MeshData> source, bool pieces) {
+/// Cuts a mesh's triangles at each of `cuts` (ascending Z), so it has corners
+/// there. Nothing about its shape changes.
+MeshData cutAlongZ(const MeshData& mesh, std::span<const float> cuts) {
+    MeshData out;
+    const auto between = [](const Vertex3D& a, const Vertex3D& b, float z) {
+        const float t = (z - a.position.z) / (b.position.z - a.position.z);
+        Vertex3D v;
+        v.position = lerp(a.position, b.position, t);
+        v.position.z = z; // exactly, so neighbors meet
+        v.normal = lerp(a.normal, b.normal, t);
+        v.uv = lerp(a.uv, b.uv, t);
+        return v;
+    };
+    const auto emit = [&](const std::vector<Vertex3D>& polygon) {
+        const auto base = static_cast<std::uint32_t>(out.vertices.size());
+        out.vertices.insert(out.vertices.end(), polygon.begin(), polygon.end());
+        for (std::uint32_t i = 2; i < polygon.size(); ++i) {
+            out.indices.insert(out.indices.end(), {base, base + i - 1, base + i});
+        }
+    };
+    std::vector<Vertex3D> rest;
+    std::vector<Vertex3D> below;
+    std::vector<Vertex3D> above;
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        rest.clear();
+        float low = mesh.vertices[mesh.indices[i]].position.z;
+        float high = low;
+        for (std::size_t k = 0; k < 3; ++k) {
+            rest.push_back(mesh.vertices[mesh.indices[i + k]]);
+            low = std::min(low, rest.back().position.z);
+            high = std::max(high, rest.back().position.z);
+        }
+        for (auto cut = std::upper_bound(cuts.begin(), cuts.end(), low);
+             cut != cuts.end() && *cut < high; ++cut) {
+            below.clear();
+            above.clear();
+            for (std::size_t k = 0; k < rest.size(); ++k) {
+                const Vertex3D& a = rest[k];
+                const Vertex3D& b = rest[(k + 1) % rest.size()];
+                if (a.position.z <= *cut) {
+                    below.push_back(a);
+                }
+                if (a.position.z >= *cut) {
+                    above.push_back(a);
+                }
+                if ((a.position.z < *cut) != (b.position.z < *cut) && a.position.z != *cut &&
+                    b.position.z != *cut) {
+                    below.push_back(between(a, b, *cut));
+                    above.push_back(below.back());
+                }
+            }
+            emit(below);
+            rest.swap(above);
+        }
+        emit(rest);
+    }
+    return out;
+}
+
+/// Bends a model along the path, end to end as many times as fit.
+std::vector<MeshData> bendAlong(const SplineMesh& mesh, const SplineCurve& curve,
+                                std::span<const MeshData> source) {
     Aabb bounds;
     for (const MeshData& part : source) {
         for (const Vertex3D& v : part.vertices) {
@@ -264,86 +342,103 @@ std::vector<MeshData> copiesAlong(const SplineMesh& mesh, const SplineCurve& cur
     if (bounds.empty() || length <= 0.0f) {
         return {};
     }
-    const bool bend = mesh.shape == "bend";
     const float modelLength = bounds.max.z - bounds.min.z;
     float spacing = mesh.spacing > 0.0f ? mesh.spacing : modelLength;
     spacing = spacing > 1e-3f ? spacing : 1.0f;
     const float wanted = std::max(std::round(length / spacing), 1.0f);
     if (wanted > static_cast<float>(kMaxCopies)) {
-        log::warn("SplineMesh: {} copies every {} m is too many; making {}", wanted, spacing,
+        log::warn("SplineMesh: {} lengths of {} m is too many; making {}", wanted, spacing,
                   kMaxCopies);
     }
-    const int lengths = static_cast<int>(std::min(wanted, static_cast<float>(kMaxCopies)));
-    const float step = length / static_cast<float>(lengths);
-    // Fence posts: one more than the gaps between them, unless they go around.
-    const int copies = bend || curve.closed() ? lengths : lengths + 1;
+    const int copies = static_cast<int>(std::min(wanted, static_cast<float>(kMaxCopies)));
+    const float step = length / static_cast<float>(copies);
     const bool mirrored = mesh.scale.x * mesh.scale.y * mesh.scale.z < 0.0f;
+    const auto inverted = [](float n, float scale) { return scale != 0.0f ? n / scale : 0.0f; };
 
-    std::vector<MeshData> out(pieces ? 0 : source.size());
-    for (std::size_t p = 0; p < source.size(); ++p) {
-        const MeshData& part = source[p];
-        // Vertices share few distances along the model; look each up once per copy.
-        std::vector<float> stops;
-        std::vector<std::size_t> stopOf(part.vertices.size(), 0);
-        if (bend) {
-            for (const Vertex3D& v : part.vertices) {
-                stops.push_back(v.position.z * mesh.scale.z);
-            }
-            std::sort(stops.begin(), stops.end());
-            stops.erase(std::unique(stops.begin(), stops.end()), stops.end());
-            for (std::size_t i = 0; i < part.vertices.size(); ++i) {
-                stopOf[i] = static_cast<std::size_t>(
-                    std::lower_bound(stops.begin(), stops.end(),
-                                     part.vertices[i].position.z * mesh.scale.z) -
-                    stops.begin());
-            }
-        } else {
-            stops.push_back(0.0f);
+    // Scaled first, so everything after works in meters.
+    std::vector<MeshData> parts(source.begin(), source.end());
+    for (MeshData& part : parts) {
+        for (Vertex3D& v : part.vertices) {
+            v.position = mul(v.position, mesh.scale);
+            v.normal = {inverted(v.normal.x, mesh.scale.x), inverted(v.normal.y, mesh.scale.y),
+                        inverted(v.normal.z, mesh.scale.z)};
         }
-        std::vector<SplineSample> samples(stops.size());
-        for (int copy = 0; copy < copies; ++copy) {
-            const float start = static_cast<float>(copy) * step;
-            for (std::size_t i = 0; i < stops.size(); ++i) {
-                // The model faces -Z, so its far end (largest Z) comes first.
-                const float along =
-                    bend && modelLength > 0.0f ? (bounds.max.z - stops[i]) / modelLength : 0.0f;
-                SplineSample& s = samples[i];
-                s = curve.at(start + along * step);
-                if (!bend && mesh.upright) {
-                    const Vec3 flat{s.direction.x, 0.0f, s.direction.z};
-                    s.direction = lengthSquared(flat) > 1e-8f ? normalize(flat) : kForward;
-                    s.up = kUp;
+    }
+
+    const std::vector<Ring> rings = ringsAlong(curve, mesh.maxAngle);
+    const auto beforeRing = [](const Ring& r, float d) { return r.sample.distance < d; };
+    /// The cross-section `d` along the path; at a corner, the one on the side
+    /// that `ahead` asks for.
+    const auto ringAt = [&](float d, bool ahead) -> Ring {
+        constexpr float kSame = 1e-4f;
+        auto ring = std::lower_bound(rings.begin(), rings.end(), d - kSame, beforeRing);
+        if (ring == rings.end() || ring->sample.distance > d + kSame) {
+            const SplineSample s = curve.at(d);
+            return {s, s.direction};
+        }
+        while (ahead && ring + 1 != rings.end() && (ring + 1)->sample.distance <= d + kSame) {
+            ++ring;
+        }
+        return *ring;
+    };
+
+    std::vector<MeshData> out(source.size());
+    std::vector<float> cuts;
+    for (int copy = 0; copy < copies; ++copy) {
+        const float start = static_cast<float>(copy) * step;
+        // The model faces -Z, so its far end (largest Z) comes first.
+        const auto distanceOf = [&](float z) {
+            return modelLength > 0.0f ? start + (bounds.max.z - z) / modelLength * step : start;
+        };
+        cuts.clear();
+        for (auto ring = std::lower_bound(rings.begin(), rings.end(), start + 1e-3f, beforeRing);
+             ring != rings.end() && ring->sample.distance < start + step - 1e-3f; ++ring) {
+            const float z = bounds.max.z - (ring->sample.distance - start) / step * modelLength;
+            if (cuts.empty() || z < cuts.back()) {
+                cuts.push_back(z);
+            }
+        }
+        std::reverse(cuts.begin(), cuts.end());
+        for (std::size_t p = 0; p < parts.size(); ++p) {
+            MeshData cut;
+            if (!cuts.empty()) {
+                cut = cutAlongZ(parts[p], cuts);
+            }
+            const MeshData& part = cuts.empty() ? parts[p] : cut;
+            // Which stretch of the path each vertex belongs to: the middle of
+            // its triangle tells the two sides of a corner apart.
+            std::vector<float> middle(part.vertices.size());
+            for (std::size_t i = 0; i + 2 < part.indices.size(); i += 3) {
+                float z = 0.0f;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    z += part.vertices[part.indices[i + k]].position.z / 3.0f;
+                }
+                for (std::size_t k = 0; k < 3; ++k) {
+                    middle[part.indices[i + k]] = z;
                 }
             }
-            MeshData& mesh3 = pieces ? out.emplace_back() : out[p];
-            const auto base = static_cast<std::uint32_t>(mesh3.vertices.size());
+            const auto base = static_cast<std::uint32_t>(out[p].vertices.size());
             for (std::size_t i = 0; i < part.vertices.size(); ++i) {
                 const Vertex3D& v = part.vertices[i];
-                const SplineSample& s = samples[stopOf[i]];
-                const Vec3 right = s.right();
-                const Vec3 q = mul(v.position, mesh.scale);
-                // Bent models widen sideways, as roads do; copies grow evenly.
-                const float size = bend ? 1.0f : s.width;
+                const Ring ring = ringAt(distanceOf(v.position.z), middle[i] < v.position.z);
+                const SplineSample& s = ring.sample;
                 Vertex3D placed = v;
-                placed.position = s.position + right * ((q.x + mesh.offset.x) * s.width) +
-                                  s.up * ((q.y + mesh.offset.y) * size) -
-                                  s.direction * (bend ? 0.0f : q.z * size);
-                const auto inverted = [](float n, float scale) {
-                    return scale != 0.0f ? n / scale : 0.0f;
-                };
-                placed.normal = normalize(right * inverted(v.normal.x, mesh.scale.x) +
-                                          s.up * inverted(v.normal.y, mesh.scale.y) -
-                                          s.direction * inverted(v.normal.z, mesh.scale.z));
-                mesh3.vertices.push_back(placed);
+                placed.position =
+                    s.position + miter(s.right() * ((v.position.x + mesh.offset.x) * s.width) +
+                                           s.up * (v.position.y + mesh.offset.y),
+                                       ring);
+                placed.normal = normalize(s.right() * v.normal.x + s.up * v.normal.y -
+                                          s.direction * v.normal.z);
+                out[p].vertices.push_back(placed);
             }
             for (std::size_t i = 0; i + 2 < part.indices.size(); i += 3) {
                 const std::uint32_t a = base + part.indices[i];
                 const std::uint32_t b = base + part.indices[i + 1];
                 const std::uint32_t c = base + part.indices[i + 2];
                 if (mirrored) {
-                    mesh3.indices.insert(mesh3.indices.end(), {a, c, b});
+                    out[p].indices.insert(out[p].indices.end(), {a, c, b});
                 } else {
-                    mesh3.indices.insert(mesh3.indices.end(), {a, b, c});
+                    out[p].indices.insert(out[p].indices.end(), {a, b, c});
                 }
             }
         }
@@ -355,15 +450,24 @@ std::vector<MeshData> copiesAlong(const SplineMesh& mesh, const SplineCurve& cur
 }
 
 bool usesModel(const SplineMesh& mesh) {
-    return mesh.shape == "bend" || mesh.shape == "repeat";
+    return mesh.shape == "bend";
 }
 
 } // namespace
 
 std::vector<MeshData> buildSplineMesh(const SplineMesh& mesh, const SplineCurve& curve,
-                                      std::span<const MeshData> source, bool pieces) {
-    return usesModel(mesh) ? copiesAlong(mesh, curve, source, pieces)
-                           : sweepAlong(mesh, curve, pieces);
+                                      std::span<const MeshData> source) {
+    return usesModel(mesh) ? bendAlong(mesh, curve, source) : sweepAlong(mesh, curve);
+}
+
+SplineSolid buildSplineSolid(const SplineMesh& mesh, const SplineCurve& curve,
+                             std::span<const MeshData> source) {
+    if (!usesModel(mesh)) {
+        if (std::vector<MeshData> pieces = piecesAlong(mesh, curve); !pieces.empty()) {
+            return {std::move(pieces), true};
+        }
+    }
+    return {buildSplineMesh(mesh, curve, source), false};
 }
 
 std::uint64_t splineMeshVersion(World& world, Entity entity) {
@@ -383,7 +487,6 @@ std::uint64_t splineMeshVersion(World& world, Entity entity) {
     h.add(mesh->offset);
     h.add(mesh->spacing);
     h.add(mesh->scale);
-    h.add(mesh->upright);
     h.add(mesh->caps);
     h.add(mesh->maxAngle);
     if (const auto* renderer = world.get<MeshRenderer>(entity);
@@ -394,10 +497,11 @@ std::uint64_t splineMeshVersion(World& world, Entity entity) {
     return h.value();
 }
 
-std::vector<MeshData>
-entitySplineMesh(World& world, Entity entity,
-                 const std::function<std::vector<MeshData>(std::string_view name)>& load,
-                 bool pieces) {
+namespace {
+
+/// Calls `build(mesh, curve, source)` with what an entity's SplineMesh needs.
+template <typename Result, typename Build>
+Result forEntity(World& world, Entity entity, const ModelLoader& load, Build build) {
     const auto* mesh = world.get<SplineMesh>(entity);
     if (mesh == nullptr) {
         return {};
@@ -419,7 +523,17 @@ entitySplineMesh(World& world, Entity entity,
             }
         }
     }
-    return buildSplineMesh(*mesh, *curve, source, pieces);
+    return build(*mesh, *curve, source);
+}
+
+} // namespace
+
+std::vector<MeshData> entitySplineMesh(World& world, Entity entity, const ModelLoader& load) {
+    return forEntity<std::vector<MeshData>>(world, entity, load, buildSplineMesh);
+}
+
+SplineSolid entitySplineSolid(World& world, Entity entity, const ModelLoader& load) {
+    return forEntity<SplineSolid>(world, entity, load, buildSplineSolid);
 }
 
 } // namespace splitter

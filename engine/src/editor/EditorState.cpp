@@ -472,6 +472,7 @@ void EditorState::commit() {
         return;
     }
     std::string json = sceneJson();
+    m_selectedIndex = sceneIndexOf(world(), m_selected); // saving may put copies in order
     if (json == m_committed) {
         return;
     }

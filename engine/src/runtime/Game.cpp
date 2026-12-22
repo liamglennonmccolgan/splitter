@@ -24,6 +24,7 @@
 #include "splitter/render/SplineMesh.hpp"
 #include "splitter/runtime/SaveStore.hpp"
 #include "splitter/scene/Scene.hpp"
+#include "splitter/scene/SplineCopies.hpp"
 #include "splitter/spline/SplineSystem.hpp"
 #include "splitter/ui/Ui.hpp"
 #include "json/Json.hpp"
@@ -313,6 +314,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
         registerAll(scratch.registry());
         scene::LoadOptions check;
         check.prefabs = prefabReader();
+        check.copies = false; // made (and warned about) once, below
         if (!scene::load(scratch, json, error, check)) {
             return false;
         }
@@ -1155,6 +1157,7 @@ void Game::onFixedUpdate(double step) {
     }
     // Children follow what scripts moved before physics and navigation see them...
     updateTransforms(m_world);
+    syncSplineCopies(m_world, prefabReader());
     stepSplines(gameDt); // riders move after their paths, and before physics
     if (gameDt > 0.0f) {
         if (m_nav) {
@@ -1246,6 +1249,7 @@ void Game::onUpdate(double delta) {
         // with children following a parent dragged in the editor.
         m_hyper->sync(m_world);
         updateTransforms(m_world);
+        syncSplineCopies(m_world, prefabReader());
         m_splines->preview(m_world);
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);

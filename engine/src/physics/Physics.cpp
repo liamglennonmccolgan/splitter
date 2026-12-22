@@ -29,6 +29,7 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Collision/Shape/TriangleShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -204,6 +205,38 @@ float maxAbs(float a, float b) {
     return std::max(std::abs(a), std::abs(b));
 }
 
+/// Hands on results of a test that was made with the two bodies swapped.
+class SwappedCollector final : public JPH::CollideShapeCollector {
+public:
+    explicit SwappedCollector(JPH::CollideShapeCollector& next)
+        : JPH::CollideShapeCollector(next), m_next(next) {}
+
+    void AddHit(const JPH::CollideShapeResult& result) override {
+        m_next.AddHit(result.Reversed());
+        UpdateEarlyOutFraction(m_next.GetEarlyOutFraction());
+    }
+
+private:
+    JPH::CollideShapeCollector& m_next;
+};
+
+/// Tests two bodies against each other. Jolt ignores the seams (internal edges)
+/// of the second body only, and puts the body that moves more freely, or was
+/// made earlier, first. So a body made of pieces goes second here, or things
+/// would catch on its seams when it is dynamic but not when it is static.
+void collideBodies(const JPH::Body& body1, const JPH::Body& body2, JPH::Mat44Arg transform1,
+                   JPH::Mat44Arg transform2, JPH::CollideShapeSettings& settings,
+                   JPH::CollideShapeCollector& collector, const JPH::ShapeFilter& filter) {
+    if (body1.GetEnhancedInternalEdgeRemoval() && !body2.GetEnhancedInternalEdgeRemoval()) {
+        SwappedCollector swapped(collector);
+        JPH::PhysicsSystem::sDefaultSimCollideBodyVsBody(body2, body1, transform2, transform1,
+                                                         settings, swapped, filter);
+        return;
+    }
+    JPH::PhysicsSystem::sDefaultSimCollideBodyVsBody(body1, body2, transform1, transform2, settings,
+                                                     collector, filter);
+}
+
 /// What a body was built from. When any of it changes, the body is rebuilt.
 struct BodyKey {
     Collider collider;
@@ -286,6 +319,7 @@ struct PhysicsWorld::Impl {
         }
         system.Init(65536, 0, 65536, 16384, broadPhaseLayers, objectVsBroadPhase, objectPairs);
         system.SetContactListener(&contactCollector);
+        system.SetSimCollideBodyVsBody(collideBodies);
         system.SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
     }
 
@@ -316,18 +350,15 @@ struct PhysicsWorld::Impl {
         bi.DestroyBody(record.id);
     }
 
+    /// Whether a collider takes its shape from the entity's SplineMesh.
+    static bool usesSplineMesh(World& world, Entity entity, const Collider& c) {
+        return c.mesh.empty() && (c.shape == "mesh" || c.shape == "convex") &&
+               world.has<SplineMesh>(entity);
+    }
+
     static std::vector<MeshData> loadMeshParts(World& world, Entity entity, const Collider& c,
-                                               const MeshSource& meshSource, bool pieces) {
+                                               const MeshSource& meshSource) {
         std::string name = c.mesh;
-        if (name.empty() && world.has<SplineMesh>(entity)) {
-            std::vector<MeshData> parts = entitySplineMesh(world, entity, meshSource, pieces);
-            std::erase_if(parts, [](const MeshData& m) { return m.triangleCount() == 0; });
-            if (parts.empty()) {
-                log::warn("Collider on '{}': its SplineMesh has no spline to follow",
-                          world.nameOf(entity));
-            }
-            return parts;
-        }
         if (name.empty()) {
             if (const auto* renderer = world.get<MeshRenderer>(entity)) {
                 name = renderer->mesh;
@@ -377,6 +408,61 @@ struct PhysicsWorld::Impl {
         return JPH::ConvexHullShapeSettings(points).Create();
     }
 
+    /// One solid hull per piece.
+    static JPH::ShapeSettings::ShapeResult hulls(const std::vector<MeshData>& parts, Vec3 scale,
+                                                 std::string_view name) {
+        if (parts.size() == 1) {
+            return convexHull(parts.front(), scale);
+        }
+        JPH::StaticCompoundShapeSettings compound;
+        for (const MeshData& part : parts) {
+            auto hull = convexHull(part, scale);
+            if (hull.HasError()) {
+                log::warn("Collider mesh part on '{}' skipped: {}", name, hull.GetError().c_str());
+                continue;
+            }
+            compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), hull.Get());
+        }
+        return compound.Create();
+    }
+
+    /// Exact triangles, one shape each. Unlike a MeshShape these touch other
+    /// triangle meshes, so a simulated body can be made of them too.
+    static JPH::ShapeSettings::ShapeResult triangleShapes(const std::vector<MeshData>& parts,
+                                                          Vec3 scale) {
+        JPH::StaticCompoundShapeSettings compound;
+        const bool mirrored = scale.x * scale.y * scale.z < 0.0f;
+        for (const MeshData& mesh : parts) {
+            const auto corner = [&](std::size_t i) {
+                return toJolt(mul(mesh.vertices[mesh.indices[i]].position, scale));
+            };
+            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+                const JPH::Vec3 a = corner(i);
+                const JPH::Vec3 b = corner(mirrored ? i + 2 : i + 1);
+                const JPH::Vec3 d = corner(mirrored ? i + 1 : i + 2);
+                if ((b - a).Cross(d - a).LengthSq() > 1e-12f) {
+                    compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(),
+                                      new JPH::TriangleShape(a, b, d));
+                }
+            }
+        }
+        return compound.Create();
+    }
+
+    /// A shape for a SplineMesh. It never depends on how the body moves.
+    static JPH::ShapeSettings::ShapeResult splineShape(const SplineSolid& solid, const Collider& c,
+                                                       Vec3 scale, std::string_view name) {
+        if (c.shape == "convex") {
+            MeshData merged; // one hull around everything
+            for (const MeshData& piece : solid.pieces) {
+                merged.append(piece);
+            }
+            return convexHull(merged, scale);
+        }
+        return solid.convex ? hulls(solid.pieces, scale, name)
+                            : triangleShapes(solid.pieces, scale);
+    }
+
     JPH::ShapeRefC buildShape(World& world, Entity entity, const Collider& c, Vec3 scale,
                               JPH::EMotionType motion, const MeshSource& meshSource) {
         JPH::ShapeSettings::ShapeResult result;
@@ -398,10 +484,17 @@ struct PhysicsWorld::Impl {
             const float r = c.radius * radialScale;
             const float half = c.height * std::abs(scale.y) * 0.5f;
             result = JPH::CylinderShapeSettings(half, r, std::min({0.05f, r, half})).Create();
+        } else if (usesSplineMesh(world, entity, c)) {
+            SplineSolid solid = entitySplineSolid(world, entity, meshSource);
+            std::erase_if(solid.pieces, [](const MeshData& m) { return m.triangleCount() == 0; });
+            if (solid.pieces.empty()) {
+                log::warn("Collider on '{}': its SplineMesh has no spline to follow",
+                          world.nameOf(entity));
+                return nullptr;
+            }
+            result = splineShape(solid, c, scale, world.nameOf(entity));
         } else if (c.shape == "mesh" || c.shape == "convex") {
-            std::vector<MeshData> parts =
-                loadMeshParts(world, entity, c, meshSource,
-                              c.shape == "mesh" && motion == JPH::EMotionType::Dynamic);
+            std::vector<MeshData> parts = loadMeshParts(world, entity, c, meshSource);
             if (parts.empty()) {
                 return nullptr;
             }
@@ -418,20 +511,7 @@ struct PhysicsWorld::Impl {
                 return finishShape(world, entity, c, scale, triangleMesh(parts, scale));
             }
             // Simulated bodies need convex pieces: one hull per model part.
-            if (parts.size() == 1) {
-                return finishShape(world, entity, c, scale, convexHull(parts.front(), scale));
-            }
-            JPH::StaticCompoundShapeSettings compound;
-            for (const MeshData& part : parts) {
-                auto hull = convexHull(part, scale);
-                if (hull.HasError()) {
-                    log::warn("Collider mesh part on '{}' skipped: {}", world.nameOf(entity),
-                              hull.GetError().c_str());
-                    continue;
-                }
-                compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), hull.Get());
-            }
-            result = compound.Create();
+            result = hulls(parts, scale, world.nameOf(entity));
         } else {
             log::warn("Collider shape '{}' on '{}' is not box, sphere, capsule, cylinder, mesh, "
                       "or convex",
@@ -489,8 +569,11 @@ struct PhysicsWorld::Impl {
                                     JPH::EAllowedDOFs::TranslationY |
                                     JPH::EAllowedDOFs::TranslationZ;
         }
-        if (motion != JPH::EMotionType::Static && shape->MustBeStatic()) {
-            // Triangle meshes have no volume to compute mass from; use their bounds.
+        // Pieces meet at seams, which nothing should catch on.
+        settings.mEnhancedInternalEdgeRemoval = key.spline != 0;
+        const bool noVolume = shape->MustBeStatic() || shape->GetMassProperties().mMass <= 0.0f;
+        if (motion != JPH::EMotionType::Static && noVolume) {
+            // Triangles have no volume to compute mass from; use their bounds.
             const JPH::AABox bounds = shape->GetLocalBounds();
             JPH::MassProperties mass;
             const JPH::Vec3 size = JPH::Vec3::sMax(bounds.GetSize(), JPH::Vec3::sReplicate(0.1f));
@@ -548,7 +631,7 @@ struct PhysicsWorld::Impl {
                 key.angularDamping = rb->angularDamping;
                 key.lockRotation = rb->lockRotation;
             }
-            if (collider.mesh.empty() && (collider.shape == "mesh" || collider.shape == "convex")) {
+            if (usesSplineMesh(world, e, collider)) {
                 key.spline = splineMeshVersion(world, e);
             }
             auto found = bodies.find(e.toBits());

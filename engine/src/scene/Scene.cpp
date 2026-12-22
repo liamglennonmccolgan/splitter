@@ -1,10 +1,13 @@
 #include "splitter/scene/Scene.hpp"
 
+#include "scene/CopyMaker.hpp"
+#include "splitter/scene/SplineCopies.hpp"
+
+#include "scene/Fields.hpp"
 #include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
-#include "scene/Fields.hpp"
 
 #include <cmath>
 #include <map>
@@ -417,7 +420,19 @@ public:
         for (const auto& childDoc : doc["children"]) {
             const std::string childWhere = where + " child " + std::to_string(index++);
             Entity child = kNullEntity;
-            if (childDoc.contains("name")) {
+            if (childDoc.contains("SplineCopy")) {
+                // A copy the prefab changed too: matched by its place in the row.
+                const auto& copy = childDoc["SplineCopy"];
+                const int place = copy.is_object() ? copy.value("index", 0) : 0;
+                for (auto it = fromPrefab.begin(); it != fromPrefab.end(); ++it) {
+                    if (const auto* made = world.get<SplineCopy>(*it);
+                        made != nullptr && made->index == place) {
+                        child = *it;
+                        fromPrefab.erase(it);
+                        break;
+                    }
+                }
+            } else if (childDoc.contains("name")) {
                 const auto& name = childDoc["name"].get_ref<const std::string&>();
                 for (auto it = fromPrefab.begin(); it != fromPrefab.end(); ++it) {
                     if (world.nameOf(*it) == name) {
@@ -586,7 +601,17 @@ public:
 private:
     Value childEntries(World& world, Entity e, World* baseWorld, Entity base) {
         Value children = Value::array();
-        const std::vector<Entity> actual = world.childrenOf(e);
+        std::vector<Entity> actual = world.childrenOf(e);
+        std::vector<Entity> copies;
+        if (world.has<SplineCopies>(e)) {
+            std::erase_if(actual, [&](Entity c) {
+                const bool copy = world.has<SplineCopy>(c);
+                if (copy) {
+                    copies.push_back(c);
+                }
+                return copy;
+            });
+        }
         std::vector<bool> used(actual.size(), false);
         if (base.valid()) {
             // Children the prefab makes: match them by name (and prefab), in order.
@@ -596,7 +621,8 @@ private:
                 bool needed = false;
             };
             std::vector<Entry> entries;
-            const std::vector<Entity> made = baseWorld->childrenOf(base);
+            std::vector<Entity> made = baseWorld->childrenOf(base);
+            std::erase_if(made, [&](Entity b) { return baseWorld->has<SplineCopy>(b); });
             for (const Entity b : made) {
                 Entry entry;
                 entry.name = std::string(baseWorld->nameOf(b));
@@ -641,7 +667,38 @@ private:
                 children.push_back(entity(world, actual[i], nullptr, kNullEntity, false));
             }
         }
+        for (const Entity copy : copies) {
+            Value doc = copyEntry(world, copy);
+            // Only copies that someone changed are written: loading makes the rest.
+            Value usual;
+            usual["Prefab"] = Value{{"path", world.get<SplineCopies>(e)->prefab}};
+            usual["SplineCopy"] = doc["SplineCopy"];
+            if (base.valid()) {
+                const std::size_t written = order.size();
+                for (const Entity b : baseWorld->childrenOf(base)) {
+                    const auto* made = baseWorld->get<SplineCopy>(b);
+                    if (made != nullptr && made->index == world.get<SplineCopy>(copy)->index) {
+                        usual = copyEntry(*baseWorld, b);
+                    }
+                }
+                order.resize(written);
+            }
+            if (doc != usual) {
+                children.push_back(std::move(doc));
+            }
+        }
         return children;
+    }
+
+    /// One of a SplineCopies' copies. Its place follows from the path, so its
+    /// transform is only written if something moved it.
+    Value copyEntry(World& world, Entity copy) {
+        Value doc = entity(world, copy, nullptr, kNullEntity, false);
+        if (!world.get<SplineCopy>(copy)->moved) {
+            doc.erase("Transform2D");
+            doc.erase("Transform3D");
+        }
+        return doc;
     }
 
     const ComponentRegistry& m_registry;
@@ -649,6 +706,21 @@ private:
     LoadOptions m_options;
     Applier m_applier;
 };
+
+PrefabMaker makerFor(Applier& applier) {
+    return [&applier](World& world, std::string_view path, std::string& error) {
+        Value link = Value::object();
+        link["Prefab"] = Value{{"path", std::string(path)}};
+        const Entity e = world.create();
+        if (!applier.apply(world, e, link, std::string(path))) {
+            error = applier.error();
+            world.destroy(e);
+            return kNullEntity;
+        }
+        finalizeRoot(world, e);
+        return e;
+    };
+}
 
 } // namespace
 
@@ -685,6 +757,11 @@ bool load(World& world, std::string_view text, std::string* error, const LoadOpt
     std::vector<Entity> all;
     for (const Entity e : created) {
         finalizeRoot(world, e);
+    }
+    if (options.prefabs && options.copies) {
+        syncSplineCopies(world, makerFor(applier));
+    }
+    for (const Entity e : created) {
         collect(world, e, all);
     }
     if (options.created != nullptr) {
@@ -709,6 +786,7 @@ Entity instantiate(World& world, std::string_view prefabPath, const PrefabReader
         return kNullEntity;
     }
     finalizeRoot(world, e);
+    syncSplineCopies(world, makerFor(applier));
     return e;
 }
 
@@ -718,6 +796,7 @@ std::string save(const World& constWorld, const PrefabReader& prefabs,
     // change is bringing child transforms up to date, so local ones are current.
     World& world = const_cast<World&>(constWorld);
     updateTransforms(world);
+    noteSplineCopyEdits(world);
     Saver saver(world.registry(), prefabs);
     Value entities = Value::array();
     for (const Entity e : world.entities()) {
@@ -745,6 +824,24 @@ namespace splitter {
 
 void registerSceneComponents(ComponentRegistry& registry) {
     registry.add<Prefab>("Prefab").field("path", &Prefab::path);
+    registry.add<SplineCopies>("SplineCopies")
+        .field("spline", &SplineCopies::spline)
+        .field("prefab", &SplineCopies::prefab)
+        .field("spacing", &SplineCopies::spacing)
+        .field("offset", &SplineCopies::offset)
+        .field("orient", &SplineCopies::orient)
+        .field("upright", &SplineCopies::upright)
+        .field("removed", &SplineCopies::removed);
+    registry.add<SplineCopy>("SplineCopy")
+        .field("index", &SplineCopy::index)
+        .field("moved", &SplineCopy::moved);
+}
+
+void syncSplineCopies(World& world, const PrefabReader& prefabs) {
+    scene::LoadOptions options;
+    options.prefabs = prefabs;
+    scene::Applier applier(world.registry(), options);
+    syncSplineCopies(world, scene::makerFor(applier));
 }
 
 } // namespace splitter
