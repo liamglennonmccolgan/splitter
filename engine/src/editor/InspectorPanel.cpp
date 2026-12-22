@@ -95,6 +95,9 @@ void drawInspectorPanel(Context& ctx) {
             if (info->fields.empty()) {
                 ImGui::TextDisabled("(no fields)");
             }
+            if (info->name == "Spline") {
+                drawSplineInspector(ctx, committed);
+            }
             for (const FieldInfo& field : info->fields) {
                 ImGui::PushID(field.name.c_str());
                 // Re-fetch every time: an edit never moves a component, but be safe.

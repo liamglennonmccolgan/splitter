@@ -9,6 +9,7 @@
 #include <splitter/platform/FileSystem.hpp>
 #include <splitter/render/Components.hpp>
 #include <splitter/render/Particles.hpp>
+#include <splitter/render/SplineMesh.hpp>
 #include <splitter/scene/Scene.hpp>
 #include <splitter/ui/Ui.hpp>
 
@@ -82,6 +83,50 @@ TEST_CASE("the platformer sample plays headless: the player runs, jumps, and col
     CHECK(game.scripts().errorCount() == 0);
 }
 
+TEST_CASE("the ferry carries a player across the pit along its line") {
+    class Passenger final : public sample::PlatformerGame {
+    public:
+        using PlatformerGame::PlatformerGame;
+        float furthestX = 0.0f;
+        float lowestY = 100.0f;
+        float farthestApart = 0.0f;
+
+    protected:
+        void onSceneLoaded() override {
+            const Vec2 ferry = position("ferry line");
+            world().get<Transform2D>(world().findByName("player"))->position =
+                ferry + Vec2{-1.6f, 0.6f};
+        }
+        void onSimulate(float dt) override {
+            PlatformerGame::onSimulate(dt);
+            if (++m_step > 30) { // landed
+                const Vec2 player = position("player");
+                furthestX = std::max(furthestX, player.x);
+                lowestY = std::min(lowestY, player.y);
+                farthestApart = std::max(farthestApart, std::abs(player.x - position("ferry").x));
+            }
+        }
+
+    private:
+        Vec2 position(std::string_view name) {
+            return world().get<Transform2D>(world().findByName(name))->position;
+        }
+        int m_step = 0;
+    };
+    auto settings = GameSettings::load(assetRoot());
+    REQUIRE(settings.has_value());
+    settings->hotReload = false;
+    AppConfig config = settings->appConfig();
+    config.headless = true;
+    config.maxFrames = 170;
+
+    Passenger game(config, *settings);
+    CHECK(game.run() == 0);
+    CHECK(game.furthestX > 49.5f);
+    CHECK(game.lowestY > 0.9f); // it sags, but nobody falls in
+    CHECK(game.farthestApart < 0.8f);
+}
+
 TEST_CASE("the sample level is saved in canonical form") {
     const std::string path = assetRoot() + "/scenes/level1.json";
     const auto text = fs::readFile(path);
@@ -89,6 +134,8 @@ TEST_CASE("the sample level is saved in canonical form") {
 
     World world;
     registerRenderComponents(world.registry());
+    registerSplineComponents(world.registry());
+    registerSplineRenderComponents(world.registry());
     registerParticleComponents(world.registry());
     registerScriptComponents(world.registry());
     registerPhysics2DComponents(world.registry());

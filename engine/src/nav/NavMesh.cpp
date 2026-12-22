@@ -5,6 +5,7 @@
 #include "splitter/ecs/World.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/render/Components3D.hpp"
+#include "splitter/render/SplineMesh.hpp"
 
 #include <DetourCommon.h>
 #include <DetourNavMeshBuilder.h>
@@ -50,6 +51,7 @@ struct SourceKey {
     Vec3 position;
     Quat rotation;
     Vec3 scale;
+    std::uint64_t spline = 0; // splineMeshVersion
     friend bool operator==(const SourceKey&, const SourceKey&) = default;
 };
 
@@ -170,6 +172,9 @@ struct NavMesh::Impl {
     [[nodiscard]] std::vector<MeshData> loadMeshParts(World& world, Entity entity,
                                                       const Collider& c) const {
         std::string name = c.mesh;
+        if (name.empty() && world.has<SplineMesh>(entity)) {
+            return entitySplineMesh(world, entity, meshSource);
+        }
         if (name.empty()) {
             if (const auto* renderer = world.get<MeshRenderer>(entity)) {
                 name = renderer->mesh;
@@ -307,6 +312,9 @@ struct NavMesh::Impl {
             }
             SourceKey key{c.shape,  c.size,     c.radius,   c.height, c.mesh,
                           c.offset, t.position, t.rotation, t.scale};
+            if (c.mesh.empty() && (c.shape == "mesh" || c.shape == "convex")) {
+                key.spline = splineMeshVersion(world, e);
+            }
             const std::uint64_t id = e.toBits();
             seen.insert(id);
             auto it = sources.find(id);

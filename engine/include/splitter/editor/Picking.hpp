@@ -30,7 +30,13 @@ using ModelBounds = std::function<std::optional<Aabb>(Entity entity)>;
 std::optional<Aabb> bounds3D(World& world, Entity entity, const ModelBounds& modelBounds,
                              float markerSize);
 
-/// The nearest entity along a ray, or kNullEntity.
-Entity pick3D(World& world, const Ray& ray, const ModelBounds& modelBounds, float markerSize);
+/// How far along a ray an entity's own triangles are hit, or nullopt.
+using ExactPick = std::function<std::optional<float>(Entity entity, const Ray& ray)>;
+
+/// The nearest entity along a ray, or kNullEntity. Entities are tested by
+/// their boxes, except ones with a SplineMesh, whose box can surround half the
+/// level: those count only where `exact` hits them.
+Entity pick3D(World& world, const Ray& ray, const ModelBounds& modelBounds, float markerSize,
+              const ExactPick& exact = {});
 
 } // namespace splitter

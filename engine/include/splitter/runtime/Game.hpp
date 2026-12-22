@@ -91,6 +91,8 @@ struct GameSettings {
 ///   nav.setDestination(entity, point) -> ok      (walk a NavAgent or NavAgent2D there)
 ///   nav.stop(entity)
 ///   nav.findPath(from, to) -> {points}           (nil if there is no way to start)
+///   spline.length(entity), spline.at(entity, distance), spline.nearest(entity, point),
+///   spline.pointDistance(entity, index)       (see "Splines" in docs/ARCHITECTURE.md)
 /// and, in 3D games:
 ///   nav.nearest(point [, range]) -> point        (closest point on the navmesh, or nil)
 ///   nav.randomPoint([center, radius]) -> point   (a random walkable point, or nil)
@@ -108,6 +110,8 @@ class UiSystem;
 class SaveStore;
 class HyperSystem;
 class ParticleSystem;
+class SplineSystem;
+class SplineShapes2D;
 struct HyperStepResult;
 
 /// An add-on that watches and steers a running Game without the game's code
@@ -166,6 +170,8 @@ public:
     [[nodiscard]] HyperSystem& hyper() { return *m_hyper; }
     /// ParticleEmitters and one-shot effects (explosions, impacts).
     [[nodiscard]] ParticleSystem& particles() { return *m_particles; }
+    /// Followers riding splines, and every spline's curve in world space.
+    [[nodiscard]] SplineSystem& splines() { return *m_splines; }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -275,6 +281,9 @@ private:
     void bindSaveScripts();
     void bindNdimScripts();
     void bindParticleScripts();
+    void bindSplineScripts();
+    /// Moves SplineFollowers and tells their scripts about ends reached.
+    void stepSplines(float dt);
     /// Carries velocities and cameras along when bodies cross cells.
     void applyHyperStep(const HyperStepResult& result);
     void applyPendingSave();
@@ -300,6 +309,8 @@ private:
     std::unique_ptr<GridNav> m_gridNav;
     std::unique_ptr<HyperSystem> m_hyper;
     std::unique_ptr<ParticleSystem> m_particles;
+    std::unique_ptr<SplineSystem> m_splines;
+    std::unique_ptr<SplineShapes2D> m_splineShapes;
     struct TrackedSound {
         Mixer::VoiceId id = 0;
         std::string sound;

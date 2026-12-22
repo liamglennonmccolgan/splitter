@@ -6,6 +6,7 @@
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/runtime/Game.hpp"
 #include "splitter/scene/Scene.hpp"
+#include "splitter/spline/SplineSystem.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -86,6 +87,12 @@ void copyField(const FieldInfo& field, void* from, void* to) {
     case FieldType::FloatList:
     case FieldType::AngleList:
         field.get<std::vector<float>>(to) = field.get<std::vector<float>>(from);
+        break;
+    case FieldType::Vec2List:
+        field.get<std::vector<Vec2>>(to) = field.get<std::vector<Vec2>>(from);
+        break;
+    case FieldType::Vec3List:
+        field.get<std::vector<Vec3>>(to) = field.get<std::vector<Vec3>>(from);
         break;
     }
 }
@@ -215,11 +222,112 @@ bool EditorState::takeSimulationStep() {
 
 void EditorState::select(Entity entity) {
     setSelected(entity);
+    if (!playing()) {
+        // Undoing the next change comes back to what was selected before it.
+        m_committedSelection = m_selectedIndex;
+    }
 }
 
 void EditorState::setSelected(Entity entity) {
     m_selected = world().alive(entity) ? entity : kNullEntity;
-    m_selectedIndex = sceneIndexOf(world(), m_selected);
+    const auto index = sceneIndexOf(world(), m_selected);
+    if (index != m_selectedIndex) {
+        // Kept when undo reloads the scene and selects the same entity again.
+        selectSplinePoint(std::nullopt);
+    }
+    m_selectedIndex = index;
+}
+
+// --- Spline points --------------------------------------------------------------------------
+
+std::optional<std::size_t> EditorState::splinePoint() const {
+    const auto* s = m_game.world().get<Spline>(m_selected);
+    return s != nullptr && m_splinePoint && *m_splinePoint < s->points.size() ? m_splinePoint
+                                                                              : std::nullopt;
+}
+
+void EditorState::selectSplinePoint(std::optional<std::size_t> index, SplinePart part) {
+    m_splinePoint = index;
+    m_splinePart = part;
+}
+
+bool EditorState::addSplinePoint(Vec3 worldPosition) {
+    auto* s = world().get<Spline>(m_selected);
+    if (s == nullptr) {
+        return false;
+    }
+    const Vec3 local =
+        transformPoint(inverse(worldTransform3D(world(), m_selected).matrix()), worldPosition);
+    const bool atStart = !s->closed && s->points.size() > 1 && splinePoint() == std::size_t{0};
+    const std::size_t index = atStart ? 0 : s->points.size();
+    spline::insertPoint(*s, index, local);
+    selectSplinePoint(index);
+    commit();
+    return true;
+}
+
+bool EditorState::splitSpline(float parameter) {
+    auto* s = world().get<Spline>(m_selected);
+    if (s == nullptr || s->points.size() < 2) {
+        return false;
+    }
+    selectSplinePoint(spline::splitAt(*s, parameter));
+    commit();
+    return true;
+}
+
+bool EditorState::removeSplinePoint() {
+    const auto index = splinePoint();
+    if (!index) {
+        return false;
+    }
+    auto& s = *world().get<Spline>(m_selected);
+    spline::removePoint(s, *index);
+    selectSplinePoint(s.points.empty() ? std::nullopt
+                                       : std::optional(*index > 0 ? *index - 1 : *index));
+    commit();
+    return true;
+}
+
+bool EditorState::moveSplinePoint(Vec3 worldPosition, bool breakHandles) {
+    const auto index = splinePoint();
+    if (!index) {
+        return false;
+    }
+    auto& s = *world().get<Spline>(m_selected);
+    const Vec3 local =
+        transformPoint(inverse(worldTransform3D(world(), m_selected).matrix()), worldPosition);
+    if (m_splinePart == SplinePart::Point) {
+        s.points[*index] = local;
+        return true;
+    }
+    if (spline::pointMode(s, *index) != spline::PointMode::Bezier) {
+        return false;
+    }
+    spline::Handles handles = spline::handles(s, *index);
+    const bool in = m_splinePart == SplinePart::HandleIn;
+    Vec3& moved = in ? handles.in : handles.out;
+    Vec3& other = in ? handles.out : handles.in;
+    moved = local - s.points[*index];
+    if (!breakHandles && lengthSquared(moved) > 0.0f) {
+        other = normalize(moved) * -length(other);
+    }
+    spline::setHandles(s, *index, handles);
+    return true;
+}
+
+std::optional<Vec3> EditorState::splinePointPosition() const {
+    const auto index = splinePoint();
+    if (!index) {
+        return std::nullopt;
+    }
+    const auto& s = *m_game.world().get<Spline>(m_selected);
+    Vec3 local = s.points[*index];
+    if (m_splinePart != SplinePart::Point) {
+        const spline::Handles handles = spline::handles(s, *index);
+        local += m_splinePart == SplinePart::HandleIn ? handles.in : handles.out;
+    }
+    return transformPoint(worldTransform3D(m_game.world(), m_selected).matrix(), local);
 }
 
 std::string EditorState::uniqueName(std::string_view baseName) const {
@@ -326,6 +434,10 @@ bool EditorState::addComponent(Entity entity, std::string_view component) {
         return false;
     }
     info->getOrAdd(world(), entity);
+    if (auto* s = world().get<Spline>(entity);
+        s != nullptr && info->name == "Spline" && s->points.empty()) {
+        s->points = {Vec3{}, Vec3{4.0f, 0.0f, 0.0f}};
+    }
     commit();
     return true;
 }
@@ -360,6 +472,7 @@ void EditorState::commit() {
         return;
     }
     std::string json = sceneJson();
+    m_selectedIndex = sceneIndexOf(world(), m_selected); // saving may put copies in order
     if (json == m_committed) {
         return;
     }

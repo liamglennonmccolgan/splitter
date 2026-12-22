@@ -22,6 +22,11 @@ add_library(splitter_engine
     src/ndim/HyperSpace.cpp
     src/ndim/PortalViews.cpp
     src/ndim/HyperSystem.cpp
+    # spline
+    src/spline/Spline.cpp
+    src/spline/SplineCurve.cpp
+    src/spline/SplineSystem.cpp
+    src/spline/Polygon.cpp
     # assets
     src/assets/AssetManager.cpp
     # render
@@ -46,6 +51,8 @@ add_library(splitter_engine
     src/render/ShaderCompilerD3D.cpp
     src/render/RenderSystem3D.cpp
     src/render/HyperRender.cpp
+    src/render/SplineMesh.cpp
+    src/render/SplineShape2D.cpp
     # camera
     src/camera/CameraRigs.cpp
     # physics
@@ -64,6 +71,7 @@ add_library(splitter_engine
     src/script/LuaBindings.cpp
     # scene
     src/scene/Scene.cpp
+    src/scene/SplineCopies.cpp
     # net
     src/net/Transport.cpp
     src/net/Session.cpp
@@ -75,6 +83,7 @@ add_library(splitter_engine
     src/runtime/GameAudio.cpp
     src/runtime/GameInput.cpp
     src/runtime/GameNdim.cpp
+    src/runtime/GameSpline.cpp
     src/runtime/SaveStore.cpp
     # kits
     src/kits/platformer/Platformer.cpp
@@ -118,6 +127,7 @@ if(SPLITTER_BUILD_EDITOR)
         src/editor/Editor.cpp
         src/editor/MenuBar.cpp
         src/editor/ScenePanel.cpp
+        src/editor/SplineTool.cpp
         src/editor/HierarchyPanel.cpp
         src/editor/InspectorPanel.cpp
         src/editor/FieldWidgets.cpp

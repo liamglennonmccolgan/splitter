@@ -37,6 +37,8 @@ struct LoadOptions {
     std::vector<Entity>* created = nullptr;
     /// If set, receives the path of every prefab read (for hot reload).
     std::vector<std::string>* prefabsUsed = nullptr;
+    /// Makes the copies that SplineCopies call for.
+    bool copies = true;
 };
 
 } // namespace scene

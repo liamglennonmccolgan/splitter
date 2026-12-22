@@ -49,6 +49,29 @@ public:
     [[nodiscard]] Entity selected() const { return m_selected; }
     void select(Entity entity);
 
+    // --- Spline points ----------------------------------------------------------------
+    /// What is selected of a spline point: the point, or one of its Bezier handles.
+    enum class SplinePart { Point, HandleIn, HandleOut };
+    /// The selected point of the selected entity's Spline, if any.
+    [[nodiscard]] std::optional<std::size_t> splinePoint() const;
+    [[nodiscard]] SplinePart splinePart() const { return m_splinePart; }
+    /// nullopt goes back to the entity as a whole.
+    void selectSplinePoint(std::optional<std::size_t> index, SplinePart part = SplinePart::Point);
+    /// Adds a point at a world position: before the first point if that one is
+    /// selected (and the path is open), else after the last. Selects it and commits.
+    bool addSplinePoint(Vec3 worldPosition);
+    /// Adds a point on the path at a curve parameter (see SplineSample) and
+    /// selects it and commits.
+    bool splitSpline(float parameter);
+    /// Removes the selected point, selects the one before it, and commits.
+    bool removeSplinePoint();
+    /// Moves the selected point or handle to a world position. Moving one
+    /// handle turns the other to stay opposite, unless `breakHandles`. Call
+    /// commit() when the drag ends.
+    bool moveSplinePoint(Vec3 worldPosition, bool breakHandles = false);
+    /// The world position of the selected point or handle.
+    [[nodiscard]] std::optional<Vec3> splinePointPosition() const;
+
     // --- Editing ----------------------------------------------------------------------
     /// A new entity named after `baseName` (made unique), with a Transform2D or
     /// Transform3D to match the game, at `position`. With a `parent`, it is
@@ -65,7 +88,8 @@ public:
     /// it where it is in the world. False if that would put an entity inside
     /// itself or nothing changes.
     bool setParent(Entity child, Entity parent);
-    /// Adds a registered component (by name) with default values.
+    /// Adds a registered component (by name) with default values. A Spline
+    /// starts with two points, so there is something to see and drag.
     bool addComponent(Entity entity, std::string_view component);
     bool removeComponent(Entity entity, std::string_view component);
     void rename(Entity entity, std::string_view name);
@@ -119,10 +143,12 @@ private:
     Mode m_mode = Mode::Edit;
     bool m_stepOnce = false;
     bool m_loading = false;
+    std::optional<std::size_t> m_splinePoint;
+    SplinePart m_splinePart = SplinePart::Point;
     Entity m_selected = kNullEntity;
     /// m_selected's sceneIndexOf, which survives reloads that change handles.
     std::optional<std::size_t> m_selectedIndex;
-    /// The selection when m_committed was recorded, stored with it in undo records.
+    /// The selection while m_committed is current, stored with it in undo records.
     std::optional<std::size_t> m_committedSelection;
     std::string m_committed;
     std::string m_saved;

@@ -44,6 +44,12 @@ public:
     /// A built-in primitive ("cube", ...) or a .gltf / .glb asset path.
     /// nullptr if it cannot be loaded (the error is logged once).
     [[nodiscard]] const Model* model(std::string_view name);
+    /// What a MeshRenderer draws: its model, or, with a SplineMesh, the shape
+    /// that builds along its spline (rebuilt when it changes). nullptr if
+    /// there is nothing to draw.
+    [[nodiscard]] const Model* model(World& world, Entity entity);
+    /// Frees the shapes of SplineMeshes that are gone. Once per frame.
+    void releaseUnusedSplineMeshes(World& world);
     [[nodiscard]] const Texture3D* texture(std::string_view assetPath);
     /// An animation graph file (AnimationStateMachine), or nullptr if it
     /// cannot be loaded. Reloading the file gives a new graph.
@@ -72,6 +78,15 @@ private:
     EnvironmentMap3D m_environment;
     std::string m_environmentKey;
     std::map<std::uint64_t, Mesh> m_dynamic;
+    /// A SplineMesh's model. Its parts use the textures of the bent model.
+    struct SplineModel {
+        Entity entity;
+        std::uint64_t version = 0;
+        /// The source model's first mesh, which changes when its file reloads.
+        std::uint32_t source = 0;
+        Model model;
+    };
+    std::map<std::uint64_t, SplineModel> m_splines;
 };
 
 /// Submits one frame: the first Camera3D, the first Environment (and its sky),

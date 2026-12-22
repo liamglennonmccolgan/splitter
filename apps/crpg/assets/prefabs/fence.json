@@ -1,0 +1,26 @@
+{
+  "name": "fence",
+  "Transform3D": {},
+  "Spline": {"points": [{"x": -4.0, "y": 0.0, "z": 0.0}, {"x": 4.0, "y": 0.0, "z": 0.0}]},
+  "children": [
+    {
+      "name": "posts",
+      "Transform3D": {},
+      "SplineCopies": {"prefab": "prefabs/fence_post.json", "spacing": 1.8, "upright": true}
+    },
+    {
+      "name": "top rail",
+      "Transform3D": {},
+      "MeshRenderer": {"color": {"r": 0.5, "g": 0.35, "b": 0.21, "a": 1.0}},
+      "SplineMesh": {"size": {"x": 0.08, "y": 0.14}, "offset": {"x": 0.0, "y": 0.95}},
+      "Collider": {"shape": "mesh"}
+    },
+    {
+      "name": "bottom rail",
+      "Transform3D": {},
+      "MeshRenderer": {"color": {"r": 0.5, "g": 0.35, "b": 0.21, "a": 1.0}},
+      "SplineMesh": {"size": {"x": 0.08, "y": 0.14}, "offset": {"x": 0.0, "y": 0.5}},
+      "Collider": {"shape": "mesh"}
+    }
+  ]
+}

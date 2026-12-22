@@ -6,6 +6,7 @@
 #include "splitter/render/Animation.hpp"
 #include "splitter/render/AnimationGraph.hpp"
 #include "splitter/render/Components3D.hpp"
+#include "splitter/render/SplineMesh.hpp"
 
 #include "render/HyperRender.hpp"
 
@@ -200,6 +201,72 @@ const Model* RenderAssets3D::model(std::string_view name) {
     return it->second.parts.empty() ? nullptr : &it->second;
 }
 
+const Model* RenderAssets3D::model(World& world, Entity entity) {
+    const auto* renderer = world.get<MeshRenderer>(entity);
+    if (renderer == nullptr) {
+        return nullptr;
+    }
+    const auto* mesh = world.get<SplineMesh>(entity);
+    if (mesh == nullptr) {
+        return model(renderer->mesh);
+    }
+    const std::uint64_t version = splineMeshVersion(world, entity);
+    if (version == 0) {
+        return nullptr; // no spline to follow (yet)
+    }
+    const bool copies = mesh->shape == "bend";
+    const Model* source = copies ? model(renderer->mesh) : nullptr;
+    if (copies && source == nullptr) {
+        return nullptr;
+    }
+    const std::uint32_t sourceId = source != nullptr ? source->parts.front().mesh.id() : 0;
+    SplineModel& built = m_splines[entity.toBits()];
+    built.model.textureSource = source;
+    if (built.version == version && built.source == sourceId) {
+        return built.model.parts.empty() ? nullptr : &built.model;
+    }
+    built.entity = entity;
+    built.version = version;
+    built.source = sourceId;
+    built.model.parts.clear();
+    built.model.bounds = Aabb{};
+    std::vector<MeshData> parts = entitySplineMesh(world, entity, [source](std::string_view) {
+        std::vector<MeshData> data;
+        for (const Model::Part& part : source->parts) {
+            data.push_back(part.mesh.data());
+        }
+        return data;
+    });
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (parts[i].indices.empty()) {
+            continue;
+        }
+        built.model.bounds.add(parts[i].bounds.min);
+        built.model.bounds.add(parts[i].bounds.max);
+        Model::Part part;
+        if (source != nullptr) {
+            const Model::Part& from = source->parts[i];
+            part.color = from.color;
+            part.texture = from.texture;
+            part.pbr = from.pbr;
+            part.normalTexture = from.normalTexture;
+            part.metallicRoughnessTexture = from.metallicRoughnessTexture;
+            part.occlusionTexture = from.occlusionTexture;
+            part.emissiveTexture = from.emissiveTexture;
+        }
+        part.mesh = m_renderer.createMesh(std::move(parts[i]));
+        built.model.parts.push_back(std::move(part));
+    }
+    return built.model.parts.empty() ? nullptr : &built.model;
+}
+
+void RenderAssets3D::releaseUnusedSplineMeshes(World& world) {
+    std::erase_if(m_splines, [&](const auto& item) {
+        return !world.has<SplineMesh>(item.second.entity) ||
+               !world.has<MeshRenderer>(item.second.entity);
+    });
+}
+
 const Texture3D* RenderAssets3D::texture(std::string_view assetPath) {
     return m_textures.get(assetPath);
 }
@@ -324,7 +391,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         if (!mr.visible) {
             return;
         }
-        const Model* model = assets.model(mr.mesh);
+        const Model* model = assets.model(world, e);
         if (model == nullptr) {
             return;
         }
@@ -346,7 +413,8 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         material.emissiveTexture = map(mr.emissiveMap);
         material.uvScale = mr.uvScale;
         // Built-in shapes have no file materials (and no rig).
-        material.useModelFactors = mr.useModelMaterials && model->rig != nullptr;
+        const Model& materials = model->textureSource != nullptr ? *model->textureSource : *model;
+        material.useModelFactors = mr.useModelMaterials && materials.rig != nullptr;
         Mat4 matrix = blended(world, e, now, alpha).matrix();
         if (lengthSquared(mr.offset) > 0.0f) {
             matrix = matrix * Mat4::translation(mr.offset);
@@ -362,6 +430,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
     }
 
     renderer.endFrame();
+    assets.releaseUnusedSplineMeshes(world);
     return haveCamera;
 }
 

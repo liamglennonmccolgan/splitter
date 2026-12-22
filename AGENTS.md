@@ -72,6 +72,12 @@ when they pass locally. Nothing reruns on main after a merge.
   effects: a `*.particles.json` file in a game's `effects/` folder, played by a
   `ParticleEmitter` component or once with `particles.spawn(effect, position,
   normal)` from Lua. Don't animate many small entities with scripts.
+- Anything that follows a path (roads, fences, rails, rivers, moving platforms,
+  patrols, camera moves) uses a `Spline`: `SplineFollower` moves an entity along
+  it, `SplineMesh` (3D) and `SplineShape2D` build geometry on it, `SplineCopies`
+  keeps a row of prefabs on it, and colliders take its shape. Don't place path pieces by hand or script waypoints. One
+  prefab can be laid along a different path each time by giving its `Spline`
+  points where it is placed (the village's `prefabs/fence.json`).
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

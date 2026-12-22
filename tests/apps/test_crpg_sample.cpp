@@ -9,6 +9,7 @@
 #include <splitter/platform/FileSystem.hpp>
 #include <splitter/render/Components3D.hpp>
 #include <splitter/render/Particles.hpp>
+#include <splitter/render/SplineMesh.hpp>
 #include <splitter/runtime/Game.hpp>
 #include <splitter/scene/Scene.hpp>
 #include <splitter/script/ScriptEngine.hpp>
@@ -117,6 +118,8 @@ TEST_CASE("the isometric RPG sample village is saved in canonical form") {
 
     World world;
     registerRender3DComponents(world.registry());
+    registerSplineComponents(world.registry());
+    registerSplineRenderComponents(world.registry());
     registerParticleComponents(world.registry());
     registerCameraComponents(world.registry());
     registerPhysicsComponents(world.registry());
