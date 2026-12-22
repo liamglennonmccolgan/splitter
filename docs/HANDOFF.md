@@ -193,6 +193,9 @@ Known flagged gaps left by step 5, any of which he might ask for:
   `python3 tools/compile_shaders.py`. Regenerating unchanged shaders is
   byte-identical, so a clean diff means nothing changed.
 - Changes to Markdown and `docs/` alone run no CI.
+- CI's macOS job runs on Intel (`macos-26-intel`), because GitHub kept canceling
+  Apple Silicon jobs for lack of machines. Nothing tests arm64 until it goes back
+  to `macos-latest`.
 - Test names cannot contain `;`: CTest would split them and run nothing. CMake
   now rejects them. Temp folders are unique to each test process.
 - On Windows at `b5f6a66`, the server snapshot test failed once while

@@ -8,6 +8,9 @@ name: CI
 # - nothing runs again on main after a merge (the pull request was tested);
 # - a new push cancels the run still going for the same pull request;
 # - changes to Markdown and docs/ alone run nothing.
+#
+# macOS runs on Intel because GitHub kept running out of Apple Silicon machines
+# and canceled the jobs (December 2026). Go back to macos-latest once it can.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
@@ -33,7 +36,7 @@ jobs:
             (github.event_name == 'workflow_dispatch'
               || github.event.action == 'ready_for_review'
               || contains(github.event.pull_request.labels.*.name, 'full-ci'))
-            && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+            && '["ubuntu-latest", "windows-latest", "macos-26-intel"]'
             || '["ubuntu-latest"]') }}
 
     steps:
@@ -63,7 +66,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/ci/_deps
-          key: deps-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake') }}
 
       # Compiled objects (mostly the dependencies) are reused between runs.
       # Each run saves a new cache; the newest one for the OS is restored.
@@ -72,8 +75,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ runner.os }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Configure
         shell: bash
