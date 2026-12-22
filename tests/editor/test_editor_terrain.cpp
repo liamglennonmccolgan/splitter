@@ -249,6 +249,13 @@ TEST_CASE("a terrain is picked by its surface, and dragging a brush sculpts it")
     const auto key = [](ImGuiKey which, bool down) {
         return [=](Game&, EditorState&) { ImGui::GetIO().AddKeyEvent(which, down); };
     };
+    // On a Mac the key that does what Ctrl does elsewhere is Cmd.
+    const auto ctrl = [](bool down) {
+        return [down](Game&, EditorState&) {
+            ImGuiIO& io = ImGui::GetIO();
+            io.AddKeyEvent(io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl, down);
+        };
+    };
     EditorOptions options;
     options.brush = "raise"; // rests until a terrain is selected
     bool checked = false;
@@ -274,10 +281,10 @@ TEST_CASE("a terrain is picked by its surface, and dragging a brush sculpts it")
                               CHECK_FALSE(ed.canUndo());
                           }},
                          // With Ctrl it digs, and Escape puts it away: a click selects again.
-                         {25, key(ImGuiMod_Ctrl, true)},
+                         {25, ctrl(true)},
                          {26, button(true)},
                          {32, button(false)},
-                         {33, key(ImGuiMod_Ctrl, false)},
+                         {33, ctrl(false)},
                          {35, [&](Game& g, EditorState&) { CHECK(heightAt(g, 4, -3) < -0.05f); }},
                          {36, key(ImGuiKey_Escape, true)},
                          {37, key(ImGuiKey_Escape, false)},

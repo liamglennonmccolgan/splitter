@@ -74,8 +74,8 @@ samples) opens its editor with `--editor`.
   row of prefabs along the path, each of which can then be changed by itself.
 - **Terrain**: Edit > New Terrain. With it (or one of its layers or foliage)
   selected, the inspector has brushes to raise, level, smooth, and roughen the
-  ground, paint masks, and cut holes: drag in the scene, Ctrl+drag for the
-  opposite, Shift+drag to smooth, `[` and `]` for the size, Esc to put the brush
+  ground, paint masks, and cut holes: drag in the scene, Ctrl+drag (Cmd on a
+  Mac) for the opposite, Shift+drag to smooth, `[` and `]` for the size, Esc to put the brush
   away. Height maps and masks can be imported from images. The Scatter brush
   (also Edit > Scatter Prefabs) places copies of a prefab on terrain and models.
 - **Hierarchy**: every entity, filterable by name or component.
