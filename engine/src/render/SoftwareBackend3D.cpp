@@ -21,6 +21,9 @@ namespace {
 
 /// Above this many triangles per frame the rest are skipped.
 constexpr std::size_t kMaxTriangles = 200000;
+/// Of those, at most this many are scattered copies (foliage). When there are
+/// more, the smallest models (grass) are thinned out evenly.
+constexpr std::size_t kMaxScatteredTriangles = 24000;
 
 struct ClipVertex {
     Vec4 clip;
@@ -34,6 +37,7 @@ struct Triangle {
     float depth;
     SDL_Texture* texture;
     bool additive = false; ///< particles that add light
+    int layer = 0;         ///< of terrain: higher ones go over lower ones
 };
 
 float encode(float linear) {
@@ -89,6 +93,12 @@ public:
 
     void destroyEnvironment(std::uint32_t id) override { m_environments.erase(id); }
 
+    bool createInstances(std::uint32_t, std::shared_ptr<const std::vector<Instance3D>>) override {
+        return true; // frames carry the copies with them
+    }
+
+    void destroyInstances(std::uint32_t) override {}
+
     [[nodiscard]] Vec2 outputSize() const override {
         // The viewport, which is the whole output unless Renderer2D narrowed it.
         SDL_Rect area{};
@@ -124,7 +134,11 @@ public:
         SDL_RenderFillRect(m_renderer, nullptr);
 
         m_triangles.clear();
+        m_forward = {-frame.view.view.at(2, 0), -frame.view.view.at(2, 1),
+                     -frame.view.view.at(2, 2)};
         const Mat4 viewProj = frame.view.projection * frame.view.view;
+        const bool hasTerrain = std::ranges::any_of(
+            frame.batches, [](const Batch3D& batch) { return batch.surface.groundLayer >= 0; });
         for (const Batch3D& batch : frame.batches) {
             const auto mesh = m_meshes.find(batch.mesh);
             if (mesh == m_meshes.end()) {
@@ -134,13 +148,27 @@ public:
             if (const auto t = m_textures.find(batch.surface.texture); t != m_textures.end()) {
                 texture = t->second;
             }
+            m_layer = std::max(batch.surface.groundLayer, 0);
+            m_terrain = hasTerrain && batch.surface.groundLayer < 0;
             for (const Instance3D& instance : batch.instances) {
                 addInstance(frame, viewProj, *mesh->second, instance, batch, texture, size);
             }
         }
+        m_layer = 0;
+        m_terrain = false; // the rest is in small pieces
+        addScattered(frame, viewProj, size);
         addParticles(frame, viewProj, size);
-        std::sort(m_triangles.begin(), m_triangles.end(),
-                  [](const Triangle& a, const Triangle& b) { return a.depth > b.depth; });
+        // Sorted by reference: triangles are much larger than what decides their order.
+        m_order.clear();
+        for (std::size_t i = 0; i < m_triangles.size(); ++i) {
+            m_order.push_back({m_triangles[i].depth, m_triangles[i].layer, i});
+        }
+        std::sort(m_order.begin(), m_order.end(), [](const Order& a, const Order& b) {
+            if (a.depth != b.depth) {
+                return a.depth > b.depth;
+            }
+            return a.layer != b.layer ? a.layer < b.layer : a.index < b.index;
+        });
         submit();
     }
 
@@ -272,6 +300,7 @@ private:
         if (batch.palette >= 0 && mesh.skin.size() == mesh.vertices.size()) {
             palette = &frame.palettes[static_cast<std::size_t>(batch.palette)];
         }
+        const bool ground = batch.surface.groundLayer >= 0;
         m_vertices.clear();
         for (std::size_t vi = 0; vi < mesh.vertices.size(); ++vi) {
             const Vertex3D& v = mesh.vertices[vi];
@@ -293,10 +322,14 @@ private:
             }
             const Vec3 world = transformPoint(instance.world, position);
             const Vec3 normal = transformDirection(normalMatrix, localNormal);
+            // Terrain is textured from above, and its texture coordinate is its opacity.
+            const Vec2 uv = ground ? Vec2{v.position.x, v.position.z} : v.uv;
+            Color color = instance.color;
+            color.a *= ground ? v.uv.x : 1.0f;
             m_vertices.push_back(
                 {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
-                 shade(frame, world, normal, instance.color, batch),
-                 Vec2{v.uv.x * batch.surface.uvScale.x, v.uv.y * batch.surface.uvScale.y}});
+                 shade(frame, world, normal, color, batch),
+                 Vec2{uv.x * batch.surface.uvScale.x, uv.y * batch.surface.uvScale.y}});
         }
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             if (m_triangles.size() >= kMaxTriangles) {
@@ -304,7 +337,90 @@ private:
             }
             const ClipVertex tri[3] = {m_vertices[mesh.indices[i]], m_vertices[mesh.indices[i + 1]],
                                        m_vertices[mesh.indices[i + 2]]};
-            clipAndAdd(tri, region, batch.transparent, texture, size);
+            if (batch.surface.groundLayer > 0 &&
+                tri[0].color.a + tri[1].color.a + tri[2].color.a <= 0.0f) {
+                continue; // this layer is not here
+            }
+            clipAndAdd(tri, region, batch.transparent || batch.surface.pbr.twoSided, texture, size);
+        }
+    }
+
+    /// Scattered copies, without wind, and each lit as one piece facing up.
+    void addScattered(const Frame3D& frame, const Mat4& viewProj, Vec2 size) {
+        struct Copy {
+            const Instance3D* instance;
+            const Batch3D* batch;
+            Mat4 model;
+        };
+        // By mesh, in sight and near enough only.
+        std::unordered_map<std::uint32_t, std::vector<Copy>> byMesh;
+        for (const Batch3D& batch : frame.batches) {
+            const auto mesh = m_meshes.find(batch.mesh);
+            if (batch.scatter < 0 || mesh == m_meshes.end()) {
+                continue;
+            }
+            const ScatterDraw3D& draw = frame.scatters[static_cast<std::size_t>(batch.scatter)];
+            for (const Instance3D& copy : *draw.copies) {
+                const Mat4 model = draw.look.root * copy.world;
+                const Vec3 origin = transformPoint(model, {});
+                const Vec4 clip = viewProj * Vec4{origin.x, origin.y, origin.z, 1.0f};
+                const float edge = std::abs(clip.w) * 1.3f;
+                if (std::abs(clip.x) > edge || std::abs(clip.y) > edge ||
+                    (draw.look.fadeEnd > 0.0f &&
+                     distance(origin, frame.view.eye) >= draw.look.fadeEnd)) {
+                    continue;
+                }
+                byMesh[batch.mesh].push_back({&copy, &batch, model});
+            }
+        }
+        std::vector<std::uint32_t> order;
+        for (const auto& [mesh, copies] : byMesh) {
+            order.push_back(mesh);
+        }
+        const auto sizeOf = [&](std::uint32_t mesh) {
+            const Aabb& box = m_meshes.at(mesh)->bounds;
+            return length(box.max - box.min);
+        };
+        std::sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
+            return sizeOf(a) != sizeOf(b) ? sizeOf(a) > sizeOf(b) : a < b;
+        });
+        std::size_t left = std::min(kMaxScatteredTriangles,
+                                    kMaxTriangles - std::min(m_triangles.size(), kMaxTriangles));
+        for (const std::uint32_t id : order) {
+            const MeshData& mesh = *m_meshes.at(id);
+            const std::vector<Copy>& copies = byMesh.at(id);
+            const std::size_t each = std::max<std::size_t>(mesh.triangleCount(), 1);
+            const std::size_t count = std::min(copies.size(), left / each);
+            for (std::size_t n = 0; n < count; ++n) {
+                addCopy(frame, viewProj, size, mesh, copies[n * copies.size() / count]);
+            }
+            left -= count * each;
+        }
+    }
+
+    template <typename Copy>
+    void addCopy(const Frame3D& frame, const Mat4& viewProj, Vec2 size, const MeshData& mesh,
+                 const Copy& copy) {
+        const Batch3D& batch = *copy.batch;
+        const Color& tint = frame.scatters[static_cast<std::size_t>(batch.scatter)].tint;
+        const Color& own = copy.instance->color;
+        const Color base{own.r * tint.r, own.g * tint.g, own.b * tint.b, own.a * tint.a};
+        SDL_Texture* texture = nullptr;
+        if (const auto t = m_textures.find(batch.surface.texture); t != m_textures.end()) {
+            texture = t->second;
+        }
+        const SDL_FColor color = shade(frame, transformPoint(copy.model, {}), kUp, base, batch);
+        m_vertices.clear();
+        for (const Vertex3D& v : mesh.vertices) {
+            const Vec3 world = transformPoint(copy.model, v.position);
+            m_vertices.push_back(
+                {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world, color,
+                 Vec2{v.uv.x * batch.surface.uvScale.x, v.uv.y * batch.surface.uvScale.y}});
+        }
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            const ClipVertex tri[3] = {m_vertices[mesh.indices[i]], m_vertices[mesh.indices[i + 1]],
+                                       m_vertices[mesh.indices[i + 2]]};
+            clipAndAdd(tri, nullptr, batch.surface.pbr.twoSided, texture, size);
         }
     }
 
@@ -420,7 +536,34 @@ private:
         }
         clipPolygon(m_poly, m_scratch, [](const ClipVertex& v) { return v.clip.z; });
         for (std::size_t i = 1; i + 1 < m_poly.size(); ++i) {
-            addTriangle(m_poly[0], m_poly[i], m_poly[i + 1], twoSided, texture, size);
+            addPieces(m_poly[0], m_poly[i], m_poly[i + 1], twoSided, texture, size, 12);
+        }
+    }
+
+    [[nodiscard]] float away(const ClipVertex& v) const { return dot(v.world, m_forward); }
+
+    /// Cuts triangles that reach far into the picture, such as a long wall's,
+    /// where they have to be sorted among a terrain's small ones.
+    void addPieces(const ClipVertex& a, const ClipVertex& b, const ClipVertex& c, bool twoSided,
+                   SDL_Texture* texture, Vec2 size, int cuts) {
+        constexpr float kPiece = 1.0f; // meters
+        const float ab = std::abs(away(a) - away(b));
+        const float bc = std::abs(away(b) - away(c));
+        const float ca = std::abs(away(c) - away(a));
+        if (!m_terrain || cuts == 0 || std::max({ab, bc, ca}) <= kPiece) {
+            addTriangle(a, b, c, twoSided, texture, size);
+        } else if (ab >= bc && ab >= ca) {
+            const ClipVertex m = between(a, b, 0.5f);
+            addPieces(a, m, c, twoSided, texture, size, cuts - 1);
+            addPieces(m, b, c, twoSided, texture, size, cuts - 1);
+        } else if (bc >= ca) {
+            const ClipVertex m = between(b, c, 0.5f);
+            addPieces(a, b, m, twoSided, texture, size, cuts - 1);
+            addPieces(a, m, c, twoSided, texture, size, cuts - 1);
+        } else {
+            const ClipVertex m = between(c, a, 0.5f);
+            addPieces(a, b, m, twoSided, texture, size, cuts - 1);
+            addPieces(m, b, c, twoSided, texture, size, cuts - 1);
         }
     }
 
@@ -439,9 +582,11 @@ private:
         }
         Triangle t;
         t.texture = texture;
+        t.layer = m_layer;
         // Sort by the farthest corner: large floor triangles then draw before the
         // objects standing on them, which an average depth often gets wrong.
-        t.depth = std::max({a.clip.w, b.clip.w, c.clip.w});
+        // Measured along the view, which clip.w is only in perspective.
+        t.depth = std::max({away(a), away(b), away(c)});
         for (int i = 0; i < 3; ++i) {
             t.v[i].position = {(ndc[i].x * 0.5f + 0.5f) * size.x,
                                (0.5f - ndc[i].y * 0.5f) * size.y};
@@ -473,7 +618,8 @@ private:
                 run.clear();
             }
         };
-        for (const Triangle& t : m_triangles) {
+        for (const Order& next : m_order) {
+            const Triangle& t = m_triangles[next.index];
             if (t.texture != current || t.additive != additive) {
                 flush();
                 current = t.texture;
@@ -497,6 +643,18 @@ private:
     std::vector<ClipVertex> m_poly;
     std::vector<ClipVertex> m_scratch;
     std::vector<Triangle> m_triangles;
+    struct Order {
+        float depth;
+        int layer;
+        std::size_t index;
+    };
+    std::vector<Order> m_order;
+    /// The direction the camera looks.
+    Vec3 m_forward;
+    /// Terrain layer of the triangles being added.
+    int m_layer = 0;
+    /// Whether the triangles being added stand among terrain.
+    bool m_terrain = false;
 };
 
 } // namespace

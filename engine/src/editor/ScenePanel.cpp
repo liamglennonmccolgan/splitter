@@ -7,6 +7,7 @@
 #include "splitter/render/Components3D.hpp"
 #include "splitter/runtime/Game.hpp"
 #include "splitter/spline/Spline.hpp"
+#include "splitter/terrain/Terrain.hpp"
 
 #include <ImGuizmo.h>
 #include <imgui.h>
@@ -43,6 +44,9 @@ const char* markerLabel(World& world, Entity e) {
     }
     if (world.has<Spline>(e)) {
         return "spline";
+    }
+    if (terrainOf(world, e).valid() && (world.has<TerrainLayer>(e) || world.has<Foliage>(e))) {
+        return nullptr;
     }
     if (world.has<Sprite>(e) || world.has<Tilemap>(e) || world.has<MeshRenderer>(e)) {
         return nullptr;
@@ -196,8 +200,12 @@ void drawMarkers3D(Context& ctx, ImDrawList* draw) {
     });
 }
 
-/// Where the cursor points on the ground (y = 0) or, failing that, in front of the camera.
-Vec3 groundUnderMouse(Context& ctx) {
+/// Where to put something dropped on the scene: on terrain, on the ground (y = 0)
+/// or, failing that, in front of the camera.
+Vec3 dropPoint(Context& ctx) {
+    if (const auto ground = groundUnderMouse(ctx)) {
+        return *ground;
+    }
     const Ray ray = ctx.camera3D.ray(ctx.mousePixels(), ctx.viewportPixels());
     if (const auto t = intersect(ray, Plane{kUp, 0.0f}); t && *t < 1000.0f) {
         return ray.at(*t);
@@ -324,7 +332,7 @@ void dropAsset(Context& ctx, const std::string& path) {
     if (hasExtension(path, ".json")) {
         ctx.requestOpen(path);
     } else if (ctx.is3D() && (hasExtension(path, ".gltf") || hasExtension(path, ".glb"))) {
-        const Entity e = ed.createEntity(stem, groundUnderMouse(ctx));
+        const Entity e = ed.createEntity(stem, dropPoint(ctx));
         world.add<MeshRenderer>(e).mesh = path;
         ed.commit();
     } else if (!ctx.is3D() && (hasExtension(path, ".png") || hasExtension(path, ".jpg"))) {
@@ -391,7 +399,8 @@ void drawScenePanel(Context& ctx) {
     // ImGuizmo starts a drag only when no ImGui item is hovered or active, so
     // the button must not exist then. A Dummy keeps the layout the same. A
     // camera drag that started on the button keeps it while crossing a gizmo.
-    const bool onGizmo = editorView && ImGui::GetActiveID() != ImGui::GetID("view") &&
+    const bool onGizmo = editorView && !brushActive(ctx) &&
+                         ImGui::GetActiveID() != ImGui::GetID("view") &&
                          ((ImGuizmo::IsOver() && !ctx.overSplinePoint) || ImGuizmo::IsUsingAny());
     bool hovered = false;
     bool active = false;
@@ -440,10 +449,15 @@ void drawScenePanel(Context& ctx) {
             }
         }
         drawSplines(ctx, draw);
-        gizmo(ctx);
+        const bool brushing = brushActive(ctx) && !ctx.gizmoActive;
+        if (brushing) {
+            updateBrush(ctx, draw, hovered, active);
+        } else {
+            gizmo(ctx);
+        }
 
         // Click (without dragging, and not on the gizmo) to select.
-        if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+        if (!brushing && hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
             (ctx.overSplinePoint || !ImGuizmo::IsOver()) && !ImGuizmo::IsUsing() &&
             !ctx.gizmoActive &&
             ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16.0f &&

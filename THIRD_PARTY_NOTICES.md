@@ -18,7 +18,7 @@ commercial games. The one file that is checked in is the Inter font.
 | [RmlUi](https://github.com/mikke89/RmlUi) | 6.3 | MIT | Engine |
 | [nlohmann/json](https://github.com/nlohmann/json) | v3.12.0 | MIT | Engine |
 | [Lua](https://www.lua.org) | v5.4.8 | MIT | Engine |
-| [stb](https://github.com/nothings/stb) (stb_image, stb_vorbis) | commit 2186693 | MIT or public domain (Unlicense), your choice | Engine |
+| [stb](https://github.com/nothings/stb) (stb_image, stb_image_write, stb_vorbis) | commit 2186693 | MIT or public domain (Unlicense), your choice | Engine |
 | [cgltf](https://github.com/jkuhlmann/cgltf) | v1.15 | MIT | Engine |
 | [Basis Universal](https://github.com/BinomialLLC/basis_universal) | v2_1_0r | Apache 2.0 | Engine (transcoder); `splitter_cook` only (encoder) |
 | [Zstandard](https://github.com/facebook/zstd) (via Basis Universal) | Basis Universal's copy | BSD 3-Clause | Engine |

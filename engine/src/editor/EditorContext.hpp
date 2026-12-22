@@ -27,6 +27,30 @@ inline constexpr const char* kAssetPayload = "SPLITTER_ASSET";
 
 enum class GizmoOp { Move, Rotate, Scale };
 
+/// What dragging in the scene view does instead of selecting (TerrainTool.cpp).
+enum class BrushTool { None, Raise, Level, Smooth, Roughen, Paint, Holes, Scatter };
+
+struct BrushState {
+    BrushTool tool = BrushTool::None;
+    float radius = 4.0f; ///< meters
+    float hardness = 0.3f;
+    /// Meters a second for Raise and Roughen, and how fast the others work.
+    float strength = 4.0f;
+    float bumpSize = 5.0f;
+    std::string mask;
+    /// The layer or foliage whose mask was last chosen by selecting it.
+    Entity maskFrom;
+    std::string newMask;
+    float paintValue = 1.0f;
+    ScatterSettings scatter;
+    std::string importPath;
+    float importLow = 0.0f;
+    float importHigh = 20.0f;
+    bool stroking = false;
+    /// The Level brush's goal, in the terrain's own space.
+    float levelHeight = 0.0f;
+};
+
 /// Log lines for the Console panel. Filled from any thread.
 class ConsoleBuffer {
 public:
@@ -87,6 +111,7 @@ struct Context {
     float snapAngle = 15.0f;
     float snapScale = 0.1f;
     bool gizmoActive = false;
+    BrushState brush;
 
     // Panels
     bool showHierarchy = true;
@@ -106,6 +131,9 @@ struct Context {
     std::optional<PendingAction> pending;
     bool openSaveAs = false;
     bool openNewScene = false;
+    bool openNewTerrain = false;
+    int newTerrainCells = 128;
+    float newTerrainCellSize = 1.0f;
     std::string pathInput;
     std::string fileError;
 
@@ -156,6 +184,19 @@ bool overSplinePoint(Context& ctx);
 bool splineGizmo(Context& ctx, const float* snap);
 /// The selected point's settings, above the Spline component's fields.
 void drawSplineInspector(Context& ctx, bool& committed);
+
+// Brushes in the scene view and the inspector (TerrainTool.cpp).
+/// The brush with a name such as "raise" (see EditorOptions), or None.
+BrushTool brushNamed(std::string_view name);
+/// Whether dragging in the scene view paints rather than selects.
+bool brushActive(Context& ctx);
+/// Draws the brush under the mouse and applies it while the button is down.
+void updateBrush(Context& ctx, ImDrawList* draw, bool hovered, bool active);
+/// The brushes and their settings, above the components of a terrain.
+void drawBrushInspector(Context& ctx);
+/// Where the mouse points on a terrain, if it does.
+std::optional<Vec3> groundUnderMouse(Context& ctx);
+
 void handleShortcuts(Context& ctx);
 
 /// Editors for one reflected field. Returns true while the value changes;

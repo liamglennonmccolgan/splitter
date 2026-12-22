@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <tuple>
 
@@ -97,6 +98,34 @@ EnvironmentMap3D& EnvironmentMap3D::operator=(EnvironmentMap3D&& other) noexcept
 void EnvironmentMap3D::release() {
     if (m_owner != nullptr && m_id != 0) {
         m_owner->releaseEnvironment(m_id);
+    }
+    m_owner = nullptr;
+    m_id = 0;
+}
+
+Instances3D::~Instances3D() {
+    release();
+}
+
+Instances3D::Instances3D(Instances3D&& other) noexcept
+    : m_owner(std::exchange(other.m_owner, nullptr)), m_id(std::exchange(other.m_id, 0)),
+      m_data(other.m_data), m_origins(other.m_origins), m_scale(other.m_scale) {}
+
+Instances3D& Instances3D::operator=(Instances3D&& other) noexcept {
+    if (this != &other) {
+        release();
+        m_owner = std::exchange(other.m_owner, nullptr);
+        m_id = std::exchange(other.m_id, 0);
+        m_data = other.m_data;
+        m_origins = other.m_origins;
+        m_scale = other.m_scale;
+    }
+    return *this;
+}
+
+void Instances3D::release() {
+    if (m_owner != nullptr && m_id != 0) {
+        m_owner->releaseInstances(m_id);
     }
     m_owner = nullptr;
     m_id = 0;
@@ -222,6 +251,27 @@ EnvironmentMap3D Renderer3D::createEnvironment(std::shared_ptr<const Environment
     return environment;
 }
 
+Instances3D Renderer3D::createInstances(std::vector<Instance3D> list) {
+    Instances3D instances;
+    if (list.empty()) {
+        return instances;
+    }
+    for (const Instance3D& i : list) {
+        instances.m_origins.add(transformPoint(i.world, {}));
+        for (const Vec3 axis : {kRight, kUp, kForward}) {
+            instances.m_scale =
+                std::max(instances.m_scale, length(transformDirection(i.world, axis)));
+        }
+    }
+    instances.m_owner = this;
+    instances.m_id = m_nextId++;
+    instances.m_data = std::make_shared<const std::vector<Instance3D>>(std::move(list));
+    if (m_backend && !m_backend->createInstances(instances.m_id, instances.m_data)) {
+        log::error("Cannot upload {} instances", instances.count());
+    }
+    return instances;
+}
+
 Model Renderer3D::createModel(const ModelData& data) {
     Model model;
     model.bounds = data.bounds;
@@ -275,6 +325,12 @@ void Renderer3D::releaseEnvironment(std::uint32_t id) {
     }
 }
 
+void Renderer3D::releaseInstances(std::uint32_t id) {
+    if (m_backend) {
+        m_backend->destroyInstances(id);
+    }
+}
+
 Vec2 Renderer3D::outputSize() const {
     // Between frames SDL's viewport is the whole window, so ask Renderer2D
     // whether it draws into a smaller rectangle (the editor's scene view).
@@ -297,6 +353,7 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_frame.localShadows.clear();
     m_frame.particles.clear();
     m_frame.clipRegions.clear();
+    m_frame.scatters.clear();
     m_draws.clear();
     m_palettes.clear();
 }
@@ -340,7 +397,8 @@ bool Surface3D::operator<(const Surface3D& o) const {
         return std::tie(s.texture, s.normalTexture, s.metallicRoughnessTexture, s.occlusionTexture,
                         s.emissiveTexture, s.unlit, s.specular, s.pbr.metallic, s.pbr.roughness,
                         s.pbr.emissive.x, s.pbr.emissive.y, s.pbr.emissive.z, s.pbr.normalScale,
-                        s.pbr.occlusionStrength, s.uvScale.x, s.uvScale.y);
+                        s.pbr.occlusionStrength, s.pbr.alphaCutoff, s.pbr.twoSided, s.uvScale.x,
+                        s.uvScale.y, s.groundLayer);
     };
     return key(*this) < key(o);
 }
@@ -366,7 +424,10 @@ Surface3D surfaceOf(const Material3D& m) {
     s.pbr.emissive = m.emissive;
     s.pbr.normalScale = m.normalScale;
     s.pbr.occlusionStrength = m.occlusionStrength;
+    s.pbr.alphaCutoff = m.alphaCutoff;
+    s.pbr.twoSided = m.twoSided;
     s.uvScale = m.uvScale;
+    s.groundLayer = m.groundLayer;
     return s;
 }
 
@@ -380,33 +441,62 @@ void Renderer3D::draw(const Mesh& mesh, const Mat4& world, const Material3D& mat
             surfaceOf(material));
 }
 
+Surface3D Renderer3D::partSurface(const Model& model, const Model::Part& part,
+                                  const Material3D& material) {
+    const std::vector<Texture3D>& textures =
+        model.textureSource != nullptr ? model.textureSource->textures : model.textures;
+    // The material's textures win; otherwise the part's own.
+    const auto texture = [&](std::uint32_t override, int index) -> std::uint32_t {
+        if (override != 0) {
+            return override;
+        }
+        return index >= 0 && static_cast<std::size_t>(index) < textures.size()
+                   ? textures[static_cast<std::size_t>(index)].id()
+                   : 0;
+    };
+    Surface3D surface = surfaceOf(material);
+    if (material.useModelFactors) {
+        surface.pbr = part.pbr;
+    }
+    surface.texture = texture(surface.texture, part.texture);
+    surface.normalTexture = texture(surface.normalTexture, part.normalTexture);
+    surface.metallicRoughnessTexture =
+        texture(surface.metallicRoughnessTexture, part.metallicRoughnessTexture);
+    surface.occlusionTexture = texture(surface.occlusionTexture, part.occlusionTexture);
+    surface.emissiveTexture = texture(surface.emissiveTexture, part.emissiveTexture);
+    return surface;
+}
+
+void Renderer3D::drawScattered(const Model& model, const Instances3D& instances,
+                               const Scatter3D& look, const Material3D& material) {
+    if (instances.count() == 0) {
+        return;
+    }
+    const float reach = instances.m_scale;
+    for (const Model::Part& part : model.parts) {
+        const Aabb& box = part.mesh.bounds();
+        // However a copy is turned, it stays within its farthest corner's distance.
+        const Vec3 corner = max(max(box.max, -box.min), Vec3{});
+        const float radius = length(corner) * reach;
+        const Vec3 grow = Vec3{radius, radius, radius} * (1.0f + 2.0f * length(look.sway));
+        Aabb bounds = instances.m_origins;
+        bounds.min -= grow;
+        bounds.max += grow;
+        addDraw(part.mesh.id(), bounds, part.mesh.data().triangleCount() * instances.count(),
+                look.root, material, part.color, partSurface(model, part, material));
+        Draw& draw = m_draws.back();
+        draw.scatter = static_cast<int>(m_frame.scatters.size());
+        m_frame.scatters.push_back({instances.id(), instances.m_data, look, draw.instance.color,
+                                    draw.worldBounds.center()});
+    }
+}
+
 void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& material,
                       const ModelPose* pose) {
     const bool posed =
         pose != nullptr && model.rig && pose->world.size() == model.rig->nodes.size();
-    const Surface3D own = surfaceOf(material);
-    const std::vector<Texture3D>& textures =
-        model.textureSource != nullptr ? model.textureSource->textures : model.textures;
     for (const Model::Part& part : model.parts) {
-        // The material's textures win; otherwise the part's own.
-        auto texture = [&](std::uint32_t override, int index) -> std::uint32_t {
-            if (override != 0) {
-                return override;
-            }
-            return index >= 0 && static_cast<std::size_t>(index) < textures.size()
-                       ? textures[static_cast<std::size_t>(index)].id()
-                       : 0;
-        };
-        Surface3D surface = own;
-        if (material.useModelFactors) {
-            surface.pbr = part.pbr;
-        }
-        surface.texture = texture(own.texture, part.texture);
-        surface.normalTexture = texture(own.normalTexture, part.normalTexture);
-        surface.metallicRoughnessTexture =
-            texture(own.metallicRoughnessTexture, part.metallicRoughnessTexture);
-        surface.occlusionTexture = texture(own.occlusionTexture, part.occlusionTexture);
-        surface.emissiveTexture = texture(own.emissiveTexture, part.emissiveTexture);
+        const Surface3D surface = partSurface(model, part, material);
         const auto triangles = part.mesh.data().triangleCount();
         if (part.skin >= 0 && static_cast<std::size_t>(part.skin) < model.restPalettes.size()) {
             const auto skin = static_cast<std::size_t>(part.skin);
@@ -540,6 +630,18 @@ bool outsideRegion(const ClipRegion3D& region, const Aabb& box) {
 }
 } // namespace
 
+Batch3D Renderer3D::shadowBatch(const Draw& draw) {
+    Batch3D batch;
+    batch.mesh = draw.mesh;
+    batch.scatter = draw.scatter;
+    if (draw.surface.pbr.alphaCutoff > 0.0f) {
+        batch.surface.texture = draw.surface.texture;
+        batch.surface.uvScale = draw.surface.uvScale;
+        batch.surface.pbr.alphaCutoff = draw.surface.pbr.alphaCutoff;
+    }
+    return batch;
+}
+
 void Renderer3D::endFrame() {
     m_stats = {};
     m_stats.submitted = m_draws.size();
@@ -582,7 +684,7 @@ void Renderer3D::endFrame() {
         }
         return it->second;
     };
-    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, Surface3D, int>;
+    using Key = std::tuple<bool, std::uint32_t, std::uint32_t, Surface3D, int, int>;
     std::map<Key, std::size_t> batchIndex;
     for (const Draw& d : m_draws) {
         if (!view.intersects(d.worldBounds)) {
@@ -595,7 +697,7 @@ void Renderer3D::endFrame() {
         ++m_stats.visible;
         m_stats.triangles += d.triangles;
         const bool transparent = d.instance.color.a < 0.999f;
-        const Key key{transparent, d.clipRegion, d.mesh, d.surface, d.palette};
+        const Key key{transparent, d.clipRegion, d.mesh, d.surface, d.palette, d.scatter};
         auto [it, added] = batchIndex.try_emplace(key, m_frame.batches.size());
         if (added) {
             Batch3D batch;
@@ -604,35 +706,53 @@ void Renderer3D::endFrame() {
             batch.surface = d.surface;
             batch.transparent = transparent;
             batch.clipRegion = d.clipRegion;
+            batch.scatter = d.scatter;
             m_frame.batches.push_back(std::move(batch));
         }
-        m_frame.batches[it->second].instances.push_back(d.instance);
+        if (d.scatter >= 0) {
+            m_stats.scattered +=
+                m_frame.scatters[static_cast<std::size_t>(d.scatter)].copies->size();
+        } else {
+            m_frame.batches[it->second].instances.push_back(d.instance);
+        }
     }
-    // std::map orders opaque (false) before transparent (true), but batches were
-    // appended in first-seen order; put opaque ones first.
-    std::stable_partition(m_frame.batches.begin(), m_frame.batches.end(),
-                          [](const Batch3D& b) { return !b.transparent; });
+    // Batches were appended in first-seen order. Opaque ones come first, then the
+    // ground's upper layers (from the bottom up), then transparent ones.
+    const auto rank = [](const Batch3D& b) {
+        return b.transparent ? std::numeric_limits<int>::max() : std::max(b.surface.groundLayer, 0);
+    };
+    std::stable_sort(m_frame.batches.begin(), m_frame.batches.end(),
+                     [&](const Batch3D& a, const Batch3D& b) { return rank(a) < rank(b); });
     m_stats.batches = m_frame.batches.size();
+
+    // Shadows need only the shape: draws share a batch whatever their colors,
+    // unless a texture cuts holes in them.
+    using ShadowKey = std::tuple<std::uint32_t, int, int, float, std::uint32_t, float, float>;
+    const auto shadowKey = [](const Draw& d) {
+        const Surface3D s = shadowBatch(d).surface;
+        return ShadowKey{d.mesh,    d.palette,   d.scatter,  s.pbr.alphaCutoff,
+                         s.texture, s.uvScale.x, s.uvScale.y};
+    };
 
     // Shadow pass: casters inside the sun's view, whether or not the camera sees them.
     if (m_frame.sun.shadows && m_frame.sun.intensity > 0.0f) {
         m_frame.lightViewProjection = fitSunShadow();
         const Frustum light = Frustum::fromMatrix(m_frame.lightViewProjection);
-        std::map<std::pair<std::uint32_t, int>, std::size_t> shadowIndex;
+        std::map<ShadowKey, std::size_t> shadowIndex;
         for (const Draw& d : m_draws) {
-            if (!d.castShadows || d.instance.color.a < 0.999f || !light.intersects(d.worldBounds)) {
+            if (!d.castsShadow() || !light.intersects(d.worldBounds)) {
                 continue;
             }
             ++m_stats.shadowCasters;
-            auto [it, added] =
-                shadowIndex.try_emplace(std::pair{d.mesh, d.palette}, m_frame.shadowBatches.size());
+            auto [it, added] = shadowIndex.try_emplace(shadowKey(d), m_frame.shadowBatches.size());
             if (added) {
-                Batch3D batch;
-                batch.mesh = d.mesh;
+                Batch3D batch = shadowBatch(d);
                 batch.palette = framePalette(d.palette);
                 m_frame.shadowBatches.push_back(std::move(batch));
             }
-            m_frame.shadowBatches[it->second].instances.push_back(d.instance);
+            if (d.scatter < 0) {
+                m_frame.shadowBatches[it->second].instances.push_back(d.instance);
+            }
         }
     } else {
         m_frame.lightViewProjection = Mat4::identity();
@@ -674,21 +794,21 @@ void Renderer3D::endFrame() {
             shadow.viewProjection = vp;
             shadow.tile = nextTile++;
             const Frustum frustum = Frustum::fromMatrix(vp);
-            std::map<std::pair<std::uint32_t, int>, std::size_t> index;
+            std::map<ShadowKey, std::size_t> index;
             for (const Draw& d : m_draws) {
-                if (!d.castShadows || d.instance.color.a < 0.999f || d.clipRegion != 0 ||
-                    !overlaps(reach, d.worldBounds) || !frustum.intersects(d.worldBounds)) {
+                if (!d.castsShadow() || d.clipRegion != 0 || !overlaps(reach, d.worldBounds) ||
+                    !frustum.intersects(d.worldBounds)) {
                     continue;
                 }
-                auto [it, added] =
-                    index.try_emplace(std::pair{d.mesh, d.palette}, shadow.batches.size());
+                auto [it, added] = index.try_emplace(shadowKey(d), shadow.batches.size());
                 if (added) {
-                    Batch3D batch;
-                    batch.mesh = d.mesh;
+                    Batch3D batch = shadowBatch(d);
                     batch.palette = framePalette(d.palette);
                     shadow.batches.push_back(std::move(batch));
                 }
-                shadow.batches[it->second].instances.push_back(d.instance);
+                if (d.scatter < 0) {
+                    shadow.batches[it->second].instances.push_back(d.instance);
+                }
             }
             m_frame.localShadows.push_back(std::move(shadow));
         }

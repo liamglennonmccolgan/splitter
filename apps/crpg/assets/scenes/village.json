@@ -27,12 +27,112 @@
     {"name": "navmesh", "NavMeshSettings": {"agentRadius": 0.5}},
     {
       "name": "ground",
-      "Transform3D": {
-        "position": {"x": 0.0, "y": -0.5, "z": 0.0},
-        "scale": {"x": 34.0, "y": 1.0, "z": 34.0}
+      "Transform3D": {},
+      "MeshRenderer": {
+        "texture": "textures/ground_grass.png",
+        "specular": 0.2,
+        "roughness": 0.95,
+        "uvScale": {"x": 0.25, "y": 0.25}
       },
-      "MeshRenderer": {"color": {"r": 0.45, "g": 0.56, "b": 0.36, "a": 1.0}},
-      "Collider": {}
+      "Terrain": {"file": "terrain/village.terrain.json"},
+      "Collider": {"shape": "mesh"},
+      "children": [
+        {
+          "name": "rock",
+          "MeshRenderer": {
+            "texture": "textures/ground_rock.png",
+            "specular": 0.2,
+            "roughness": 0.95,
+            "uvScale": {"x": 0.2, "y": 0.2}
+          },
+          "TerrainLayer": {"minSlope": 38.0}
+        },
+        {
+          "name": "mud",
+          "MeshRenderer": {
+            "texture": "textures/ground_mud.png",
+            "roughness": 0.35,
+            "uvScale": {"x": 0.3, "y": 0.3}
+          },
+          "TerrainLayer": {"mask": "mud"}
+        },
+        {
+          "name": "path",
+          "MeshRenderer": {
+            "texture": "textures/ground_path.png",
+            "specular": 0.2,
+            "roughness": 0.95,
+            "uvScale": {"x": 0.3, "y": 0.3}
+          },
+          "TerrainLayer": {"mask": "path"}
+        },
+        {
+          "name": "grass",
+          "MeshRenderer": {
+            "mesh": "models/grass.gltf",
+            "castShadows": false,
+            "specular": 0.1
+          },
+          "Foliage": {
+            "avoid": ["path", "mud"],
+            "density": 5.0,
+            "scale": {"x": 0.6, "y": 1.15},
+            "drawDistance": 70.0,
+            "sway": 0.35,
+            "colorVariation": 0.15
+          }
+        },
+        {
+          "name": "flowers",
+          "MeshRenderer": {
+            "mesh": "models/flowers.gltf",
+            "castShadows": false,
+            "specular": 0.1
+          },
+          "Foliage": {
+            "mask": "flowers",
+            "avoid": ["path", "mud"],
+            "density": 0.6,
+            "drawDistance": 70.0,
+            "sway": 0.35
+          }
+        },
+        {
+          "name": "pines",
+          "MeshRenderer": {"mesh": "models/pine.gltf"},
+          "Foliage": {
+            "mask": "forest",
+            "avoid": ["path"],
+            "density": 0.09,
+            "scale": {"x": 0.8, "y": 1.6},
+            "drawDistance": 200.0,
+            "sway": 0.06,
+            "colorVariation": 0.2
+          },
+          "Collider": {
+            "shape": "cylinder",
+            "radius": 0.3,
+            "height": 3.0,
+            "offset": {"x": 0.0, "y": 1.5, "z": 0.0}
+          }
+        },
+        {
+          "name": "stones",
+          "MeshRenderer": {"mesh": "models/stone.gltf"},
+          "Foliage": {
+            "mask": "forest",
+            "avoid": ["path"],
+            "density": 0.03,
+            "scale": {"x": 0.4, "y": 1.6},
+            "align": 0.7,
+            "maxSlope": 50.0,
+            "drawDistance": 200.0,
+            "colorVariation": 0.2,
+            "seed": 7
+          },
+          "Collider": {"shape": "mesh"}
+        }
+      ]
     },
     {
       "Prefab": {"path": "prefabs/house.json"},
@@ -162,24 +262,74 @@
     },
     {
       "name": "road",
-      "Transform3D": {"position": {"x": 0.0, "y": 0.015, "z": 0.0}},
-      "MeshRenderer": {
-        "color": {"r": 0.5, "g": 0.4, "b": 0.28, "a": 1.0},
-        "castShadows": false,
-        "specular": 0.05
-      },
+      "Transform3D": {},
       "Spline": {
         "points": [
+          {"x": 4.0, "y": 1.0, "z": 47.0},
+          {"x": 3.0, "y": 0.6, "z": 34.0},
+          {"x": 2.0, "y": 0.2, "z": 25.0},
           {"x": 0.5, "y": 0.0, "z": 17.0},
           {"x": -0.6, "y": 0.0, "z": 9.5},
           {"x": 0.0, "y": 0.0, "z": 1.0},
           {"x": -0.5, "y": 0.0, "z": -4.0},
           {"x": -2.5, "y": 0.0, "z": -8.5},
-          {"x": -1.5, "y": 0.0, "z": -17.0}
+          {"x": -1.5, "y": 0.0, "z": -17.0},
+          {"x": 4.0, "y": 0.8, "z": -26.0},
+          {"x": 12.0, "y": 2.6, "z": -35.0},
+          {"x": 14.0, "y": 4.5, "z": -47.0}
         ],
-        "widths": [1.1, 0.85, 1.0, 1.15, 0.9, 1.1]
+        "widths": [
+          1.1,
+          1.0,
+          1.1,
+          1.1,
+          0.85,
+          1.0,
+          1.15,
+          0.9,
+          1.1,
+          1.0,
+          1.1,
+          1.0
+        ]
       },
-      "SplineMesh": {"size": {"x": 2.6, "y": 0.0}, "maxAngle": 2.0}
+      "SplineTerrain": {"width": 2.6, "falloff": 4.0, "paint": ["path"]}
+    },
+    {
+      "name": "ravine",
+      "Transform3D": {},
+      "Spline": {
+        "points": [
+          {"x": -19.5, "y": -4.0, "z": 1.0},
+          {"x": -27.0, "y": -4.0, "z": 3.0},
+          {"x": -36.0, "y": -3.0, "z": 0.0},
+          {"x": -49.0, "y": -3.0, "z": 4.0}
+        ]
+      },
+      "SplineTerrain": {
+        "width": 3.0,
+        "falloff": 1.5,
+        "mode": "lower",
+        "clear": ["forest", "path"]
+      }
+    },
+    {
+      "name": "ravine",
+      "Transform3D": {},
+      "Spline": {
+        "points": [
+          {"x": 19.5, "y": -4.0, "z": 1.0},
+          {"x": 27.0, "y": -4.0, "z": -1.0},
+          {"x": 36.0, "y": -4.0, "z": 3.0},
+          {"x": 49.0, "y": -4.0, "z": 1.0}
+        ]
+      },
+      "SplineTerrain": {
+        "width": 3.0,
+        "falloff": 1.5,
+        "mode": "lower",
+        "clear": ["forest", "path"]
+      }
     },
     {
       "Prefab": {"path": "prefabs/fence.json"},
@@ -210,11 +360,6 @@
       "Transform3D": {
         "position": {"x": 4.0, "y": 0.02, "z": 10.0},
         "scale": {"x": 7.0, "y": 1.0, "z": 5.0}
-      },
-      "MeshRenderer": {
-        "mesh": "plane",
-        "color": {"r": 0.4, "g": 0.3, "b": 0.2, "a": 1.0},
-        "specular": 0.6
       },
       "NavArea": {"cost": 8.0}
     },

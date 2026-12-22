@@ -6,6 +6,8 @@
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/SplineMesh.hpp"
+#include "splitter/terrain/Terrain.hpp"
+#include "terrain/TerrainDetail.hpp"
 
 // Jolt.h must come first.
 #include <Jolt/Jolt.h>
@@ -25,8 +27,11 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/EmptyShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/TriangleShape.h>
@@ -249,8 +254,14 @@ struct BodyKey {
     bool lockRotation = false;
     /// For colliders shaped by a SplineMesh: changes with its geometry.
     std::uint64_t spline = 0;
+    /// For terrain and solid foliage: changes with the ground.
+    std::uint64_t ground = 0;
 
     [[nodiscard]] bool sameAs(const BodyKey& o) const {
+        return sameButGround(o) && ground == o.ground;
+    }
+    /// Same but for the ground, whose shape can change under a body.
+    [[nodiscard]] bool sameButGround(const BodyKey& o) const {
         const Collider& a = collider;
         const Collider& b = o.collider;
         return a.shape == b.shape && a.size == b.size && a.radius == b.radius &&
@@ -259,8 +270,15 @@ struct BodyKey {
                a.trigger == b.trigger && scale == o.scale && motion == o.motion && mass == o.mass &&
                gravityScale == o.gravityScale && linearDamping == o.linearDamping &&
                angularDamping == o.angularDamping && lockRotation == o.lockRotation &&
-               spline == o.spline;
+               spline == o.spline && (ground == 0) == (o.ground == 0);
     }
+};
+
+/// The shape of one terrain tile, or of the plants on it, kept until it changes.
+struct TileShape {
+    std::uint64_t id = 0;
+    JPH::ShapeRefC shape; ///< null if there is nothing solid
+    Aabb bounds;          ///< in the terrain's own space
 };
 
 struct BodyRecord {
@@ -271,6 +289,10 @@ struct BodyRecord {
     Vec3 position;
     Quat rotation;
     Vec3 velocity;
+    std::vector<TileShape> tiles;
+    /// The ground a terrain's tiles were made from (sharing its samples), and its hole mask.
+    std::optional<TerrainData> ground;
+    int holes = -1;
     bool seen = false;
 };
 
@@ -341,6 +363,7 @@ struct PhysicsWorld::Impl {
             bi.DestroyBody(record.id);
         }
         bodies.clear();
+        terrains.clear();
         contacts.clear();
     }
 
@@ -463,6 +486,139 @@ struct PhysicsWorld::Impl {
                             : triangleShapes(solid.pieces, scale);
     }
 
+    // --- Terrain ---
+
+    /// Whether a collider takes its shape from the entity's Terrain.
+    static bool usesTerrain(World& world, Entity entity, const Collider& c) {
+        return c.mesh.empty() && c.shape == "mesh" && world.has<Terrain>(entity);
+    }
+
+    /// The terrain a collider's shape comes from: its own, or the one its
+    /// Foliage grows on. kNullEntity for other colliders.
+    static Entity groundOf(World& world, Entity entity, const Collider& c) {
+        if (world.has<Foliage>(entity)) {
+            const Entity terrain = terrainOf(world, entity);
+            return world.has<TerrainGround>(terrain) ? terrain : kNullEntity;
+        }
+        return usesTerrain(world, entity, c) && world.has<TerrainGround>(entity) ? entity
+                                                                                 : kNullEntity;
+    }
+
+    /// A tile's surface: exactly the triangles that are drawn up close.
+    static JPH::ShapeRefC tileSurface(const TerrainData& data, int holes, int tileX, int tileZ,
+                                      Vec3 scale) {
+        const TerrainData::Cells cells = data.tileCells(tileX, tileZ);
+        // Jolt wants a square, in whole blocks of 2: pad with "nothing here".
+        const int side = std::max(cells.x1 - cells.x0, cells.z1 - cells.z0) + 1;
+        const int count = std::max(side + side % 2, 4);
+        JPH::HeightFieldShapeSettings field;
+        field.mSampleCount = static_cast<JPH::uint32>(count);
+        const auto total = static_cast<std::size_t>(count) * static_cast<std::size_t>(count);
+        field.mHeightSamples.resize(total, JPH::HeightFieldShapeConstants::cNoCollisionValue);
+        for (int z = cells.z0; z <= cells.z1; ++z) {
+            for (int x = cells.x0; x <= cells.x1; ++x) {
+                if (data.mask(holes, x, z) <= 0.5f) {
+                    field.mHeightSamples[static_cast<std::size_t>(
+                        (z - cells.z0) * count + (x - cells.x0))] = data.height(x, z);
+                }
+            }
+        }
+        const Vec3 corner = data.position(cells.x0, cells.z0);
+        field.mOffset = JPH::Vec3(corner.x * scale.x, 0.0f, corner.z * scale.z);
+        field.mScale = JPH::Vec3(data.cellSize() * scale.x, scale.y, data.cellSize() * scale.z);
+        field.mBitsPerSample = std::max(field.CalculateBitsPerSampleForError(0.002f), 4u);
+        const auto result = field.Create();
+        return result.HasError() ? nullptr : JPH::ShapeRefC(result.Get());
+    }
+
+    /// `plant` once for every copy on a tile.
+    static JPH::ShapeRefC tilePlants(const TerrainData& data, const Foliage& foliage, int holes,
+                                     int tileX, int tileZ, Vec3 scale,
+                                     const JPH::ShapeRefC& plant) {
+        JPH::StaticCompoundShapeSettings compound;
+        for (const FoliageCopy& copy : foliageOn(data, foliage, holes, tileX, tileZ)) {
+            if (copy.scale > 0.01f) {
+                compound.AddShape(toJolt(mul(copy.position, scale)), toJolt(copy.rotation),
+                                  new JPH::ScaledShape(plant, JPH::Vec3::sReplicate(copy.scale)));
+            }
+        }
+        if (compound.mSubShapes.empty()) {
+            return nullptr;
+        }
+        const auto result = compound.Create();
+        return result.HasError() ? nullptr : JPH::ShapeRefC(result.Get());
+    }
+
+    /// The shape of a terrain or of its solid foliage. Only tiles that changed
+    /// are made again; `changed` receives their bounds.
+    JPH::ShapeRefC groundShape(World& world, Entity entity, Entity terrain, BodyRecord& record,
+                               const MeshSource& meshSource, std::vector<Aabb>& changed) {
+        const TerrainData& data = world.get<TerrainGround>(terrain)->data;
+        const Vec3 scale = record.key.scale;
+        const Foliage* foliage = world.get<Foliage>(entity);
+        const int holes = data.maskIndex(world.get<Terrain>(terrain)->holes);
+        JPH::ShapeRefC plant;
+        if (foliage != nullptr) {
+            plant = buildShape(world, entity, record.key.collider, {1.0f, 1.0f, 1.0f},
+                               JPH::EMotionType::Static, meshSource);
+            if (plant == nullptr) {
+                return nullptr;
+            }
+        }
+        if (foliage == nullptr) {
+            record.ground = data;
+            record.holes = holes;
+        }
+        const auto count =
+            static_cast<std::size_t>(data.tilesX()) * static_cast<std::size_t>(data.tilesZ());
+        record.tiles.resize(count);
+        JPH::StaticCompoundShapeSettings compound;
+        for (int z = 0; z < data.tilesZ(); ++z) {
+            for (int x = 0; x < data.tilesX(); ++x) {
+                TileShape& tile = record.tiles[static_cast<std::size_t>(z * data.tilesX() + x)];
+                const std::uint64_t id = foliage != nullptr ? foliageId(data, *foliage, holes, x, z)
+                                                            : detail::IdHash()
+                                                                  .add(data.surfaceId(x, z))
+                                                                  .add(data.maskId(holes, x, z))
+                                                                  .value();
+                if (tile.id != id) {
+                    if (tile.id != 0) {
+                        changed.push_back(tile.bounds);
+                    }
+                    tile.id = id;
+                    tile.shape = foliage != nullptr
+                                     ? tilePlants(data, *foliage, holes, x, z, scale, plant)
+                                     : tileSurface(data, holes, x, z, scale);
+                    tile.bounds = data.tileBounds(x, z);
+                    changed.push_back(tile.bounds);
+                }
+                if (tile.shape != nullptr) {
+                    compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), tile.shape);
+                }
+            }
+        }
+        if (compound.mSubShapes.empty()) {
+            return new JPH::EmptyShape(); // all of it cut away, or nothing grows (yet)
+        }
+        return finishShape(world, entity, foliage != nullptr ? Collider{} : record.key.collider,
+                           scale, compound.Create());
+    }
+
+    /// Gives a body the ground's new shape in place, and wakes what lies on the
+    /// parts that changed.
+    void reshapeGround(BodyRecord& record, const JPH::ShapeRefC& shape, const Transform3D& t,
+                       const std::vector<Aabb>& changed) {
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        bi.SetShape(record.id, shape, false, JPH::EActivation::DontActivate);
+        for (Aabb box : changed) {
+            box = transformAabb(t.matrix(), box);
+            // Reaches up, for things resting on ground that was much higher.
+            const JPH::AABox area(toJolt(box.min - Vec3{0.5f, 1.0f, 0.5f}),
+                                  toJolt(box.max + Vec3{0.5f, 3.0f, 0.5f}));
+            bi.ActivateBodiesInAABox(area, {}, {});
+        }
+    }
+
     JPH::ShapeRefC buildShape(World& world, Entity entity, const Collider& c, Vec3 scale,
                               JPH::EMotionType motion, const MeshSource& meshSource) {
         JPH::ShapeSettings::ShapeResult result;
@@ -541,8 +697,12 @@ struct PhysicsWorld::Impl {
     bool createBody(World& world, Entity entity, const Transform3D& t, BodyRecord& record,
                     const MeshSource& meshSource, const RigidBody* rb) {
         const BodyKey& key = record.key;
+        std::vector<Aabb> changed;
+        const Entity ground = groundOf(world, entity, key.collider);
         JPH::ShapeRefC shape =
-            buildShape(world, entity, key.collider, t.scale, key.motion, meshSource);
+            ground.valid()
+                ? groundShape(world, entity, ground, record, meshSource, changed)
+                : buildShape(world, entity, key.collider, t.scale, key.motion, meshSource);
         if (shape == nullptr) {
             return false;
         }
@@ -570,7 +730,7 @@ struct PhysicsWorld::Impl {
                                     JPH::EAllowedDOFs::TranslationZ;
         }
         // Pieces meet at seams, which nothing should catch on.
-        settings.mEnhancedInternalEdgeRemoval = key.spline != 0;
+        settings.mEnhancedInternalEdgeRemoval = key.spline != 0 || key.ground != 0;
         const bool noVolume = shape->MustBeStatic() || shape->GetMassProperties().mMass <= 0.0f;
         if (motion != JPH::EMotionType::Static && noVolume) {
             // Triangles have no volume to compute mass from; use their bounds.
@@ -610,15 +770,39 @@ struct PhysicsWorld::Impl {
         return true;
     }
 
+    /// Changes with anything the shape of a terrain or its foliage is made from.
+    static std::uint64_t groundVersion(World& world, Entity entity, Entity terrain) {
+        const TerrainData& data = world.get<TerrainGround>(terrain)->data;
+        const int holes = data.maskIndex(world.get<Terrain>(terrain)->holes);
+        detail::IdHash id;
+        id.add(data.version()).add(holes);
+        if (const Foliage* foliage = world.get<Foliage>(entity)) {
+            // One tile's id covers the settings; the version covers every tile's ground.
+            id.add(foliageId(data, *foliage, holes, 0, 0));
+        }
+        return id.value();
+    }
+
     void syncBodies(World& world, const MeshSource& meshSource) {
         for (auto& [bits, record] : bodies) {
             record.seen = false;
         }
         JPH::BodyInterface& bi = system.GetBodyInterface();
-        world.each<Collider, Transform3D>([&](Entity e, Collider& collider, Transform3D& t) {
+        // Foliage sits on its terrain, whether or not it has a transform of its own.
+        std::vector<std::pair<Entity, Entity>> solids; // collider, and whose transform it has
+        world.each<Collider>([&](Entity e, Collider& collider) {
             if (world.has<CharacterController>(e)) {
                 return; // The character's own capsule stands in for it.
             }
+            const bool onGround = world.has<Foliage>(e) || usesTerrain(world, e, collider);
+            const Entity place = onGround ? groundOf(world, e, collider) : e;
+            if (world.has<Transform3D>(place)) {
+                solids.emplace_back(e, place);
+            }
+        });
+        for (const auto& [e, place] : solids) {
+            const Collider& collider = *world.get<Collider>(e);
+            const Transform3D& t = *world.get<Transform3D>(place);
             const RigidBody* rb = world.get<RigidBody>(e);
             BodyKey key;
             key.collider = collider;
@@ -634,7 +818,23 @@ struct PhysicsWorld::Impl {
             if (usesSplineMesh(world, e, collider)) {
                 key.spline = splineMeshVersion(world, e);
             }
+            if (place != e || usesTerrain(world, e, collider)) {
+                key.ground = groundVersion(world, e, place);
+            }
             auto found = bodies.find(e.toBits());
+            if (found != bodies.end() && !found->second.key.sameAs(key) && key.ground != 0 &&
+                found->second.key.sameButGround(key)) {
+                BodyRecord& record = found->second;
+                record.key = key;
+                std::vector<Aabb> changed;
+                if (const auto shape = groundShape(world, e, place, record, meshSource, changed)) {
+                    reshapeGround(record, shape, t, changed);
+                } else {
+                    removeBody(record);
+                    bodies.erase(found);
+                    continue;
+                }
+            }
             if (found != bodies.end() && !found->second.key.sameAs(key)) {
                 removeBody(found->second);
                 bodies.erase(found);
@@ -647,7 +847,7 @@ struct PhysicsWorld::Impl {
                     record.seen = true;
                     bodies.emplace(e.toBits(), std::move(record));
                 }
-                return;
+                continue;
             }
             BodyRecord& record = found->second;
             record.seen = true;
@@ -671,15 +871,53 @@ struct PhysicsWorld::Impl {
             }
             record.position = t.position;
             record.rotation = t.rotation;
-        });
+        }
+        terrains.clear();
         for (auto it = bodies.begin(); it != bodies.end();) {
             if (!it->second.seen) {
                 removeBody(it->second);
                 it = bodies.erase(it);
             } else {
+                if (it->second.ground && !it->second.key.collider.trigger) {
+                    terrains.push_back(it->first);
+                }
                 ++it;
             }
         }
+    }
+
+    /// The nearest solid terrain along a ray. Jolt's own ray test lets a ray
+    /// aimed exactly at the line between two triangles of a height field slip
+    /// through; TerrainData's does not.
+    [[nodiscard]] std::optional<RayHit> raycastGround(Vec3 origin, Vec3 direction,
+                                                      float maxDistance, JPH::BodyID ignore) const {
+        std::optional<RayHit> best;
+        for (const std::uint64_t bits : terrains) {
+            const BodyRecord& record = bodies.at(bits);
+            const Vec3 scale = record.key.scale;
+            if (record.id == ignore || scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f) {
+                continue;
+            }
+            JPH::RVec3 position;
+            JPH::Quat rotation;
+            system.GetBodyInterface().GetPositionAndRotation(record.id, position, rotation);
+            const Mat4 toWorld = Mat4::trs(fromJolt(position), fromJolt(rotation), scale) *
+                                 Mat4::translation(record.key.collider.offset);
+            const Mat4 toLocal = inverse(toWorld);
+            // The local direction is not normalized, so distances stay in world meters.
+            const Ray local{transformPoint(toLocal, origin),
+                            transformDirection(toLocal, direction)};
+            const auto t =
+                record.ground->raycast(local, best ? best->distance : maxDistance, record.holes);
+            if (t) {
+                const Vec3 at = local.at(*t);
+                best = RayHit{Entity::fromBits(bits), origin + direction * *t,
+                              normalize(transformDirection(transpose(toLocal),
+                                                           record.ground->normalAt(at.x, at.z))),
+                              *t};
+            }
+        }
+        return best;
     }
 
     void stepCharacters(World& world, float dt) {
@@ -833,6 +1071,8 @@ struct PhysicsWorld::Impl {
     std::unique_ptr<JPH::JobSystem> jobs;
     JPH::PhysicsSystem system;
     std::unordered_map<std::uint64_t, BodyRecord> bodies;
+    /// Which of those are terrain that rays can hit.
+    std::vector<std::uint64_t> terrains;
     std::unordered_map<std::uint64_t, CharacterRecord> characters;
     std::vector<std::tuple<JPH::BodyID, Vec3, Quat>> pendingKinematic;
     std::vector<ContactEvent> contacts;
@@ -890,11 +1130,18 @@ std::optional<RayHit> PhysicsWorld::raycast(Vec3 origin, Vec3 direction, float m
     JPH::RayCastResult result;
     const SolidBodyFilter filter(ignoreId);
     const JPH::PhysicsSystem& system = m_impl->system;
-    if (!system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter)) {
+    const bool found = system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter);
+    RayHit hit;
+    hit.distance = found ? result.mFraction * maxDistance : maxDistance;
+    // Closer by less than this is the same ground, which Jolt rounds to millimeters.
+    constexpr float kSame = 0.01f;
+    const float reach = found ? hit.distance - kSame : maxDistance;
+    if (const auto ground = m_impl->raycastGround(origin, dir, reach, ignoreId)) {
+        return ground;
+    }
+    if (!found) {
         return std::nullopt;
     }
-    RayHit hit;
-    hit.distance = result.mFraction * maxDistance;
     hit.point = origin + dir * hit.distance;
     const JPH::BodyLockRead lock(system.GetBodyLockInterface(), result.mBodyID);
     if (lock.Succeeded()) {

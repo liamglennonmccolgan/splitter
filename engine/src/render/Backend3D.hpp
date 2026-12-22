@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 struct SDL_GPUDevice;
 struct SDL_Renderer;
@@ -27,6 +28,9 @@ public:
     virtual bool createEnvironment(std::uint32_t id,
                                    std::shared_ptr<const EnvironmentData> data) = 0;
     virtual void destroyEnvironment(std::uint32_t id) = 0;
+    virtual bool createInstances(std::uint32_t id,
+                                 std::shared_ptr<const std::vector<Instance3D>> data) = 0;
+    virtual void destroyInstances(std::uint32_t id) = 0;
     [[nodiscard]] virtual Vec2 outputSize() const = 0;
     virtual void render(const Frame3D& frame) = 0;
     virtual std::optional<ImageData> readPixels() { return std::nullopt; }

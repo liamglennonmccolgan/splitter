@@ -21,6 +21,9 @@ class AssetManager;
 class HyperSystem;
 struct AnimationGraph;
 struct Environment;
+namespace detail {
+class TerrainScene;
+}
 
 /// Where an entity was before the latest simulation step, for smooth
 /// rendering between steps (see PreviousTransform2D). Not registered.
@@ -38,6 +41,7 @@ void snapshotTransforms3D(World& world);
 class RenderAssets3D {
 public:
     RenderAssets3D(Renderer3D& renderer, AssetManager& assets);
+    ~RenderAssets3D();
     RenderAssets3D(const RenderAssets3D&) = delete;
     RenderAssets3D& operator=(const RenderAssets3D&) = delete;
 
@@ -46,7 +50,7 @@ public:
     [[nodiscard]] const Model* model(std::string_view name);
     /// What a MeshRenderer draws: its model, or, with a SplineMesh, the shape
     /// that builds along its spline (rebuilt when it changes). nullptr if
-    /// there is nothing to draw.
+    /// there is nothing to draw, and for terrain, its layers, and foliage.
     [[nodiscard]] const Model* model(World& world, Entity entity);
     /// Frees the shapes of SplineMeshes that are gone. Once per frame.
     void releaseUnusedSplineMeshes(World& world);
@@ -66,6 +70,12 @@ public:
     const Mesh* dynamicMesh(std::uint64_t key, MeshData data);
     /// Frees every dynamic mesh whose key is not in `keep`.
     void keepDynamicMeshes(const std::vector<std::uint64_t>& keep);
+
+    /// The meshes and copies made for terrain and foliage.
+    [[nodiscard]] detail::TerrainScene& terrain() { return *m_terrain; }
+    /// Seconds since the game started, paused or not: what the wind moves with.
+    void setTime(double seconds) { m_time = seconds; }
+    [[nodiscard]] double time() const { return m_time; }
 
 private:
     Renderer3D& m_renderer;
@@ -87,11 +97,13 @@ private:
         Model model;
     };
     std::map<std::uint64_t, SplineModel> m_splines;
+    std::unique_ptr<detail::TerrainScene> m_terrain;
+    double m_time = 0.0;
 };
 
 /// Submits one frame: the first Camera3D, the first Environment (and its sky),
-/// PostProcess, and DirectionalLight, every PointLight and SpotLight, and every
-/// visible MeshRenderer.
+/// PostProcess, and DirectionalLight, every PointLight and SpotLight, every
+/// visible MeshRenderer, and terrain with its layers and foliage.
 /// `alpha` blends transforms from the previous step (0) to the current one (1).
 /// `view`, if given, replaces the Camera3D's view, projection, eye, and clear
 /// color (an editor camera); the Environment still sets ambient light and fog.

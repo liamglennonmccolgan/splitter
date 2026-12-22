@@ -13,6 +13,7 @@
 #include <splitter/runtime/Game.hpp>
 #include <splitter/scene/Scene.hpp>
 #include <splitter/script/ScriptEngine.hpp>
+#include <splitter/terrain/Terrain.hpp>
 
 #include <doctest/doctest.h>
 
@@ -120,6 +121,7 @@ TEST_CASE("the isometric RPG sample village is saved in canonical form") {
     registerRender3DComponents(world.registry());
     registerSplineComponents(world.registry());
     registerSplineRenderComponents(world.registry());
+    registerTerrainComponents(world.registry());
     registerParticleComponents(world.registry());
     registerCameraComponents(world.registry());
     registerPhysicsComponents(world.registry());

@@ -10,9 +10,13 @@
 
 #include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/Entity.hpp"
+#include "splitter/terrain/TerrainData.hpp"
 
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +25,22 @@ namespace splitter {
 
 class Game;
 class World;
+
+/// How the Scatter brush places prefabs.
+struct ScatterSettings {
+    std::string prefab;
+    /// Copies stand at least this far apart.
+    float spacing = 3.0f;
+    /// Smallest and largest size, times the prefab's own.
+    Vec2 scale{0.8f, 1.2f};
+    bool randomTurn = true;
+    /// 0 stands straight up, 1 square to the ground.
+    float align = 0.0f;
+    /// Meters along its up side: below 0 sinks it in.
+    float offset = 0.0f;
+    /// Nothing is placed on steeper ground (radians).
+    float maxSlope = degreesToRadians(45.0f);
+};
 
 class EditorState {
 public:
@@ -72,6 +92,33 @@ public:
     /// The world position of the selected point or handle.
     [[nodiscard]] std::optional<Vec3> splinePointPosition() const;
 
+    // --- Terrain ----------------------------------------------------------------------
+    /// Changes the file of a terrain (`entity` is it, or one of its layers or
+    /// foliage) in memory. Call commit() when the stroke ends; save() writes
+    /// it. False in play mode, or if there is no terrain.
+    bool editTerrain(Entity entity, const std::function<void(TerrainData&)>& change);
+    /// Writes a flat terrain file and adds an entity that shows it. kNullEntity
+    /// if there is a file already or it cannot be written.
+    Entity createTerrain(std::string_view assetPath, int cellsX, int cellsZ, float cellSize,
+                         Vec3 position = {}, std::string* error = nullptr);
+    /// Reads an image from the game's assets into a terrain's heights (black
+    /// and white are `low` and `high` meters) or, with a mask's name, that mask
+    /// (0 to 1), stretched to fit. Commits.
+    bool importTerrainImage(Entity entity, std::string_view imagePath, std::string_view mask,
+                            float low, float high, std::string* error = nullptr);
+
+    /// The surface straight above or below a point: its position and normal.
+    using Surface = std::function<std::optional<std::pair<Vec3, Vec3>>(Vec3 point)>;
+    /// Places prefabs at random within a circle, where there is room and
+    /// `surface` finds something to stand on. They are ordinary entities, kept
+    /// under one named after the prefab. Returns how many; call commit() when
+    /// the stroke ends.
+    int scatter(const ScatterSettings& settings, Vec3 center, float radius, const Surface& surface);
+    /// Removes the copies scatter() placed within a circle seen from above.
+    int eraseScattered(std::string_view prefab, Vec3 center, float radius);
+    /// The entity scatter() keeps a prefab's copies under, or kNullEntity.
+    [[nodiscard]] Entity scatterGroup(std::string_view prefab) const;
+
     // --- Editing ----------------------------------------------------------------------
     /// A new entity named after `baseName` (made unique), with a Transform2D or
     /// Transform3D to match the game, at `position`. With a `parent`, it is
@@ -105,9 +152,9 @@ public:
     // --- Scene files ------------------------------------------------------------------
     /// The open scene's asset path (empty if none).
     [[nodiscard]] const std::string& scenePath() const;
-    /// True when the committed scene differs from the file on disk.
-    [[nodiscard]] bool dirty() const { return m_committed != m_saved; }
-    /// Writes the scene to its file in canonical JSON.
+    /// True when the committed scene, or a terrain, differs from its file on disk.
+    [[nodiscard]] bool dirty() const;
+    /// Writes the scene to its file in canonical JSON, and the terrains that changed.
     bool save(std::string* error = nullptr);
     /// Writes the scene to a new asset path and makes it the open scene.
     bool saveAs(std::string_view assetPath, std::string* error = nullptr);
@@ -126,18 +173,27 @@ public:
     [[nodiscard]] World& world();
 
 private:
-    /// Loads JSON the editor produced and selects the entity at `selection`.
-    bool restore(const std::string& json, std::optional<std::size_t> selection);
     void setSelected(Entity entity);
     [[nodiscard]] std::string uniqueName(std::string_view baseName) const;
     /// A copy of `source` and its descendants, as a new root named `name`.
     Entity copyTree(Entity source, std::string name);
     bool writeFile(std::string_view assetPath, const std::string& json, std::string* error) const;
 
+    /// Terrain files changed in the editor so far, by path. Copies share what is
+    /// the same, so keeping one per undo step is cheap.
+    using Terrains = std::map<std::string, TerrainData, std::less<>>;
     struct Record {
         std::string json;
         std::optional<std::size_t> selection;
+        Terrains terrains;
     };
+    /// Loads JSON the editor produced and selects the entity at its selection.
+    bool restore(const Record& record);
+    /// The tracked terrains as they are now.
+    [[nodiscard]] Terrains currentTerrains() const;
+    /// Starts keeping undo steps for a terrain file, from its contents now.
+    void trackTerrain(const std::string& path);
+    bool saveTerrains(std::string* error);
 
     Game& m_game;
     Mode m_mode = Mode::Edit;
@@ -152,6 +208,9 @@ private:
     std::optional<std::size_t> m_committedSelection;
     std::string m_committed;
     std::string m_saved;
+    Terrains m_committedTerrains;
+    Terrains m_savedTerrains;
+    std::minstd_rand m_random;
     std::string m_playSnapshot;
     std::optional<std::size_t> m_playSelection;
     std::vector<Record> m_undo;

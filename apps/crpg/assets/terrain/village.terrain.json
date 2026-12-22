@@ -1,0 +1,18 @@
+{
+  "cells": {
+    "x": 128,
+    "z": 128
+  },
+  "cellSize": 0.75,
+  "heights": {
+    "image": "village.heights.png",
+    "black": -0.1517584360737695,
+    "white": 15.205096709999173
+  },
+  "masks": {
+    "forest": "village.forest.png",
+    "flowers": "village.flowers.png",
+    "path": "village.path.png",
+    "mud": "village.mud.png"
+  }
+}

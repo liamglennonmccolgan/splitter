@@ -37,7 +37,9 @@ void registerRender3DComponents(ComponentRegistry& registry) {
         .field("occlusionMap", &MeshRenderer::occlusionMap)
         .field("emissiveMap", &MeshRenderer::emissiveMap)
         .field("useModelMaterials", &MeshRenderer::useModelMaterials)
-        .field("uvScale", &MeshRenderer::uvScale);
+        .field("uvScale", &MeshRenderer::uvScale)
+        .field("alphaCutoff", &MeshRenderer::alphaCutoff)
+        .field("twoSided", &MeshRenderer::twoSided);
     registry.add<Camera3D>("Camera3D")
         .field("orthographic", &Camera3D::orthographic)
         .angle("fieldOfView", &Camera3D::fieldOfView)
@@ -75,7 +77,8 @@ void registerRender3DComponents(ComponentRegistry& registry) {
         .field("skyRotation", &Environment::skyRotation)
         .field("showSky", &Environment::showSky)
         .field("sunSize", &Environment::sunSize)
-        .field("sunIntensity", &Environment::sunIntensity);
+        .field("sunIntensity", &Environment::sunIntensity)
+        .field("wind", &Environment::wind);
     registry.add<PostProcess>("PostProcess")
         .field("exposure", &PostProcess::exposure)
         .field("tonemap", &PostProcess::tonemap)

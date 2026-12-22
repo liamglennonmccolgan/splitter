@@ -36,7 +36,7 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 surface;       // x: normal scale; y: occlusion strength; z: 1 if there is a normal map; w: u scale
     vec4 emissive;      // rgb: emissive factor; w: v scale
     vec4 sky;           // rgb: the sky's color (linear), for reflections
-    vec4 counts;        // x: number of lights; y: number of clip planes
+    vec4 counts;        // x: number of lights; y: number of clip planes; z: alpha cutoff; w: 1 if two-sided
     vec4 environment;   // x: 1 with an environment map; y: its intensity; z: its last mip; w: 1 with SSAO
     vec4 screen;        // xy: 1 / target size
     vec4 irradiance[9]; // rgb: spherical harmonics of diffuse ambient light
@@ -227,6 +227,9 @@ void main() {
     // Untextured meshes are bound to a 1x1 white texture, so this always samples.
     vec4 texel = texture(albedoTexture, uv);
     vec4 base = inColor * vec4(pow(texel.rgb, vec3(2.2)), texel.a);
+    if (base.a < lighting.counts.z) {
+        discard;
+    }
     vec3 color = base.rgb;
     if (lighting.material.x < 0.5) {
         vec3 n = normalize(inNormal);
@@ -244,7 +247,9 @@ void main() {
         float occlusion = mix(1.0, texture(occlusionMap, uv).r, lighting.surface.y);
         vec3 f0 = mix(vec3(0.16 * reflectance * reflectance), base.rgb, metallic);
         vec3 diffuseColor = base.rgb * (1.0 - metallic);
-        float ndv = max(dot(n, v), 1e-4);
+        // Leaves and blades keep one normal for both sides.
+        float facing = dot(n, v);
+        float ndv = max(lighting.counts.w > 0.5 ? abs(facing) : facing, 1e-4);
 
         if (lighting.environment.w > 0.5) {
             occlusion *= textureLod(occlusionScreen, gl_FragCoord.xy * lighting.screen.xy, 0.0).r;

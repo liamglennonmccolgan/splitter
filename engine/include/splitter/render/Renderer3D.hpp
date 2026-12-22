@@ -112,6 +112,41 @@ private:
     std::shared_ptr<const EnvironmentData> m_data = std::make_shared<EnvironmentData>();
 };
 
+/// One instance in a batch.
+struct Instance3D {
+    Mat4 world;
+    Color color;
+};
+
+/// Many copies of something, uploaded once and drawn with one call however many
+/// there are (see Renderer3D::drawScattered). Move-only, like Mesh.
+class Instances3D {
+public:
+    Instances3D() = default;
+    ~Instances3D();
+    Instances3D(Instances3D&& other) noexcept;
+    Instances3D& operator=(Instances3D&& other) noexcept;
+    Instances3D(const Instances3D&) = delete;
+    Instances3D& operator=(const Instances3D&) = delete;
+
+    [[nodiscard]] std::uint32_t id() const { return m_id; }
+    [[nodiscard]] std::size_t count() const { return m_data->size(); }
+    /// The CPU copy.
+    [[nodiscard]] const std::vector<Instance3D>& data() const { return *m_data; }
+
+private:
+    friend class Renderer3D;
+    void release();
+
+    Renderer3D* m_owner = nullptr;
+    std::uint32_t m_id = 0;
+    std::shared_ptr<const std::vector<Instance3D>> m_data =
+        std::make_shared<std::vector<Instance3D>>();
+    /// Box around the copies' positions, and the largest scale among them.
+    Aabb m_origins;
+    float m_scale = 0.0f;
+};
+
 struct ModelPose;
 
 /// A loaded model: its meshes, base colors, textures, and rig.
@@ -242,8 +277,15 @@ struct Material3D {
     Vec3 emissive;
     float normalScale = 1.0f;
     float occlusionStrength = 1.0f;
+    float alphaCutoff = 0.0f; ///< see PbrFactors
+    bool twoSided = false;
     /// Multiplies texture coordinates, to repeat textures.
     Vec2 uvScale{1.0f, 1.0f};
+    /// 0 and up: ground made of layers. Textures are laid on it from above by
+    /// the mesh's own x and z (in meters) instead of its texture coordinates,
+    /// whose u is the layer's opacity. Layer 0 is opaque; higher ones blend over
+    /// lower ones drawn with the same vertices. -1 for everything else.
+    int groundLayer = -1;
     /// Models: keep each part's own metallic, roughness, emissive, and map
     /// strengths from its file. False uses the values above for every part.
     bool useModelFactors = true;
@@ -265,6 +307,7 @@ struct Surface3D {
     float specular = 0.5f;
     PbrFactors pbr;
     Vec2 uvScale{1.0f, 1.0f};
+    int groundLayer = -1;
 
     [[nodiscard]] bool operator<(const Surface3D& other) const;
 };
@@ -285,12 +328,22 @@ struct RenderStats3D {
     std::size_t shadowViews = 0; ///< point and spot light shadow views rendered
     std::size_t triangles = 0;   ///< triangles in visible draws
     std::size_t particles = 0;   ///< particle quads drawn
+    std::size_t scattered = 0;   ///< scattered copies in visible draws
 };
 
-/// One instance in a batch.
-struct Instance3D {
-    Mat4 world;
-    Color color;
+/// How scattered copies (Instances3D) are drawn.
+struct Scatter3D {
+    /// Moves all copies together: their matrices are relative to this.
+    Mat4 root;
+    /// How far a point 1 m above a copy's origin leans at the height of a gust,
+    /// in world space. Higher points lean more, the foot stays put.
+    Vec3 sway;
+    /// Seconds, to move the gusts along.
+    float time = 0.0f;
+    /// Copies shrink to nothing between these distances from the camera. An end
+    /// of 0 draws them at any distance.
+    float fadeStart = 0.0f;
+    float fadeEnd = 0.0f;
 };
 
 /// Draws that share a mesh and material, rendered with one instanced call.
@@ -304,6 +357,21 @@ struct Batch3D {
     /// Index into Frame3D::clipRegions plus one; 0 for none.
     std::uint32_t clipRegion = 0;
     std::vector<Instance3D> instances;
+    /// Index into Frame3D::scatters for scattered copies (`instances` is then
+    /// empty), or -1.
+    int scatter = -1;
+
+    [[nodiscard]] bool blended() const { return transparent || surface.groundLayer > 0; }
+};
+
+/// Scattered copies in a frame.
+struct ScatterDraw3D {
+    std::uint32_t instances = 0;
+    std::shared_ptr<const std::vector<Instance3D>> copies;
+    Scatter3D look;
+    /// Multiplies the copies' colors.
+    Color tint;
+    Vec3 center;
 };
 
 /// One particle as drawn: position, size, color, rotation, the axis it is
@@ -352,6 +420,7 @@ struct Frame3D {
     /// Joint matrices (model space) of each skinned draw.
     std::vector<std::vector<Mat4>> palettes;
     std::vector<ClipRegion3D> clipRegions;
+    std::vector<ScatterDraw3D> scatters;
 };
 
 class Renderer3D {
@@ -391,6 +460,7 @@ public:
     /// pixels, or taken from a KTX2 file, which stays compressed on the GPU.
     [[nodiscard]] Texture3D createTexture(const ImageData& image);
     [[nodiscard]] Model createModel(const ModelData& data);
+    [[nodiscard]] Instances3D createInstances(std::vector<Instance3D> instances);
     [[nodiscard]] EnvironmentMap3D createEnvironment(std::shared_ptr<const EnvironmentData> data);
 
     /// Starts collecting a frame.
@@ -408,6 +478,10 @@ public:
     /// and skinned parts follow their joints; without, the model is at rest.
     void draw(const Model& model, const Mat4& world, const Material3D& material = {},
               const ModelPose* pose = nullptr);
+    /// Draws a copy of a model at rest for every instance. All of them are
+    /// culled together, so split wide areas into tiles.
+    void drawScattered(const Model& model, const Instances3D& instances, const Scatter3D& look,
+                       const Material3D& material = {});
     /// Culls, batches, and stores the frame. Nothing is drawn yet.
     void endFrame();
     /// Draws the stored frame. The runtime calls this from the 2D renderer
@@ -432,9 +506,14 @@ private:
     friend class Mesh;
     friend class Texture3D;
     friend class EnvironmentMap3D;
+    friend class Instances3D;
     void releaseMesh(std::uint32_t id);
     void releaseTexture(std::uint32_t id);
     void releaseEnvironment(std::uint32_t id);
+    void releaseInstances(std::uint32_t id);
+    /// The surface of a model's part drawn with `material`.
+    [[nodiscard]] static Surface3D partSurface(const Model& model, const Model::Part& part,
+                                               const Material3D& material);
     void addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles, const Mat4& world,
                  const Material3D& material, Color tint, const Surface3D& surface,
                  int palette = -1);
@@ -449,7 +528,13 @@ private:
         bool castShadows = true;
         int palette = -1;
         std::uint32_t clipRegion = 0;
+        int scatter = -1;
+
+        [[nodiscard]] bool castsShadow() const {
+            return castShadows && instance.color.a >= 0.999f && surface.groundLayer <= 0;
+        }
     };
+    [[nodiscard]] static Batch3D shadowBatch(const Draw& draw);
 
     std::unique_ptr<detail::Backend3D> m_backend;
     Backend m_backendKind = Backend::None;

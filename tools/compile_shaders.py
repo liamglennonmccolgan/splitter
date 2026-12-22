@@ -3,7 +3,7 @@
 
     python3 tools/compile_shaders.py
 
-Reads engine/src/render/shaders/*.vert and *.frag and writes
+Reads engine/src/render/shaders/*.vert and *.frag (which may include *.glsl) and writes
 engine/src/render/shaders/generated/<name>.inl with three versions of each:
 
   - SPIR-V for Vulkan          (glslangValidator)
@@ -49,7 +49,7 @@ def symbol(path):
 
 def compile_one(path, tmp):
     spv = pathlib.Path(tmp) / (path.name + ".spv")
-    run(["glslangValidator", "-V", "--quiet", str(path), "-o", str(spv)])
+    run(["glslangValidator", "-V", "--quiet", f"-I{SOURCE_DIR}", str(path), "-o", str(spv)])
     msl = run(["spirv-cross", str(spv), "--msl", "--msl-version", "20100",
                "--msl-decoration-binding"])
     hlsl = run(["spirv-cross", str(spv), "--hlsl", "--shader-model", "51"])
