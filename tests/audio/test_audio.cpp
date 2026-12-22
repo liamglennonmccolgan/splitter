@@ -204,8 +204,14 @@ TEST_CASE("Lua audio controls use game buses, preserve old calls and update voic
     Game game(config, *settings);
     REQUIRE(game.run() == 0);
     REQUIRE(game.scripts().run(R"(
+        assert(audio.setReverb({wet=0.25,decay=2}))
+        assert(audio.reverb().decay==2)
+        assert(not audio.setReverb({wet=-1}))
+        assert(audio.reverb().wet==0.25)
         local music=audio.stream("sounds/music.ogg", {bus="music", loop=true})
         assert(music>0 and audio.voice(music).streaming)
+        assert(audio.setVoice(music,{reverbSend=0}))
+        assert(audio.voice(music).reverbSend==0)
         assert(audio.seek(music, 0.75))
         audio.stop(music)
         assert(audio.bus("pickups").parent == "effects")
@@ -400,4 +406,83 @@ TEST_CASE("WAV streaming holds an empty buffer until refill and preserves stereo
     mixer.mix(out.data(), 1);
     CHECK(out[0] == doctest::Approx(12000.0 / 32768));
     CHECK_FALSE(mixer.seek(id, 1));
+}
+
+TEST_CASE("audio reverb rings after an impulse, respects master controls and clears on stop") {
+    Mixer mixer;
+    REQUIRE(mixer.setReverb({1, 0.3f, 0.25f}));
+    CHECK_FALSE(mixer.setReverb({1, 0, 1}));
+    CHECK_FALSE(mixer.setReverb({1, 1, 1.1f}));
+    std::vector<float> out(48000);
+    auto energy = [&]() {
+        mixer.mix(out.data(), out.size() / 2);
+        double sum = 0;
+        for (float x : out)
+            sum += x * x;
+        return sum;
+    };
+    auto impulse = constantSound(1, 1);
+    VoiceOptions voice;
+    voice.reverbSend = 0;
+    REQUIRE(mixer.play(impulse, voice));
+    CHECK(energy() == 2);
+    voice.reverbSend = 2;
+    CHECK_FALSE(mixer.play(impulse, voice));
+    REQUIRE(mixer.play(impulse));
+    mixer.mix(out.data(), 1);
+    CHECK(out[0] == 1);
+    CHECK(mixer.activeVoices() == 0);
+    REQUIRE(mixer.setBuses({{"master", AudioBus{"", 1, false, true}}}));
+    CHECK(energy() == 0);
+    REQUIRE(mixer.setBuses({{"master", AudioBus{"", 0.5f}}}));
+    const double tail = energy();
+    CHECK(tail > 0.1);
+    CHECK(energy() < tail * 0.01);
+    REQUIRE(mixer.play(impulse));
+    mixer.mix(out.data(), 1);
+    CHECK(out[0] == doctest::Approx(0.5));
+    REQUIRE(mixer.setBuses({{"master", AudioBus{"", 1, true}}}));
+    CHECK(energy() == 0);
+    mixer.stopAll();
+    REQUIRE(mixer.setBuses({{"master", AudioBus{""}}}));
+    CHECK(energy() == 0);
+}
+
+TEST_CASE("audio reverb zones select by priority and fade to the global room") {
+    test::TempDir dir("audio-zone");
+    dir.write("game.json", R"({"startScene":"scene.json"})");
+    dir.write("scene.json", R"({"entities":[
+        {"name":"ear","Transform3D":{},"AudioListener":{},"Script":{"path":"move.lua"}},
+        {"name":"wide","Transform3D":{},"AudioReverbZone":{"innerRadius":2,"outerRadius":6,"wet":0.75}},
+        {"name":"small","Transform3D":{},"AudioReverbZone":{"innerRadius":1,"outerRadius":2,"priority":1,"wet":1}}
+    ]})");
+    dir.write("move.lua", R"(
+local M={}
+function M:start()
+    assert(audio.setReverb({wet=0.25}))
+end
+function M:update(dt)
+    self.tick=(self.tick or 0)+1
+    if self.tick==2 then
+        assert(audio.reverb().wet==1)
+        world.set(self.entity,"Transform3D",{position={x=4,y=0,z=0}})
+    elseif self.tick==3 then
+        assert(audio.reverb().wet==0.5)
+        world.set(self.entity,"Transform3D",{position={x=7,y=0,z=0}})
+    elseif self.tick==4 then
+        assert(audio.reverb().wet==0.25)
+        world.set(self.entity,"Transform3D",{position={x=0,y=0,z=0}})
+    end
+end
+return M
+)");
+    auto settings = GameSettings::load(dir.path());
+    REQUIRE(settings);
+    auto config = settings->appConfig();
+    config.headless = true;
+    config.maxFrames = 5;
+    Game game(config, *settings);
+    REQUIRE(game.run() == 0);
+    CHECK(game.scripts().errorCount() == 0);
+    CHECK(game.mixer().effectiveReverb().wet == 1);
 }

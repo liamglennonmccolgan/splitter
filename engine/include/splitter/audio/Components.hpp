@@ -20,6 +20,18 @@ struct AudioSource {
     float maxDistance = 100;
     float rolloff = 1;
     float doppler = 1;
+    float reverbSend = 1;
+};
+
+/// Spherical listener region, in world metres.
+struct AudioReverbZone {
+    bool enabled = true;
+    int priority = 0;
+    float innerRadius = 3;
+    float outerRadius = 10;
+    float wet = 0.35f;
+    float decay = 1.5f;
+    float damping = 0.35f;
 };
 void registerAudioComponents(ComponentRegistry& registry);
 } // namespace splitter

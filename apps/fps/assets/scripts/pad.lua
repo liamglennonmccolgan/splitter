@@ -3,6 +3,10 @@ local Pad = {}
 
 function Pad:start()
   self.reached = false
+  -- The fountain chime and nearby shots echo as the listener approaches.
+  world.set(self.entity, "AudioReverbZone", {
+    innerRadius = 3, outerRadius = 9, wet = 0.42, decay = 1.8, damping = 0.55
+  })
 end
 
 function Pad:onContact(other)

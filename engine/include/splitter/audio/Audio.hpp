@@ -38,6 +38,14 @@ struct AudioBus {
 };
 using AudioBuses = std::map<std::string, AudioBus, std::less<>>;
 
+struct Reverb {
+    float wet = 0;         ///< Return level, 0 (off) to 1.
+    float decay = 1.5f;    ///< Seconds to drop by 60 dB.
+    float damping = 0.35f; ///< High frequency absorption, 0 to 1.
+    [[nodiscard]] bool valid() const;
+    bool operator==(const Reverb&) const = default;
+};
+
 struct ListenerPose {
     Vec3 position;
     Vec3 velocity;
@@ -62,6 +70,7 @@ struct VoiceOptions {
     bool muted = false;
     bool paused = false;
     std::optional<SpatialSound> spatial = std::nullopt;
+    float reverbSend = 1.0f;
 };
 
 struct VoiceState {
@@ -78,6 +87,8 @@ struct VoiceState {
 /// mix() directly with no device at all.
 class Mixer {
 public:
+    Mixer();
+    ~Mixer();
     static constexpr int kSampleRate = 48000;
     static constexpr int kChannels = 2;
     using VoiceId = std::uint32_t;
@@ -104,6 +115,11 @@ public:
     bool stopBus(std::string_view name);
     /// Positions are metres, velocities metres per second. The default listener is at the origin.
     bool setListener(const ListenerPose& pose);
+    bool setReverb(Reverb settings);
+    [[nodiscard]] Reverb reverb() const;
+    [[nodiscard]] Reverb effectiveReverb() const;
+    /// Blend the listener's environment with the global reverb. Zero clears it.
+    bool setReverbZone(Reverb zone, float weight);
     void setMasterVolume(float volume);
     [[nodiscard]] float masterVolume() const;
 
@@ -112,6 +128,12 @@ public:
     void mix(float* out, std::size_t frames);
 
 private:
+    struct ReverbFilter;
+    std::unique_ptr<ReverbFilter> m_filter;
+    Reverb m_global, m_zone, m_effective;
+    float m_weight = 0;
+    void updateReverb();
+    void mixBlock(float* out, std::size_t frames);
     struct Stream;
     struct Voice {
         VoiceId id = 0;
