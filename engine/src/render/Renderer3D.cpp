@@ -385,14 +385,16 @@ void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& m
     const bool posed =
         pose != nullptr && model.rig && pose->world.size() == model.rig->nodes.size();
     const Surface3D own = surfaceOf(material);
+    const std::vector<Texture3D>& textures =
+        model.textureSource != nullptr ? model.textureSource->textures : model.textures;
     for (const Model::Part& part : model.parts) {
         // The material's textures win; otherwise the part's own.
         auto texture = [&](std::uint32_t override, int index) -> std::uint32_t {
             if (override != 0) {
                 return override;
             }
-            return index >= 0 && static_cast<std::size_t>(index) < model.textures.size()
-                       ? model.textures[static_cast<std::size_t>(index)].id()
+            return index >= 0 && static_cast<std::size_t>(index) < textures.size()
+                       ? textures[static_cast<std::size_t>(index)].id()
                        : 0;
         };
         Surface3D surface = own;

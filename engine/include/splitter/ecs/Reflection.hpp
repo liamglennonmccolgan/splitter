@@ -36,6 +36,9 @@ enum class FieldType {
     FloatList,
     /// A list of angles: radians in code, degrees in data files.
     AngleList,
+    /// Lists of points (`std::vector<Vec2>`, `std::vector<Vec3>`).
+    Vec2List,
+    Vec3List,
 };
 
 /// Maps a C++ member type to its FieldType. Angle is opt-in at registration.
@@ -62,6 +65,10 @@ template <typename T> constexpr FieldType fieldTypeOf() {
         return FieldType::Rect;
     } else if constexpr (std::is_same_v<T, std::vector<float>>) {
         return FieldType::FloatList;
+    } else if constexpr (std::is_same_v<T, std::vector<Vec2>>) {
+        return FieldType::Vec2List;
+    } else if constexpr (std::is_same_v<T, std::vector<Vec3>>) {
+        return FieldType::Vec3List;
     } else {
         static_assert(sizeof(T) == 0, "unsupported component field type");
     }

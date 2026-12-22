@@ -67,6 +67,10 @@ samples) opens its editor with `--editor`.
   between move, rotate, and scale (hold Ctrl or tick Snap to snap); F frames
   the selection. Drop an image (2D) or a glTF model (3D) from Assets to place
   it, or a Lua script onto the selection to attach it.
+- **Splines**: Edit > New Spline, or add a `Spline` component. Select one and
+  click its points to move, lean (E), or widen (R) them; Shift+click adds a
+  point on the path or at its end; Delete removes one. The inspector switches a
+  point between smooth, corner, and bezier.
 - **Hierarchy**: every entity, filterable by name or component.
 - **Inspector**: every registered component and field of the selection,
   including a game's own; Add Component, and the x on a header removes one.

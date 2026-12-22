@@ -5,6 +5,7 @@
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Components3D.hpp"
+#include "splitter/render/SplineMesh.hpp"
 
 // Jolt.h must come first.
 #include <Jolt/Jolt.h>
@@ -213,6 +214,8 @@ struct BodyKey {
     float linearDamping = 0.0f;
     float angularDamping = 0.0f;
     bool lockRotation = false;
+    /// For colliders shaped by a SplineMesh: changes with its geometry.
+    std::uint64_t spline = 0;
 
     [[nodiscard]] bool sameAs(const BodyKey& o) const {
         const Collider& a = collider;
@@ -222,7 +225,8 @@ struct BodyKey {
                a.friction == b.friction && a.restitution == b.restitution &&
                a.trigger == b.trigger && scale == o.scale && motion == o.motion && mass == o.mass &&
                gravityScale == o.gravityScale && linearDamping == o.linearDamping &&
-               angularDamping == o.angularDamping && lockRotation == o.lockRotation;
+               angularDamping == o.angularDamping && lockRotation == o.lockRotation &&
+               spline == o.spline;
     }
 };
 
@@ -313,8 +317,17 @@ struct PhysicsWorld::Impl {
     }
 
     static std::vector<MeshData> loadMeshParts(World& world, Entity entity, const Collider& c,
-                                               const MeshSource& meshSource) {
+                                               const MeshSource& meshSource, bool pieces) {
         std::string name = c.mesh;
+        if (name.empty() && world.has<SplineMesh>(entity)) {
+            std::vector<MeshData> parts = entitySplineMesh(world, entity, meshSource, pieces);
+            std::erase_if(parts, [](const MeshData& m) { return m.triangleCount() == 0; });
+            if (parts.empty()) {
+                log::warn("Collider on '{}': its SplineMesh has no spline to follow",
+                          world.nameOf(entity));
+            }
+            return parts;
+        }
         if (name.empty()) {
             if (const auto* renderer = world.get<MeshRenderer>(entity)) {
                 name = renderer->mesh;
@@ -386,7 +399,9 @@ struct PhysicsWorld::Impl {
             const float half = c.height * std::abs(scale.y) * 0.5f;
             result = JPH::CylinderShapeSettings(half, r, std::min({0.05f, r, half})).Create();
         } else if (c.shape == "mesh" || c.shape == "convex") {
-            std::vector<MeshData> parts = loadMeshParts(world, entity, c, meshSource);
+            std::vector<MeshData> parts =
+                loadMeshParts(world, entity, c, meshSource,
+                              c.shape == "mesh" && motion == JPH::EMotionType::Dynamic);
             if (parts.empty()) {
                 return nullptr;
             }
@@ -532,6 +547,9 @@ struct PhysicsWorld::Impl {
                 key.linearDamping = rb->linearDamping;
                 key.angularDamping = rb->angularDamping;
                 key.lockRotation = rb->lockRotation;
+            }
+            if (collider.mesh.empty() && (collider.shape == "mesh" || collider.shape == "convex")) {
+                key.spline = splineMeshVersion(world, e);
             }
             auto found = bodies.find(e.toBits());
             if (found != bodies.end() && !found->second.key.sameAs(key)) {

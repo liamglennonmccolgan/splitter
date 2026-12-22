@@ -21,8 +21,10 @@
 #include "splitter/render/Particles.hpp"
 #include "splitter/render/RenderSystem.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
+#include "splitter/render/SplineMesh.hpp"
 #include "splitter/runtime/SaveStore.hpp"
 #include "splitter/scene/Scene.hpp"
+#include "splitter/spline/SplineSystem.hpp"
 #include "splitter/ui/Ui.hpp"
 #include "json/Json.hpp"
 
@@ -138,7 +140,9 @@ void readTextOptions(ScriptCall& call, int index, TextStyle& style) {
 Game::Game(AppConfig config, GameSettings settings)
     : Application(std::move(config)), m_settings(std::move(settings)),
       m_assets(m_settings.assetRoot), m_hyper(std::make_unique<HyperSystem>()),
-      m_particles(std::make_unique<ParticleSystem>(m_assets)) {
+      m_particles(std::make_unique<ParticleSystem>(m_assets)),
+      m_splines(std::make_unique<SplineSystem>()),
+      m_splineShapes(std::make_unique<SplineShapes2D>()) {
     m_textures = std::make_unique<AssetCache<Texture>>(
         m_assets, [this](const std::string& path) -> std::optional<Texture> {
             const auto bytes = m_assets.readImage(path);
@@ -168,6 +172,8 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerSceneComponents(registry);
     registerNdimComponents(registry);
     registerParticleComponents(registry);
+    registerSplineComponents(registry);
+    registerSplineRenderComponents(registry);
     registerNetworkComponents(registry);
     registerComponents(registry);
 }
@@ -331,6 +337,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     }
     m_hyper->reset();
     m_particles->reset();
+    m_splines->reset();
     scene::LoadOptions options;
     options.prefabs = prefabReader();
     std::vector<std::string> prefabsUsed;
@@ -583,6 +590,7 @@ void Game::bindEngineScripts() {
     bindSaveScripts();
     bindNdimScripts();
     bindParticleScripts();
+    bindSplineScripts();
     m_network.bind(*m_scripts);
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
@@ -1147,6 +1155,7 @@ void Game::onFixedUpdate(double step) {
     }
     // Children follow what scripts moved before physics and navigation see them...
     updateTransforms(m_world);
+    stepSplines(gameDt); // riders move after their paths, and before physics
     if (gameDt > 0.0f) {
         if (m_nav) {
             m_nav->step(m_world, gameDt);
@@ -1237,6 +1246,7 @@ void Game::onUpdate(double delta) {
         // with children following a parent dragged in the editor.
         m_hyper->sync(m_world);
         updateTransforms(m_world);
+        m_splines->preview(m_world);
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);
         // Effects keep playing while paused in the editor, as a live preview;
@@ -1257,6 +1267,7 @@ void Game::onUpdate(double delta) {
     renderWorld(
         m_world, m_renderer, *m_textures, alpha,
         [this, alpha](Renderer2D& renderer) {
+            m_splineShapes->draw(m_world, renderer, *m_textures, alpha);
             m_particles->draw2D(renderer, *m_textures);
             for (const UiRect& rect : m_uiRects) {
                 renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);

@@ -20,6 +20,13 @@ F             Frame the selection
 W / E / R     Move / Rotate / Scale gizmo
 Ctrl (drag)   Snap while dragging a gizmo
 
+Splines (select one first)
+  Click a point       Select it, to move, lean (Rotate), or widen (Scale) it
+  Shift+click         Add a point on the path, or at its end
+  Delete              Remove the selected point
+  Esc                 Back to the whole spline
+  Alt (drag handle)   Move one Bezier handle without the other
+
 Scene view, 2D:  middle or right drag pans, wheel zooms
 Scene view, 3D:  right drag orbits, right drag + WASD/QE flies,
                  middle drag pans, wheel zooms
@@ -127,6 +134,11 @@ void drawMenuBar(Context& ctx) {
                                        : Vec3{ctx.camera2D.center.x, ctx.camera2D.center.y, 0.0f};
             ed.createEntity("entity", at);
         }
+        if (ImGui::MenuItem("New Spline")) {
+            const Vec3 at = ctx.is3D() ? ctx.camera3D.focus
+                                       : Vec3{ctx.camera2D.center.x, ctx.camera2D.center.y, 0.0f};
+            ed.addComponent(ed.createEntity("spline", at), "Spline");
+        }
         const bool selected = ed.selected() != kNullEntity;
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, selected)) {
             ed.duplicate(ed.selected());
@@ -215,8 +227,11 @@ void handleShortcuts(Context& ctx) {
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
             ed.duplicate(selected);
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !ed.removeSplinePoint()) {
             ed.destroy(selected);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ed.selectSplinePoint(std::nullopt);
         }
     }
     // Single keys only when no modifier is held, and never while flying (right drag uses WASD).

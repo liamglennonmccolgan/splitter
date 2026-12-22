@@ -2,9 +2,11 @@
 
 #include "editor/EditorContext.hpp"
 #include "splitter/core/Log.hpp"
+#include "splitter/ecs/Transform.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
+#include "splitter/spline/SplineSystem.hpp"
 
 #include <ImGuizmo.h>
 #include <SDL3/SDL.h>
@@ -169,8 +171,48 @@ ModelBounds Context::modelBounds() const {
         if (models == nullptr || mr == nullptr) {
             return std::nullopt;
         }
-        const Model* model = models->model(mr->mesh);
+        const Model* model = models->model(g->world(), e);
         return model == nullptr ? std::nullopt : std::optional<Aabb>(model->bounds);
+    };
+}
+
+ExactPick Context::exactPick() const {
+    Game* g = game;
+    return [g](Entity e, const Ray& ray) -> std::optional<float> {
+        auto* models = g->renderAssets3D();
+        const Model* model = models != nullptr ? models->model(g->world(), e) : nullptr;
+        const auto* t = g->world().get<Transform3D>(e);
+        if (model == nullptr || t == nullptr) {
+            return std::nullopt;
+        }
+        const Mat4 matrix =
+            t->matrix() * Mat4::translation(g->world().get<MeshRenderer>(e)->offset);
+        std::optional<float> best;
+        for (const Model::Part& part : model->parts) {
+            const MeshData& mesh = part.mesh.data();
+            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+                const auto corner = [&](std::size_t k) {
+                    return transformPoint(matrix, mesh.vertices[mesh.indices[i + k]].position);
+                };
+                const Vec3 a = corner(0);
+                const Vec3 ab = corner(1) - a;
+                const Vec3 ac = corner(2) - a;
+                const Vec3 normal = cross(ab, ac);
+                const float facing = -dot(ray.direction, normal);
+                if (facing <= 1e-12f) {
+                    continue; // edge-on or seen from behind
+                }
+                const Vec3 from = ray.origin - a;
+                const Vec3 turned = cross(from, ray.direction);
+                const float u = dot(ac, turned) / facing;
+                const float v = -dot(ab, turned) / facing;
+                const float d = dot(from, normal) / facing;
+                if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f && d >= 0.0f && (!best || d < *best)) {
+                    best = d;
+                }
+            }
+        }
+        return best;
     };
 }
 
@@ -201,6 +243,19 @@ void Context::saveOrAsk() {
 
 void Context::frameSelected() {
     const Entity e = editor().selected();
+    if (const SplineCurve* curve = game->splines().curve(game->world(), e)) {
+        Aabb box;
+        for (const SplineSample& s : curve->samples()) {
+            box.add(s.position - Vec3{0.5f, 0.5f, 0.5f});
+            box.add(s.position + Vec3{0.5f, 0.5f, 0.5f});
+        }
+        if (is3D()) {
+            camera3D.frame(box);
+        } else {
+            camera2D.frame({box.min.x, box.min.y, box.max.x - box.min.x, box.max.y - box.min.y});
+        }
+        return;
+    }
     if (is3D()) {
         if (const auto box = bounds3D(game->world(), e, modelBounds(), 1.0f)) {
             camera3D.frame(*box);

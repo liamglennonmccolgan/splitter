@@ -77,7 +77,7 @@ and tools.
   rather than freezing the game while it catches up.
 - `Game` (runtime module) runs each fixed step in this order: snapshot every
   `Transform2D` and `Transform3D`, the game's C++ systems (`onSimulate`), Lua
-  scripts, child transforms, physics (then `onContact` script events), child
+  scripts, animators, child transforms, spline followers, navigation, physics (then `onContact` script events), child
   transforms again, the hyperspace (bodies crossing cells; see "N-dimensional
   geometry"), camera rigs, then clear input edges. A `GameTool` (such as the editor) can skip the
   whole step to pause the game; input edges are still cleared. Rendering blends each entity
@@ -118,8 +118,9 @@ of components.
   types are bool, int, float, angle, string, string list, Vec2, Vec3,
   rotation (a `Quat`, written as Euler degrees `{"x": pitch, "y": yaw, "z": roll}`
   in files and as `{x, y, z, w}` in Lua), Color, Rect, float list
-  (`std::vector<float>`, an array in files and Lua), and angle list (a float
-  list in radians, written in degrees; registered with `.angles(...)`).
+  (`std::vector<float>`, an array in files and Lua), angle list (a float
+  list in radians, written in degrees; registered with `.angles(...)`), and
+  Vec2 and Vec3 lists.
   Fields that are runtime-only (timers, caches) are simply not registered.
 - **Entities form a tree.** `World::setParent(child, parent)` makes any
   entity a child of another; destroying a parent destroys its children. See
@@ -337,7 +338,9 @@ toScreen) and `anim` (play, clips, length, bone, set, trigger, get, state; see "
 setGravity), taking {x, y} vectors in 2D games and {x, y, z} in 3D. A script whose entity starts touching another body, or enters a
 trigger, gets `self:onContact(other)`. A clip that ends without looping calls
 `self:onAnimationEnd({clip = name})` (with `state` for state machines), and a state machine that
-changes state calls `self:onAnimationState({state = new, previous = old})`. Kits add their own (the platformer kit adds
+changes state calls `self:onAnimationState({state = new, previous = old})`. An
+entity that reaches the end of its spline gets `self:onSplineEnd({spline = name})`
+(see "Splines" for these and the `spline` functions). Kits add their own (the platformer kit adds
 `platformer.overlaps`).
 `world.get` and `world.set` copy components to and from Lua tables through the
 registry, so a newly registered component is scriptable with no extra code.
@@ -887,7 +890,8 @@ public headers). Three components make an entity physical:
   file) uses the exact triangles when static or kinematic; Jolt cannot
   simulate triangle meshes, so a dynamic one becomes one convex hull per model
   part (artists control the fit by splitting the model into parts). `convex`
-  wraps the whole model in one hull.
+  wraps the whole model in one hull. With no `mesh` of its own, either one
+  takes the shape of the entity's `SplineMesh` (see "Splines").
 - `RigidBody`: `dynamic` (simulated), `kinematic` (moved by code, pushes
   others), or `static`. Without one a collider is static scenery.
 - `CharacterController`: a walking capsule (Jolt `CharacterVirtual`) that
@@ -909,7 +913,7 @@ The FPS kit (`kits/fps`) adds `FpsController`, which steers a
 that `follow`s the body.
 
 2D physics is Box2D v3 behind `physics/Physics2D.hpp`, with the same rules
-and sync: `Collider2D` (box, circle, capsule, or `tilemap`, which turns every
+and sync: `Collider2D` (box, circle, capsule, `spline` (see "Splines"), or `tilemap`, which turns every
 solid tile of the entity's `Tilemap` into collision, merged into large
 rectangles and rebuilt when the map changes) and `RigidBody2D` (dynamic,
 kinematic, static; `lockRotation`, `bullet`). `Game` creates the 2D world in
@@ -1070,6 +1074,54 @@ blocked corners. Crowds can queue or stop short around occupied goals.
 Use identical assets on both ends. Web targets track individual asset
 files so editing a nested script triggers repacking.
 
+## Splines
+
+A spline is a path through a list of points, for roads, fences, rails, moving
+platforms, patrols, and camera moves, in 2D and 3D alike. The path, what moves
+on it, and what is built along it are separate components, so one path can
+carry any number of things.
+
+- **`Spline`** holds the points, relative to the entity's transform. Points
+  are `smooth` (handles worked out from the neighbors), `corner`, or `bezier`
+  (own handles), for the whole path or one by one (`modes`). Each point can
+  also lean the path (`rolls`) and widen it (`widths`). `frame` says what up
+  means: `level` stays upright (roads); `free` never twists, for paths that
+  loop upside down, which `level` cannot follow smoothly.
+- **`SplineCurve`** (`spline/Spline.hpp`) is the path worked out from it: cubic
+  Beziers, with centripetal Catmull-Rom handles at smooth points (no loops or
+  overshoot where points are unevenly spaced), measured in meters along the
+  path. A speed of 2 is therefore 2 m/s everywhere on it.
+- **`SplineFollower`** moves its entity along a path: `loop`, `pingpong`, or
+  `once`. Any entity can ride: a camera, a light, a sound, or a kinematic body
+  that carries characters. On an open path `loop` jumps back to the start, so
+  use `pingpong` for platforms.
+- **`SplineMesh`** (3D) replaces the shape of the entity's `MeshRenderer`: a
+  `road` (or a wall), a `tube`, an `outline` swept along the path, a model bent
+  to it (`bend`), or copies in a row (`repeat`). The material stays the
+  MeshRenderer's. A `Collider` of shape `mesh` or `convex` with no mesh of its
+  own is solid in the same shape, and the navmesh walks on it. Bodies that move
+  under physics get convex pieces. Copies are one mesh, not separate entities.
+- **`SplineShape2D`** draws a ribbon and optionally fills the inside: ground,
+  hills, rivers, ropes. `Collider2D` shape `spline` is solid in the same
+  places, as smooth outlines (Box2D chains, no snagging on seams) when static or
+  kinematic, and as triangles when dynamic or a trigger.
+- **Which path**: an empty `spline` field is the entity's own `Spline`, or its
+  nearest parent's. A name is looked for among children, the parent, and
+  siblings before the whole world, so a prefab can carry its own path.
+- **Rebuilding**: meshes, colliders, and navmesh tiles are rebuilt when the
+  spline changes, whether a script, the editor, or a file changed it. This is
+  meant for occasional changes; one that changes every step rebuilds its
+  collider every step.
+- **Lua**: `spline.length(e)`, `spline.at(e, distance)` (position, direction,
+  up, rotation, width, distance), `spline.nearest(e, point)` (distance,
+  position), and `spline.pointDistance(e, index)`. Points are changed with
+  `world.set`.
+
+The editor draws every spline and edits the selected one in the scene view
+(`SplineTool.cpp`): the gizmo moves, leans, or widens the selected point. The
+edits themselves are plain functions in `namespace spline` (`splitAt`,
+`setPointMode`, `reverse`, ...), so tools and tests can use them.
+
 ## Editor
 
 The editor (`engine/src/editor/`, target `Splitter::Editor`) is a `GameTool`:
@@ -1081,7 +1133,8 @@ games, and the samples do it when given `--editor`.
 - **Model and view are separate.** `EditorState` holds the selection, undo
   history, play mode, and scene file, with no UI, so tests and tools drive it
   headless. The panels (one file each: `ScenePanel`, `HierarchyPanel`,
-  `InspectorPanel`, `AssetsPanel`, `ConsolePanel`, `MenuBar`) only draw and
+  `InspectorPanel`, `AssetsPanel`, `ConsolePanel`, `MenuBar`, and the scene
+  view's `SplineTool`) only draw and
   call it. ImGui runs headless too (its null backend), so the whole UI is
   exercised in tests on every sample.
 - **Undo is snapshots of canonical scene JSON.** Every edit ends with
@@ -1147,8 +1200,9 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 2. `platform`: input devices and action maps, filesystem (wraps SDL3).
 3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`, the parent/child hierarchy and its transforms.
    - `ndim`: N-dimensional vectors, rotations, polytopes, projections, slices, and hyperspaces, with their components and `HyperSystem`. It uses only `core` and `ecs`, so `render` can draw `HyperShape`s.
+   - `spline`: `Spline`, `SplineCurve`, and `SplineFollower`. It uses only `core` and `ecs`; the geometry built along splines is in `render`.
 4. `assets`: asset paths, handles, caches, hot reload.
-5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`), particles (`ParticleEmitter`, `ParticleSystem`), 3D components.
+5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`), particles (`ParticleEmitter`, `ParticleSystem`), spline geometry (`SplineMesh`, `SplineShape2D`), 3D components.
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.
 8. `scene`: serialization of worlds to and from JSON.
@@ -1208,4 +1262,4 @@ All pinned in `cmake/Dependencies.cmake`.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
-7. **Content and controls** *(in progress)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools; terrain and foliage tools; dynamic fluid physics; GPU particles.
+7. **Content and controls** *(in progress)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools; dynamic fluid physics; GPU particles.

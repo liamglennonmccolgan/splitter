@@ -41,7 +41,7 @@ struct Collider {
     /// Capsule and cylinder total height, including a capsule's rounded ends.
     float height = 2.0f;
     /// For "mesh" and "convex": a built-in shape or a .gltf/.glb file. Empty
-    /// uses the entity's MeshRenderer mesh. A static or kinematic "mesh" uses
+    /// uses the entity's SplineMesh, or its MeshRenderer mesh. A static or kinematic "mesh" uses
     /// the exact triangles. A dynamic one becomes one convex hull per model
     /// part, because simulated bodies need convex pieces: split a model into
     /// parts (meshes in the glTF) to make its collision fit concave shapes.

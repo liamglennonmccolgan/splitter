@@ -4,6 +4,7 @@
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
+#include "splitter/render/SplineMesh.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -99,10 +100,18 @@ std::optional<Aabb> bounds3D(World& world, Entity entity, const ModelBounds& mod
     return Aabb{t->position - half, t->position + half};
 }
 
-Entity pick3D(World& world, const Ray& ray, const ModelBounds& modelBounds, float markerSize) {
+Entity pick3D(World& world, const Ray& ray, const ModelBounds& modelBounds, float markerSize,
+              const ExactPick& exact) {
     Entity best = kNullEntity;
     float bestDistance = std::numeric_limits<float>::max();
     for (const Entity e : world.entities()) {
+        if (world.has<SplineMesh>(e) && world.has<MeshRenderer>(e)) {
+            if (const auto hit = exact ? exact(e, ray) : std::nullopt; hit && *hit < bestDistance) {
+                bestDistance = *hit;
+                best = e;
+            }
+            continue;
+        }
         const auto box = bounds3D(world, e, modelBounds, markerSize);
         if (!box || box->contains(ray.origin)) {
             // Skip boxes around the eye (a ground plane the camera sits inside).

@@ -194,6 +194,24 @@ void pushField(lua_State* L, const FieldInfo& field, void* component) {
         }
         break;
     }
+    case FieldType::Vec2List: {
+        const auto& list = field.get<std::vector<Vec2>>(component);
+        lua_createtable(L, static_cast<int>(list.size()), 0);
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            pushVec2(L, list[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        break;
+    }
+    case FieldType::Vec3List: {
+        const auto& list = field.get<std::vector<Vec3>>(component);
+        lua_createtable(L, static_cast<int>(list.size()), 0);
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            pushVec3(L, list[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        break;
+    }
     }
 }
 
@@ -296,6 +314,40 @@ bool readField(lua_State* L, int index, const FieldInfo& field, void* component)
             lua_pop(L, 1);
             if (!isNumber)
                 return false;
+        }
+        return true;
+    }
+    case FieldType::Vec2List: {
+        if (!lua_istable(L, index))
+            return false;
+        auto& list = field.get<std::vector<Vec2>>(component);
+        list.clear();
+        const auto n = static_cast<lua_Integer>(lua_rawlen(L, index));
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, index, i);
+            Vec2 v;
+            const bool ok = readVec2(L, -1, v);
+            lua_pop(L, 1);
+            if (!ok)
+                return false;
+            list.push_back(v);
+        }
+        return true;
+    }
+    case FieldType::Vec3List: {
+        if (!lua_istable(L, index))
+            return false;
+        auto& list = field.get<std::vector<Vec3>>(component);
+        list.clear();
+        const auto n = static_cast<lua_Integer>(lua_rawlen(L, index));
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, index, i);
+            Vec3 v;
+            const bool ok = readVec3(L, -1, v);
+            lua_pop(L, 1);
+            if (!ok)
+                return false;
+            list.push_back(v);
         }
         return true;
     }

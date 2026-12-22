@@ -92,6 +92,42 @@
       "Transform2D": {"position": {"x": 55.5, "y": 5.0}}
     },
     {
+      "name": "ferry line",
+      "Transform2D": {"position": {"x": 48.5, "y": 1.7}},
+      "Spline": {
+        "points": [
+          {"x": -2.5, "y": 0.0, "z": 0.0},
+          {"x": 0.0, "y": -0.8, "z": 0.0},
+          {"x": 2.5, "y": 0.0, "z": 0.0}
+        ]
+      },
+      "SplineShape2D": {
+        "width": 0.08,
+        "color": {"r": 0.3, "g": 0.26, "b": 0.24, "a": 1.0},
+        "layer": 3
+      },
+      "children": [
+        {
+          "name": "ferry",
+          "Transform2D": {},
+          "Sprite": {
+            "texture": "textures/tiles.png",
+            "region": {"x": 48.0, "y": 0.0, "w": 16.0, "h": 16.0},
+            "size": {"x": 1.6, "y": 0.4},
+            "layer": 4
+          },
+          "SplineFollower": {
+            "speed": 1.5,
+            "distance": 1.0,
+            "mode": "pingpong",
+            "orient": false
+          },
+          "Collider2D": {"size": {"x": 1.6, "y": 0.3}},
+          "RigidBody2D": {"motion": "kinematic"}
+        }
+      ]
+    },
+    {
       "name": "goal",
       "Transform2D": {"position": {"x": 59.5, "y": 2.5}},
       "Sprite": {

@@ -119,7 +119,11 @@ struct Context {
     [[nodiscard]] ImVec2 toScreen(Vec2 pixels) const;
     /// Size of picking markers (cameras, lights, empty entities) in world units.
     [[nodiscard]] float markerSize() const;
+    /// A spline point under the mouse takes clicks before a gizmo that covers it.
+    bool overSplinePoint = false;
     [[nodiscard]] ModelBounds modelBounds() const;
+    /// Tests a ray against the triangles an entity draws.
+    [[nodiscard]] ExactPick exactPick() const;
 
     /// Opens a scene, asking first if there are unsaved changes.
     void requestOpen(const std::string& path);
@@ -137,6 +141,21 @@ void drawInspectorPanel(Context& ctx);
 void drawAssetsPanel(Context& ctx);
 void drawConsolePanel(Context& ctx);
 void drawPopups(Context& ctx);
+
+// Splines in the scene view and the inspector (SplineTool.cpp).
+/// Draws every spline, with the points and handles of the selected one.
+void drawSplines(Context& ctx, ImDrawList* draw);
+/// Handles a click in the scene view: selects a point, a handle, or a spline
+/// by its line; with Shift, adds a point. False if it was meant for something else.
+bool clickSplines(Context& ctx);
+/// True while the mouse is on a point or handle other than the selected one,
+/// so a click should reach it and not a gizmo that covers it.
+bool overSplinePoint(Context& ctx);
+/// The gizmo for the selected point: moves it, leans it, or changes its width.
+/// Returns true while it is dragged.
+bool splineGizmo(Context& ctx, const float* snap);
+/// The selected point's settings, above the Spline component's fields.
+void drawSplineInspector(Context& ctx, bool& committed);
 void handleShortcuts(Context& ctx);
 
 /// Editors for one reflected field. Returns true while the value changes;

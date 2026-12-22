@@ -6,6 +6,7 @@
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/runtime/Game.hpp"
+#include "splitter/spline/Spline.hpp"
 
 #include <ImGuizmo.h>
 #include <imgui.h>
@@ -39,6 +40,9 @@ const char* markerLabel(World& world, Entity e) {
     }
     if (world.has<PointLight>(e)) {
         return "light";
+    }
+    if (world.has<Spline>(e)) {
+        return "spline";
     }
     if (world.has<Sprite>(e) || world.has<Tilemap>(e) || world.has<MeshRenderer>(e)) {
         return nullptr;
@@ -263,7 +267,12 @@ void gizmo(Context& ctx) {
     const ImGuizmo::MODE mode = ctx.gizmoLocal ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
     bool used = false;
 
-    if (auto* t = world.get<Transform3D>(e); t != nullptr && ctx.is3D()) {
+    // A spline point under the mouse goes first where a gizmo covers it.
+    ctx.overSplinePoint = !ImGuizmo::IsUsingAny() && overSplinePoint(ctx);
+    ImGuizmo::Enable(!ctx.overSplinePoint);
+    if (ed.splinePoint()) {
+        used = splineGizmo(ctx, snapping ? snap : nullptr);
+    } else if (auto* t = world.get<Transform3D>(e); t != nullptr && ctx.is3D()) {
         ImGuizmo::SetOrthographic(ctx.camera3D.orthographic);
         const ImGuizmo::OPERATION op = ctx.gizmo == GizmoOp::Move     ? ImGuizmo::TRANSLATE
                                        : ctx.gizmo == GizmoOp::Rotate ? ImGuizmo::ROTATE
@@ -383,7 +392,7 @@ void drawScenePanel(Context& ctx) {
     // the button must not exist then. A Dummy keeps the layout the same. A
     // camera drag that started on the button keeps it while crossing a gizmo.
     const bool onGizmo = editorView && ImGui::GetActiveID() != ImGui::GetID("view") &&
-                         (ImGuizmo::IsOver() || ImGuizmo::IsUsingAny());
+                         ((ImGuizmo::IsOver() && !ctx.overSplinePoint) || ImGuizmo::IsUsingAny());
     bool hovered = false;
     bool active = false;
     if (onGizmo) {
@@ -410,12 +419,14 @@ void drawScenePanel(Context& ctx) {
         cameraControls(ctx, hovered, active);
         World& world = ctx.game->world();
         const Entity selected = ed.selected();
+        const bool wholeEntity = !ed.splinePoint();
         if (ctx.is3D()) {
             if (ctx.showGrid) {
                 drawGrid3D(ctx, draw);
             }
             drawMarkers3D(ctx, draw);
-            if (const auto box = bounds3D(world, selected, ctx.modelBounds(), ctx.markerSize())) {
+            if (const auto box = bounds3D(world, selected, ctx.modelBounds(), ctx.markerSize());
+                box && wholeEntity) {
                 drawBox3D(ctx, draw, *box, kSelectionColor);
             }
         } else {
@@ -423,26 +434,31 @@ void drawScenePanel(Context& ctx) {
                 drawGrid2D(ctx, draw);
             }
             drawMarkers2D(ctx, draw);
-            if (const auto rect = bounds2D(world, selected, ctx.markerSize())) {
+            if (const auto rect = bounds2D(world, selected, ctx.markerSize());
+                rect && wholeEntity) {
                 drawRect2D(ctx, draw, *rect, kSelectionColor, 2.0f);
             }
         }
+        drawSplines(ctx, draw);
         gizmo(ctx);
 
         // Click (without dragging, and not on the gizmo) to select.
-        if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGuizmo::IsOver() &&
-            !ImGuizmo::IsUsing() && !ctx.gizmoActive &&
-            ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16.0f) {
+        if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+            (ctx.overSplinePoint || !ImGuizmo::IsOver()) && !ImGuizmo::IsUsing() &&
+            !ctx.gizmoActive &&
+            ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16.0f &&
+            !clickSplines(ctx)) {
             Entity picked = kNullEntity;
             if (ctx.is3D()) {
                 picked = pick3D(world, ctx.camera3D.ray(ctx.mousePixels(), ctx.viewportPixels()),
-                                ctx.modelBounds(), ctx.markerSize());
+                                ctx.modelBounds(), ctx.markerSize(), ctx.exactPick());
             } else {
                 picked = pick2D(world,
                                 ctx.camera2D.screenToWorld(ctx.mousePixels(), ctx.viewportPixels()),
                                 ctx.markerSize());
             }
             ed.select(picked);
+            ed.selectSplinePoint(std::nullopt);
         }
     }
     statsLine(ctx, draw);

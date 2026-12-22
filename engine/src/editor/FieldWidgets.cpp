@@ -33,6 +33,40 @@ std::unordered_map<const void*, Vec3>& eulerCache() {
     return cache;
 }
 
+/// A list of Vec2 or Vec3: one row each, with buttons to remove and add.
+template <typename V> bool drawPointList(const char* label, std::vector<V>& list, bool& committed) {
+    bool changed = false;
+    // Folded when long: a path with many points is easier to edit in the scene.
+    const ImGuiTreeNodeFlags flags = list.size() <= 8 ? ImGuiTreeNodeFlags_DefaultOpen : 0;
+    if (!ImGui::TreeNodeEx(label, flags, "%s (%zu)", label, list.size())) {
+        return false;
+    }
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::SetNextItemWidth(-28.0f);
+        changed |= ImGui::DragScalarN("##item", ImGuiDataType_Float, &list[i].x,
+                                      static_cast<int>(sizeof(V) / sizeof(float)), 0.02f, nullptr,
+                                      nullptr, "%.3f");
+        committed |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SameLine();
+        const bool remove = ImGui::SmallButton("x");
+        ImGui::PopID();
+        if (remove) {
+            list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+            changed = true;
+            committed = true;
+            break;
+        }
+    }
+    if (ImGui::SmallButton("+")) {
+        list.push_back(list.empty() ? V{} : list.back());
+        changed = true;
+        committed = true;
+    }
+    ImGui::TreePop();
+    return changed;
+}
+
 } // namespace
 
 bool drawField(const FieldInfo& field, void* component, bool& committed) {
@@ -149,6 +183,12 @@ bool drawField(const FieldInfo& field, void* component, bool& committed) {
     case FieldType::Rect:
         changed = ImGui::DragFloat4(label, &field.get<Rect>(component).x, 0.1f, 0.0f, 0.0f, "%.2f");
         finished();
+        break;
+    case FieldType::Vec2List:
+        changed = drawPointList(label, field.get<std::vector<Vec2>>(component), committed);
+        break;
+    case FieldType::Vec3List:
+        changed = drawPointList(label, field.get<std::vector<Vec3>>(component), committed);
         break;
     case FieldType::FloatList:
     case FieldType::AngleList: {

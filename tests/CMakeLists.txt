@@ -9,6 +9,7 @@ add_executable(splitter_tests
     ecs/test_hierarchy.cpp
     ndim/test_polytope.cpp
     ndim/test_hyperspace.cpp
+    spline/test_spline.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp
     render/test_text.cpp
@@ -21,6 +22,7 @@ add_executable(splitter_tests
     render/test_pbr.cpp
     render/test_lighting.cpp
     render/test_particles.cpp
+    render/test_spline_mesh.cpp
     camera/test_camera_rigs.cpp
     physics/test_physics.cpp
     physics/test_physics2d.cpp
@@ -36,6 +38,7 @@ add_executable(splitter_tests
     runtime/test_animation_game.cpp
     runtime/test_animation_graph_game.cpp
     runtime/test_hyperspace_game.cpp
+    runtime/test_spline_game.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_scene.cpp
@@ -78,6 +81,7 @@ endif()
 
 if(TARGET splitter_editor)
     target_sources(splitter_tests PRIVATE
+        editor/test_editor_spline.cpp
         editor/test_editor_state.cpp
         editor/test_editor_camera.cpp
         editor/test_editor_ui.cpp)

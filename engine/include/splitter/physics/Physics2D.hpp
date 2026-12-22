@@ -27,8 +27,10 @@ class World;
 /// The 2D shape of a solid entity, centered on its Transform2D (plus `offset`)
 /// and scaled by the transform's scale.
 struct Collider2D {
-    /// "box", "circle", "capsule" (upright), or "tilemap" (every solid tile of
-    /// the entity's Tilemap, see Tilemap::solid).
+    /// "box", "circle", "capsule" (upright), "tilemap" (every solid tile of
+    /// the entity's Tilemap, see Tilemap::solid), or "spline" (the entity's
+    /// SplineShape2D; without one, the inside of its closed Spline, or a line
+    /// `radius` thick on each side of an open one).
     std::string shape = "box";
     /// Box width and height.
     Vec2 size{1.0f, 1.0f};

@@ -5,6 +5,7 @@
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Components.hpp"
+#include "splitter/render/SplineMesh.hpp"
 
 #include <box2d/box2d.h>
 
@@ -112,6 +113,8 @@ struct BodyKey {
     std::vector<std::string> rows;
     std::string solid;
     float tileSize = 0.0f;
+    /// For spline colliders: changes with the spline's shape.
+    std::uint64_t spline = 0;
 
     [[nodiscard]] bool sameAs(const BodyKey& o) const {
         const Collider2D& a = collider;
@@ -122,7 +125,8 @@ struct BodyKey {
                scale == o.scale && motion == o.motion && mass == o.mass &&
                gravityScale == o.gravityScale && linearDamping == o.linearDamping &&
                angularDamping == o.angularDamping && lockRotation == o.lockRotation &&
-               bullet == o.bullet && rows == o.rows && solid == o.solid && tileSize == o.tileSize;
+               bullet == o.bullet && rows == o.rows && solid == o.solid && tileSize == o.tileSize &&
+               spline == o.spline;
     }
 };
 
@@ -234,6 +238,72 @@ struct PhysicsWorld2D::Impl {
         return record != nullptr ? record->entity : kNullEntity;
     }
 
+    /// Fixed and moved-by-code bodies get smooth outlines, which nothing can
+    /// catch on. Simulated bodies need an inside to weigh, and triggers one to
+    /// be in, so those get triangles.
+    static bool addSplineShapes(World& world, Entity e, const BodyRecord& record,
+                                const b2ShapeDef& def) {
+        const Collider2D& c = record.key.collider;
+        const Shape2D shape = splineColliderShape(world, e, c.radius);
+        const auto place = [&](Vec2 p) {
+            return b2Vec2{(p.x + c.offset.x) * record.key.scale.x,
+                          (p.y + c.offset.y) * record.key.scale.y};
+        };
+        const bool solidInside = c.trigger || record.key.motion == b2_dynamicBody;
+        int made = 0;
+        if (solidInside) {
+            for (std::size_t i = 0; i + 2 < shape.indices.size(); i += 3) {
+                const b2Vec2 corners[3] = {place(shape.points[shape.indices[i]]),
+                                           place(shape.points[shape.indices[i + 1]]),
+                                           place(shape.points[shape.indices[i + 2]])};
+                const b2Hull hull = b2ComputeHull(corners, 3);
+                if (hull.count == 3) { // else a sliver
+                    const b2Polygon triangle = b2MakePolygon(&hull, 0.0f);
+                    b2CreatePolygonShape(record.id, &def, &triangle);
+                    ++made;
+                }
+            }
+        }
+        const bool mirrored = record.key.scale.x * record.key.scale.y < 0.0f;
+        for (std::size_t k = 0; !solidInside && k < shape.edges.size(); ++k) {
+            // Box2D wants points a little apart, and at least four of them.
+            constexpr float kApart = 0.01f;
+            std::vector<b2Vec2> points;
+            for (const Vec2 p : shape.edges[k]) {
+                const b2Vec2 at = place(p);
+                if (points.empty() || b2Distance(points.back(), at) > kApart) {
+                    points.push_back(at);
+                }
+            }
+            while (points.size() > 1 && b2Distance(points.front(), points.back()) <= kApart) {
+                points.pop_back();
+            }
+            if (points.size() < 3) {
+                continue;
+            }
+            if (points.size() == 3) {
+                points.push_back(b2Lerp(points[2], points[0], 0.5f));
+            }
+            if (mirrored) {
+                std::reverse(points.begin(), points.end());
+            }
+            b2ChainDef chain = b2DefaultChainDef();
+            chain.points = points.data();
+            chain.pointCount = static_cast<int>(points.size());
+            chain.isLoop = true;
+            chain.materials = &def.material;
+            chain.materialCount = 1;
+            chain.filter = def.filter;
+            chain.enableSensorEvents = def.enableSensorEvents;
+            b2CreateChain(record.id, &chain);
+            ++made;
+        }
+        if (made == 0) {
+            log::warn("Collider2D spline on '{}' needs a spline with a length", world.nameOf(e));
+        }
+        return made > 0;
+    }
+
     bool addShapes(World& world, Entity e, BodyRecord& record) {
         const BodyKey& key = record.key;
         const Collider2D& c = key.collider;
@@ -275,8 +345,11 @@ struct PhysicsWorld2D::Impl {
                     b2MakeOffsetBox(r.w * ts * 0.5f, r.h * ts * 0.5f, center, b2Rot_identity);
                 b2CreatePolygonShape(record.id, &def, &box);
             }
+        } else if (c.shape == "spline") {
+            return addSplineShapes(world, e, record, def);
         } else {
-            log::warn("Collider2D shape '{}' on '{}' is not box, circle, capsule, or tilemap",
+            log::warn("Collider2D shape '{}' on '{}' is not box, circle, capsule, tilemap, or "
+                      "spline",
                       c.shape, world.nameOf(e));
             return false;
         }
@@ -346,6 +419,9 @@ struct PhysicsWorld2D::Impl {
                     key.solid = map->solid;
                     key.tileSize = map->tileSize;
                 }
+            }
+            if (collider.shape == "spline") {
+                key.spline = splineShapeVersion(world, e);
             }
             auto found = bodies.find(e.toBits());
             if (found != bodies.end() && !found->second.key.sameAs(key)) {

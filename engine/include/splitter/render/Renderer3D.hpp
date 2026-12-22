@@ -135,6 +135,9 @@ struct Model {
     };
     std::vector<Part> parts;
     std::vector<Texture3D> textures;
+    /// Where the parts' textures are when not in `textures`: a model built from
+    /// another one's materials (must outlive this one's draws).
+    const Model* textureSource = nullptr;
     Aabb bounds;
     /// Nodes, skins, and clips; null for built-in shapes.
     std::shared_ptr<const ModelRig> rig;

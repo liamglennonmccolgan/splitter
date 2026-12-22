@@ -83,6 +83,20 @@ Value writeField(const FieldInfo& field, void* c) {
         }
         return list;
     }
+    case FieldType::Vec2List: {
+        Value list = Value::array();
+        for (const Vec2 v : field.get<std::vector<Vec2>>(c)) {
+            list.push_back(vec2(v));
+        }
+        return list;
+    }
+    case FieldType::Vec3List: {
+        Value list = Value::array();
+        for (const Vec3 v : field.get<std::vector<Vec3>>(c)) {
+            list.push_back(vec3(v));
+        }
+        return list;
+    }
     }
     return nullptr;
 }
@@ -190,6 +204,32 @@ bool readField(const FieldInfo& field, const Value& v, void* c) {
             list.push_back(field.type == FieldType::AngleList ? degreesToRadians(f) : f);
         }
         field.get<std::vector<float>>(c) = std::move(list);
+        return true;
+    }
+    case FieldType::Vec2List: {
+        if (!v.is_array())
+            return false;
+        std::vector<Vec2> list;
+        for (const auto& item : v) {
+            Vec2 p;
+            if (!readMembers(item, {{"x", &p.x}, {"y", &p.y}}))
+                return false;
+            list.push_back(p);
+        }
+        field.get<std::vector<Vec2>>(c) = std::move(list);
+        return true;
+    }
+    case FieldType::Vec3List: {
+        if (!v.is_array())
+            return false;
+        std::vector<Vec3> list;
+        for (const auto& item : v) {
+            Vec3 p;
+            if (!readMembers(item, {{"x", &p.x}, {"y", &p.y}, {"z", &p.z}}))
+                return false;
+            list.push_back(p);
+        }
+        field.get<std::vector<Vec3>>(c) = std::move(list);
         return true;
     }
     }
