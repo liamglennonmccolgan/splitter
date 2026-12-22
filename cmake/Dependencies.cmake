@@ -131,7 +131,6 @@ file(WRITE "${SPLITTER_STB_IMPL}.in" [=[
 configure_file("${SPLITTER_STB_IMPL}.in" "${SPLITTER_STB_IMPL}" COPYONLY)
 add_library(splitter_stb STATIC "${SPLITTER_STB_IMPL}")
 target_include_directories(splitter_stb SYSTEM PUBLIC "${stb_SOURCE_DIR}")
-target_compile_definitions(splitter_stb PUBLIC STB_VORBIS_NO_STDIO)
 
 # --- cgltf: glTF 2.0 model loading ------------------------------------------------
 # Single-header C parser. Compiled once here; used only inside engine sources.

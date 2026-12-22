@@ -11,7 +11,7 @@ function Player:start()
   physics.setGravity({x = 0, y = -38})
   -- Globals outlive scene reloads, so the music keeps playing across restarts.
   if not (MUSIC and audio.playing(MUSIC)) then
-    MUSIC = audio.play("sounds/music.ogg", {bus = "music", volume = 0.3, loop = true})
+    MUSIC = audio.stream("sounds/music.ogg", {bus = "music", volume = 0.3, loop = true})
   end
 end
 

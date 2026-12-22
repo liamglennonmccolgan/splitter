@@ -746,6 +746,26 @@ audio.seek(id, 0.5)
 - The platformer pause menu adjusts Master, Music and Effects independently.
   Pickups inherit Effects. Changing simulation time scale does not pause audio.
 
+### Streaming
+
+Use `audio.stream("sounds/music.ogg", {bus = "music", loop = true})`
+for long tracks. The platformer keeps its music stream across scene
+restarts. Each call opens an independent file with its own decoder.
+Mono and stereo Ogg Vorbis and 16-bit PCM WAV are supported. Use
+`audio.play` for cached effects and other WAV formats. Both paths share
+voice controls, position and duration. Check `audio.voice(id).streaming`
+to distinguish them.
+
+`Mixer::playStream` takes a resolved file path. It primes three pages
+of 8192 stereo frames at the source rate (192 KiB of decoded samples).
+`Game` calls `Mixer::pumpStreams` every frame to replace consumed pages
+and close finished streams. Custom hosts must do the same. File I/O and
+decoding run on the caller outside the mix lock. The callback interpolates
+at the source rate, emitting silence and holding position if it runs out.
+Seeking primes the new window immediately. The web build reads packaged
+files from its virtual filesystem, so this limits decoded memory without
+reducing the initial download.
+
 ### Positional audio
 
 Attach an `AudioListener` to a camera or another entity with a `Transform3D`.
