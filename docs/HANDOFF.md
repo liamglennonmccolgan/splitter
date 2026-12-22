@@ -2,7 +2,7 @@
 
 **Steps 1 to 6 are complete. Step 7 is in progress**, in the order Liam set on
 2026-12-22: input rebinding (done), texture compression (done), spline tools (done),
-terrain and foliage tools (done), dynamic fluid physics (next), GPU particles. He left other
+terrain and foliage tools (done), dynamic fluid physics (done), GPU particles (next). He left other
 gaps to the implementer's discretion.
 
 Updated 2026-12-22 for whoever picks up Splitter next (Codex, another agent,
@@ -130,8 +130,7 @@ reverb, which completed the step.
 
 ## Wishlist (unscheduled)
 
-Fluid physics is scheduled in step 7; its scope, solver and target platforms are
-still open. The rest has no order.
+None of this has an order.
 
 - Finish Android and then add iOS support.
 - Add a profiler overlay and localization.
@@ -174,6 +173,9 @@ Known flagged gaps left by step 5, any of which he might ask for:
 - Terrain: textures stretch on cliffs (laid on from above), layers blend by
   strength alone rather than by height, edits are not sent over the network,
   foliage grows only on terrain, and it is not drawn through hyperspace portals.
+- Fluids (Liam chose both free liquid and water surfaces): simulated on the CPU, not
+  networked, no gas or smoke, characters do not swim by themselves, a `Water` throws up
+  no spray, and the web and software renderers show liquids as an even color.
 - Lighting: software and web paths get tonemapping, spot lights and sky
   light only (no point or spot shadows, bloom, SSAO).
 - Particles: CPU only, no soft or lit particles, no sub-emitters or trails,

@@ -366,6 +366,11 @@ std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes) {
     return static_cast<std::uint32_t>(m_frame.clipRegions.size());
 }
 
+void Renderer3D::setFog(Color color, float density) {
+    m_frame.view.fogColor = color;
+    m_frame.view.fogDensity = density;
+}
+
 void Renderer3D::setSun(const SunLight& sun) {
     m_frame.sun = sun;
     m_frame.sun.direction = normalize(sun.direction);
@@ -398,7 +403,7 @@ bool Surface3D::operator<(const Surface3D& o) const {
                         s.emissiveTexture, s.unlit, s.specular, s.pbr.metallic, s.pbr.roughness,
                         s.pbr.emissive.x, s.pbr.emissive.y, s.pbr.emissive.z, s.pbr.normalScale,
                         s.pbr.occlusionStrength, s.pbr.alphaCutoff, s.pbr.twoSided, s.uvScale.x,
-                        s.uvScale.y, s.groundLayer);
+                        s.uvScale.y, s.groundLayer, s.liquid);
     };
     return key(*this) < key(o);
 }
@@ -428,6 +433,7 @@ Surface3D surfaceOf(const Material3D& m) {
     s.pbr.twoSided = m.twoSided;
     s.uvScale = m.uvScale;
     s.groundLayer = m.groundLayer;
+    s.liquid = m.liquid;
     return s;
 }
 
@@ -696,7 +702,7 @@ void Renderer3D::endFrame() {
         }
         ++m_stats.visible;
         m_stats.triangles += d.triangles;
-        const bool transparent = d.instance.color.a < 0.999f;
+        const bool transparent = d.instance.color.a < 0.999f && !d.surface.liquid;
         const Key key{transparent, d.clipRegion, d.mesh, d.surface, d.palette, d.scatter};
         auto [it, added] = batchIndex.try_emplace(key, m_frame.batches.size());
         if (added) {
@@ -717,9 +723,10 @@ void Renderer3D::endFrame() {
         }
     }
     // Batches were appended in first-seen order. Opaque ones come first, then the
-    // ground's upper layers (from the bottom up), then transparent ones.
+    // ground's upper layers (from the bottom up), then liquids, then transparent ones.
     const auto rank = [](const Batch3D& b) {
-        return b.transparent ? std::numeric_limits<int>::max() : std::max(b.surface.groundLayer, 0);
+        constexpr int kLast = std::numeric_limits<int>::max();
+        return b.transparent ? kLast : b.liquid() ? kLast - 1 : std::max(b.surface.groundLayer, 0);
     };
     std::stable_sort(m_frame.batches.begin(), m_frame.batches.end(),
                      [&](const Batch3D& a, const Batch3D& b) { return rank(a) < rank(b); });

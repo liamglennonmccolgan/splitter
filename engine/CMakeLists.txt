@@ -1,3 +1,5 @@
+add_subdirectory(src/fluid)
+
 # Sources are listed by module, in dependency order (see docs/ARCHITECTURE.md).
 add_library(splitter_engine
     # core
@@ -37,6 +39,9 @@ add_library(splitter_engine
     src/terrain/Terrain.cpp
     src/terrain/Foliage.cpp
     src/terrain/TerrainSystem.cpp
+    # fluid (the simulations themselves are in src/fluid/CMakeLists.txt)
+    src/fluid/FluidSystem.cpp
+    src/fluid/FluidSystemQueries.cpp
     # render
     src/render/Image.cpp
     src/render/GpuTexture.cpp
@@ -62,10 +67,13 @@ add_library(splitter_engine
     src/render/SplineMesh.cpp
     src/render/TerrainScene.cpp
     src/render/SplineShape2D.cpp
+    src/render/FluidScene.cpp
     # camera
     src/camera/CameraRigs.cpp
     # physics
     src/physics/Physics.cpp
+    src/physics/JoltFluidSolids.cpp
+    src/physics/Box2DFluidSolids.cpp
     src/physics/Physics2D.cpp
     # nav
     src/nav/NavMesh.cpp
@@ -93,6 +101,7 @@ add_library(splitter_engine
     src/runtime/GameInput.cpp
     src/runtime/GameNdim.cpp
     src/runtime/GameSpline.cpp
+    src/runtime/GameFluid.cpp
     src/runtime/GameTerrain.cpp
     src/runtime/SaveStore.cpp
     # kits
@@ -116,7 +125,7 @@ target_include_directories(splitter_engine
 target_link_libraries(splitter_engine
     PUBLIC  SDL3::SDL3
     PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf
-            splitter_basis_transcoder Jolt box2d
+            splitter_basis_transcoder splitter_fluid_solvers Jolt box2d
             Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf RmlUi::Core)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)

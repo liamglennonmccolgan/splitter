@@ -3,7 +3,8 @@
 // Each frame: upload every instance (model matrix + color) into one buffer,
 // render the sun's shadow map and the point and spot light shadow atlas,
 // optionally a depth prepass for ambient occlusion, then the sky and the
-// scene into an HDR target. Post-processing (bloom, tone mapping, FXAA)
+// scene into an HDR target. Liquids come after everything opaque, drawn over a
+// copy of it that they refract and mirror. Post-processing (bloom, tone mapping, FXAA)
 // turns that into the final 8-bit color target. In a window, that target is
 // wrapped as an SDL_Texture and drawn by the 2D renderer underneath sprites
 // and UI.
@@ -32,6 +33,7 @@ namespace {
 #include "render/shaders/generated/fullscreen_vert.inl"
 #include "render/shaders/generated/fxaa_frag.inl"
 #include "render/shaders/generated/ground_vert.inl"
+#include "render/shaders/generated/liquid_frag.inl"
 #include "render/shaders/generated/mesh_frag.inl"
 #include "render/shaders/generated/mesh_skinned_vert.inl"
 #include "render/shaders/generated/mesh_vert.inl"
@@ -39,6 +41,7 @@ namespace {
 #include "render/shaders/generated/particle_vert.inl"
 #include "render/shaders/generated/post_frag.inl"
 #include "render/shaders/generated/scatter_vert.inl"
+#include "render/shaders/generated/scene_depth_frag.inl"
 #include "render/shaders/generated/shadow_cutout_frag.inl"
 #include "render/shaders/generated/shadow_frag.inl"
 #include "render/shaders/generated/shadow_scatter_vert.inl"
@@ -101,6 +104,15 @@ struct LightingUniforms {
     Vec4 clipPlanes[Renderer3D::kMaxClipPlanes];
 };
 
+/// Fragment uniforms (liquid.frag `Liquid`), std140.
+struct LiquidUniforms {
+    Mat4 viewProjection;
+    Mat4 lightViewProjection;
+    Vec4 forward;
+    Vec4 look;
+    Vec4 foam;
+};
+
 /// Uniforms of the sky, SSAO, and post-processing passes (std140).
 struct SkyUniforms {
     Mat4 inverseViewProjection;
@@ -112,6 +124,10 @@ struct AoUniforms {
     Vec4 params;
 };
 struct PassUniforms {
+    Vec4 params;
+};
+struct SceneDepthUniforms {
+    Mat4 inverseProjection;
     Vec4 params;
 };
 /// Vertex and fragment uniforms of particle.vert and particle.frag (std140).
@@ -130,6 +146,8 @@ struct ParticleLookUniforms {
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 /// The scene is lit into this, then tone mapped into kColorFormat.
 constexpr SDL_GPUTextureFormat kHdrFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+/// How far opaque things are, for liquids.
+constexpr SDL_GPUTextureFormat kDistanceFormat = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
 /// Bloom halves the image this many times at most.
 constexpr std::size_t kMaxBloomLevels = 6;
 
@@ -226,8 +244,8 @@ public:
             SDL_ReleaseGPUBuffer(m_device, set.buffer);
         }
         std::vector<SDL_GPUGraphicsPipeline*> pipelines{
-            m_sky,  m_ssao, m_aoBlur,        m_bloomDown,       m_bloomUp,
-            m_post, m_fxaa, m_particleAlpha, m_particleAdditive};
+            m_sky,  m_ssao,          m_aoBlur,           m_bloomDown, m_bloomUp,   m_post,
+            m_fxaa, m_particleAlpha, m_particleAdditive, m_liquid,    m_sceneDepth};
         for (const PipelineSet* set : {&m_rigid, &m_skinned, &m_scattered, &m_ground}) {
             pipelines.insert(pipelines.end(),
                              {set->opaque, set->blended, set->shadow, set->depthOnly});
@@ -745,6 +763,7 @@ private:
         SDL_GPUShader* scatterVert = vertex(SPLITTER_SHADER(kScatterVert), 2);
         SDL_GPUShader* groundVert = vertex(SPLITTER_SHADER(kGroundVert), 1);
         SDL_GPUShader* meshFrag = fragment(SPLITTER_SHADER(kMeshFrag), 9, 1);
+        SDL_GPUShader* liquidFrag = fragment(SPLITTER_SHADER(kLiquidFrag), 11, 2);
         SDL_GPUShader* shadowVert = vertex(SPLITTER_SHADER(kShadowVert), 1);
         SDL_GPUShader* skinnedShadowVert = vertex(SPLITTER_SHADER(kShadowSkinnedVert), 2);
         SDL_GPUShader* scatterShadowVert = vertex(SPLITTER_SHADER(kShadowScatterVert), 2);
@@ -770,14 +789,56 @@ private:
         if (ok && !make(m_skinned, skinnedVert, skinnedShadowVert, shadowFrag, Kind::Skinned)) {
             log::warn("Skinned mesh pipelines unavailable; skinned models draw at rest");
         }
+        m_liquid = ok ? createLiquidPipeline(meshVert, liquidFrag) : nullptr;
         for (SDL_GPUShader* sh :
-             {meshVert, skinnedVert, scatterVert, groundVert, meshFrag, shadowVert,
+             {liquidFrag, meshVert, skinnedVert, scatterVert, groundVert, meshFrag, shadowVert,
               skinnedShadowVert, scatterShadowVert, shadowFrag, cutoutFrag}) {
             if (sh != nullptr) {
                 SDL_ReleaseGPUShader(m_device, sh);
             }
         }
-        return ok && createPostPipelines() && createParticlePipelines();
+        return ok && m_liquid != nullptr && createPostPipelines() && createParticlePipelines();
+    }
+
+    /// Rigid meshes seen from both sides, over a copy of the scene.
+    SDL_GPUGraphicsPipeline* createLiquidPipeline(SDL_GPUShader* vertex, SDL_GPUShader* fragment) {
+        if (vertex == nullptr || fragment == nullptr) {
+            return nullptr;
+        }
+        const SDL_GPUVertexBufferDescription buffers[2] = {
+            {0, sizeof(Vertex3D), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0},
+            {1, sizeof(Instance3D), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0},
+        };
+        const SDL_GPUVertexAttribute attributes[8] = {
+            {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0},
+            {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 12},
+            {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 24},
+            {3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0},
+            {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 16},
+            {5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 32},
+            {6, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 48},
+            {7, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 64},
+        };
+        SDL_GPUColorTargetDescription color{};
+        color.format = kHdrFormat;
+        SDL_GPUGraphicsPipelineCreateInfo info{};
+        info.vertex_shader = vertex;
+        info.fragment_shader = fragment;
+        info.vertex_input_state = {buffers, 2, attributes, 8};
+        info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+        info.depth_stencil_state.enable_depth_test = true;
+        info.depth_stencil_state.enable_depth_write = true;
+        info.target_info.color_target_descriptions = &color;
+        info.target_info.num_color_targets = 1;
+        info.target_info.depth_stencil_format = m_depthFormat;
+        info.target_info.has_depth_stencil_target = true;
+        SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        if (pipeline == nullptr) {
+            log::error("SDL_CreateGPUGraphicsPipeline (liquid) failed: {}", SDL_GetError());
+        }
+        return pipeline;
     }
 
     /// Camera-facing quads from per-instance data, blended over the scene
@@ -849,6 +910,8 @@ private:
         SDL_GPUShader* up = frag(SPLITTER_SHADER(kBloomUpFrag), 1);
         SDL_GPUShader* post = frag(SPLITTER_SHADER(kPostFrag), 2);
         SDL_GPUShader* fxaa = frag(SPLITTER_SHADER(kFxaaFrag), 1);
+        SDL_GPUShader* sceneDepth = frag(SPLITTER_SHADER(kSceneDepthFrag), 1);
+        m_sceneDepth = fullscreenPipeline(vertex, sceneDepth, kDistanceFormat, false, false);
         m_sky = fullscreenPipeline(vertex, sky, kHdrFormat, false, true);
         m_ssao = fullscreenPipeline(vertex, ssao, kColorFormat, false, false);
         m_aoBlur = fullscreenPipeline(vertex, aoBlur, kColorFormat, false, false);
@@ -856,14 +919,14 @@ private:
         m_bloomUp = fullscreenPipeline(vertex, up, kHdrFormat, true, false);
         m_post = fullscreenPipeline(vertex, post, kColorFormat, false, false);
         m_fxaa = fullscreenPipeline(vertex, fxaa, kColorFormat, false, false);
-        for (SDL_GPUShader* sh : {vertex, sky, ssao, aoBlur, down, up, post, fxaa}) {
+        for (SDL_GPUShader* sh : {vertex, sky, ssao, aoBlur, down, up, post, fxaa, sceneDepth}) {
             if (sh != nullptr) {
                 SDL_ReleaseGPUShader(m_device, sh);
             }
         }
         return m_sky != nullptr && m_ssao != nullptr && m_aoBlur != nullptr &&
                m_bloomDown != nullptr && m_bloomUp != nullptr && m_post != nullptr &&
-               m_fxaa != nullptr;
+               m_fxaa != nullptr && m_sceneDepth != nullptr;
     }
 
     bool createSamplers() {
@@ -1043,6 +1106,8 @@ private:
         releaseIf(m_depth);
         releaseIf(m_hdr);
         releaseIf(m_ldr);
+        releaseIf(m_sceneColor);
+        releaseIf(m_sceneDistance);
         releaseIf(m_prepassDepth);
         releaseIf(m_ao);
         releaseIf(m_aoBlurred);
@@ -1062,7 +1127,7 @@ private:
         }
         destroyTargets();
         m_color = createTexture(kColorFormat, w, h, false);
-        m_depth = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, w, h, false);
+        m_depth = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, w, h, true);
         m_hdr = createTexture(kHdrFormat, w, h, false);
         m_ldr = createTexture(kColorFormat, w, h, false);
         m_prepassDepth = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, w, h, true);
@@ -1427,7 +1492,7 @@ private:
     bool renderOcclusion(SDL_GPUCommandBuffer* cmd, const Frame3D& frame,
                          const std::vector<std::size_t>& offsets) {
         const bool anyOpaque = std::ranges::any_of(frame.batches, [](const Batch3D& b) {
-            return !b.blended() && !b.surface.unlit && b.clipRegion == 0;
+            return !b.blended() && !b.liquid() && !b.surface.unlit && b.clipRegion == 0;
         });
         if (!anyOpaque) {
             return false;
@@ -1448,7 +1513,7 @@ private:
         for (std::size_t i = 0; i < frame.batches.size(); ++i) {
             const Batch3D& batch = frame.batches[i];
             // Clipped views through portals and unlit surfaces do not occlude.
-            if (batch.blended() || batch.surface.unlit || batch.clipRegion != 0) {
+            if (batch.blended() || batch.liquid() || batch.surface.unlit || batch.clipRegion != 0) {
                 continue;
             }
             bindFor(cmd, pass, frame, batch, Pass::Depth, bound);
@@ -1559,7 +1624,10 @@ private:
         depth.texture = m_depth;
         depth.clear_depth = 1.0f;
         depth.load_op = SDL_GPU_LOADOP_CLEAR;
-        depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        const bool liquids =
+            std::ranges::any_of(frame.batches, [](const Batch3D& b) { return b.liquid(); }) &&
+            ensureLiquidTargets();
+        depth.store_op = liquids ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
         depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         depth.cycle = true;
@@ -1595,12 +1663,36 @@ private:
             environment != nullptr ? static_cast<float>(environment->levels - 1) : 0.0f,
             ao ? 1.0f : 0.0f};
         SDL_GPUGraphicsPipeline* bound = nullptr;
+        bool copied = false;
         for (std::size_t i = 0; i < frame.batches.size(); ++i) {
             const Batch3D& batch = frame.batches[i];
-            bindFor(cmd, pass, frame, batch, Pass::Color, bound);
+            if (batch.liquid() && !liquids) {
+                continue; // no memory for the copy
+            }
+            if (batch.liquid() && !copied) {
+                // Everything opaque is there: copy it, and go on in a second pass.
+                copied = true;
+                SDL_EndGPURenderPass(pass);
+                copyScene(cmd, frame);
+                color.load_op = SDL_GPU_LOADOP_LOAD;
+                depth.load_op = SDL_GPU_LOADOP_LOAD;
+                depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
+                depth.cycle = false;
+                pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
+                bound = nullptr;
+            }
+            if (batch.liquid()) {
+                if (bound != m_liquid) {
+                    SDL_BindGPUGraphicsPipeline(pass, m_liquid);
+                    bound = m_liquid;
+                }
+                pushLiquid(cmd, frame, *batch.surface.liquid);
+            } else {
+                bindFor(cmd, pass, frame, batch, Pass::Color, bound);
+            }
             const Surface3D& surface = batch.surface;
             SDL_GPUTexture* normal = textureOr(surface.normalTexture, nullptr);
-            const SDL_GPUTextureSamplerBinding samplers[9] = {
+            const SDL_GPUTextureSamplerBinding samplers[11] = {
                 {textureOr(surface.texture, m_white), m_linearSampler},
                 {m_shadowMap, m_shadowSampler},
                 {normal != nullptr ? normal : m_flatNormal, m_linearSampler},
@@ -1611,8 +1703,10 @@ private:
                  m_environmentSampler},
                 {m_shadowAtlas, m_shadowSampler},
                 {ao ? m_aoBlurred : m_white, m_clampSampler},
+                {m_sceneColor, m_clampSampler},
+                {m_sceneDistance, m_clampSampler},
             };
-            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 9);
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, batch.liquid() ? 11 : 9);
             const PbrFactors& pbr = surface.pbr;
             lighting.material = {surface.unlit ? 1.0f : 0.0f, pbr.metallic, pbr.roughness,
                                  surface.specular};
@@ -1628,6 +1722,43 @@ private:
         }
         drawParticles(cmd, pass, frame);
         SDL_EndGPURenderPass(pass);
+    }
+
+    bool ensureLiquidTargets() {
+        if (m_sceneColor == nullptr) {
+            m_sceneColor = createTexture(kHdrFormat, m_targetWidth, m_targetHeight, false);
+        }
+        if (m_sceneDistance == nullptr) {
+            m_sceneDistance = createTexture(kDistanceFormat, m_targetWidth, m_targetHeight, false);
+        }
+        return m_sceneColor != nullptr && m_sceneDistance != nullptr;
+    }
+
+    /// The picture so far and how far everything in it is, for liquids to read.
+    void copyScene(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTextureLocation from{};
+        from.texture = m_hdr;
+        SDL_GPUTextureLocation to{};
+        to.texture = m_sceneColor;
+        SDL_CopyGPUTextureToTexture(copy, &from, &to, m_targetWidth, m_targetHeight, 1, true);
+        SDL_EndGPUCopyPass(copy);
+        fullscreen(cmd, m_sceneDepth, m_sceneDistance, {{m_depth, m_clampSampler}},
+                   SceneDepthUniforms{inverse(frame.view.projection),
+                                      {1.0f / static_cast<float>(m_targetWidth),
+                                       1.0f / static_cast<float>(m_targetHeight), 0.0f, 0.0f}});
+    }
+
+    static void pushLiquid(SDL_GPUCommandBuffer* cmd, const Frame3D& frame, const Liquid3D& look) {
+        const Mat4& view = frame.view.view;
+        const LiquidUniforms u{frame.view.projection * view,
+                               frame.lightViewProjection,
+                               // The bottom row of a perspective matrix takes w from the depth.
+                               {-view.at(2, 0), -view.at(2, 1), -view.at(2, 2),
+                                frame.view.projection.at(3, 3) > 0.5f ? 1.0f : 0.0f},
+                               {look.clarity, look.refraction, look.ripples, look.time},
+                               {look.shoreFoam, look.foam, 0.0f, 0.0f}};
+        SDL_PushGPUFragmentUniformData(cmd, 1, &u, sizeof(u));
     }
 
     static void setClipPlanes(LightingUniforms& u, const Frame3D& frame, std::uint32_t region) {
@@ -1703,6 +1834,8 @@ private:
     SDL_GPUGraphicsPipeline* m_bloomUp = nullptr;
     SDL_GPUGraphicsPipeline* m_post = nullptr;
     SDL_GPUGraphicsPipeline* m_fxaa = nullptr;
+    SDL_GPUGraphicsPipeline* m_liquid = nullptr;
+    SDL_GPUGraphicsPipeline* m_sceneDepth = nullptr;
     SDL_GPUGraphicsPipeline* m_particleAlpha = nullptr;
     SDL_GPUGraphicsPipeline* m_particleAdditive = nullptr;
     LightingUniforms m_lighting{};
@@ -1720,8 +1853,10 @@ private:
 
     SDL_GPUTexture* m_color = nullptr; ///< final image (tone mapped, 8-bit)
     SDL_GPUTexture* m_depth = nullptr;
-    SDL_GPUTexture* m_hdr = nullptr;          ///< the lit scene
-    SDL_GPUTexture* m_ldr = nullptr;          ///< tone mapped, before FXAA
+    SDL_GPUTexture* m_hdr = nullptr;        ///< the lit scene
+    SDL_GPUTexture* m_ldr = nullptr;        ///< tone mapped, before FXAA
+    SDL_GPUTexture* m_sceneColor = nullptr; ///< m_hdr before liquids; made for the first one
+    SDL_GPUTexture* m_sceneDistance = nullptr;
     SDL_GPUTexture* m_prepassDepth = nullptr; ///< camera depth for SSAO
     SDL_GPUTexture* m_ao = nullptr;           ///< half size
     SDL_GPUTexture* m_aoBlurred = nullptr;

@@ -25,6 +25,7 @@
 namespace splitter {
 
 class ComponentRegistry;
+class FluidSolids;
 class World;
 
 /// The shape of a solid entity, centered on its Transform3D (plus `offset`)
@@ -139,6 +140,9 @@ public:
     [[nodiscard]] const std::vector<ContactEvent>& contacts() const;
     /// Number of bodies (including characters).
     [[nodiscard]] std::size_t bodyCount() const;
+
+    /// This world as liquids see it: what they flow around, and float.
+    [[nodiscard]] FluidSolids& fluidSolids();
 
     struct Impl;
 

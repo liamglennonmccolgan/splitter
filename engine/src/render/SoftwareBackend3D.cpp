@@ -326,6 +326,9 @@ private:
             const Vec2 uv = ground ? Vec2{v.position.x, v.position.z} : v.uv;
             Color color = instance.color;
             color.a *= ground ? v.uv.x : 1.0f;
+            if (batch.liquid()) {
+                color.a = 0.5f + 0.5f / (1.0f + batch.surface.liquid->clarity);
+            }
             m_vertices.push_back(
                 {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
                  shade(frame, world, normal, color, batch),
@@ -341,7 +344,9 @@ private:
                 tri[0].color.a + tri[1].color.a + tri[2].color.a <= 0.0f) {
                 continue; // this layer is not here
             }
-            clipAndAdd(tri, region, batch.transparent || batch.surface.pbr.twoSided, texture, size);
+            clipAndAdd(tri, region,
+                       batch.transparent || batch.liquid() || batch.surface.pbr.twoSided, texture,
+                       size);
         }
     }
 

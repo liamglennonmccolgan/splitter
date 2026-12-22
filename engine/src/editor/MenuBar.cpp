@@ -7,6 +7,7 @@
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <array>
 
 namespace splitter::editor {
 
@@ -148,6 +149,15 @@ void drawMenuBar(Context& ctx) {
             const Vec3 at = ctx.is3D() ? ctx.camera3D.focus
                                        : Vec3{ctx.camera2D.center.x, ctx.camera2D.center.y, 0.0f};
             ed.addComponent(ed.createEntity("spline", at), "Spline");
+        }
+        for (const auto& [label, name, component] : {std::array{"New Water", "water", "Water"},
+                                                     std::array{"New Liquid", "liquid", "Fluid"}}) {
+            if (ImGui::MenuItem(label)) {
+                const Vec3 at = ctx.is3D()
+                                    ? ctx.camera3D.focus
+                                    : Vec3{ctx.camera2D.center.x, ctx.camera2D.center.y, 0.0f};
+                ed.addComponent(ed.createEntity(name, at), component);
+            }
         }
         if (ctx.is3D() && ImGui::MenuItem("New Terrain...", nullptr, false, !playing)) {
             ctx.openNewTerrain = true;

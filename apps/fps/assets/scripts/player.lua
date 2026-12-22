@@ -26,7 +26,8 @@ function Player:shoot(view, shooter)
   view = view or world.get(self.camera, "Transform3D")
   local dir = math3d.forward(view.rotation)
   audio.play("sounds/shot.wav", 0.4)
-  local hit, point, normal = physics.raycast(view.position, dir, SHOT_RANGE, shooter or self.entity)
+  local hit, point, normal, distance = physics.raycast(view.position, dir, SHOT_RANGE, shooter or self.entity)
+  self:splash(view.position, dir, hit and distance or SHOT_RANGE)
   if not hit then
     return
   end
@@ -44,6 +45,17 @@ function Player:shoot(view, shooter)
   particles.spawn("effects/impact_dust.particles.json", point, normal)
 end
 
+-- Shots make a splash where they enter a liquid on their way.
+function Player:splash(from, dir, distance)
+  for along = 0.5, math.min(distance, 25), 0.1 do
+    local p = {x = from.x + dir.x * along, y = from.y + dir.y * along, z = from.z + dir.z * along}
+    if fluid.at(p) then
+      fluid.burst({x = p.x, y = p.y - 0.15, z = p.z}, 0.5, 4)
+      return
+    end
+  end
+end
+
 -- A barrel goes up in fire, smoke, and burning debris, and throws what is near.
 function Player:explode(barrel)
   local at = world.get(barrel, "Transform3D").position
@@ -52,6 +64,7 @@ function Player:explode(barrel)
   particles.spawn("effects/explosion_fire.particles.json", at)
   particles.spawn("effects/explosion_smoke.particles.json", at)
   particles.spawn("effects/explosion_debris.particles.json", at)
+  fluid.burst(at, BLAST_RADIUS, 8)
   for _, e in ipairs(physics.overlap(at, BLAST_RADIUS)) do
     local body = world.get(e, "RigidBody")
     if body and body.motion == "dynamic" then

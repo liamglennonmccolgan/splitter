@@ -78,7 +78,7 @@ and tools.
   rather than freezing the game while it catches up.
 - `Game` (runtime module) runs each fixed step in this order: snapshot every
   `Transform2D` and `Transform3D`, the game's C++ systems (`onSimulate`), Lua
-  scripts, animators, child transforms, spline followers, terrain, navigation, physics (then `onContact` script events), child
+  scripts, animators, child transforms, spline followers, terrain, navigation, physics (then `onContact` script events), liquids (then `onFluidEnter` and `onFluidExit`), child
   transforms again, the hyperspace (bodies crossing cells; see "N-dimensional
   geometry"), camera rigs, then clear input edges. A `GameTool` (such as the editor) can skip the
   whole step to pause the game; input edges are still cleared. Rendering blends each entity
@@ -299,7 +299,7 @@ script state to entities by that position.
 
 `save.game(slot)` writes the whole world (in scene format, with prefab
 instances saved as their changes), the scene path, the time scale, and each
-script's `self:onSave()` table, and what changed on terrains. `save.loadGame(slot)` replaces the world at
+script's `self:onSave()` table, what changed on terrains, and where every liquid is. `save.loadGame(slot)` replaces the world at
 the end of the step; each script runs `start` and then `self:onLoad(state)`
 with what it saved. Script `self` state is not saved automatically, because
 it can hold things that do not survive a reload (entity handles, functions);
@@ -1235,6 +1235,78 @@ is still a triangle surface, so it collides with solid shapes but not with other
 triangle meshes. Terrain is not drawn through hyperspace portals. Splines carry
 their own height, so a fence along one needs points that follow the ground.
 
+## Fluids
+
+Liquids work in 2D and 3D, on Box2D and Jolt. There are two kinds, because no one
+method does both a splash and a lake well (`fluid/Fluid.hpp`):
+
+| Component | |
+|-----------|--|
+| `Fluid` | Free liquid made of particles: pours, splashes, fills any container. For taps, tanks, slime, lava. Up to some thousands of particles. |
+| `Water` | A body of water with one surface: waves, currents, floods. For pools, lakes, rivers, seas. The entity is at the middle of the surface. |
+| `FluidSource` | Liquid flows out here, into its own entity's (or parent's) liquid, or the one named in `fluid`. |
+| `FluidDrain` | A box that takes liquid. Name the liquid, or it takes from every one. |
+| `LiquidSurface` | What a `Fluid` or `Water` looks like. |
+
+A `Fluid` that falls into a `Water` becomes part of it (`joinsWater`), so a tap can
+fill a pool. A `Water` never throws up particles by itself; scripts add spray with a
+particle effect or a small `Fluid`.
+
+**Units.** Densities are compared to water: 1000 kg per cubic meter in 3D, and 1 per
+square unit in 2D, like Box2D's shapes. A crate floats if its mass over its volume is
+less. An entity's rigid body mass is all that decides.
+
+**Free liquid** (`ParticleFluid`) uses position-based fluids: move the particles, then
+push them apart until nowhere is too dense. It stays stable under any forces, at the
+cost of being slightly springy when deep. We chose it over SPH, which needs far
+smaller steps, and over grid methods such as FLIP, which cost as much for empty space.
+
+**Bodies of water** (`WaterGrid`) solve the shallow water equations on a grid of
+columns, and keep volume exactly. Terrain and colliders that do not move are the
+ground. A row of cells is the 2D version. Still water sleeps.
+
+**Bodies.** Solvers see physics through `FluidSolids`, implemented by
+`JoltFluidSolids` and `Box2DFluidSolids`. Particles push what they touch and are
+pushed back. In a `Water`, bodies get lift, drag, and current, and raise the water
+they push aside. That feeds back on them through the surface, so the level is read
+just past the water they displace, and bobbing is damped by the waves it would make.
+Without both, crates in a small pool never come to rest.
+
+**Order.** Results do not depend on how many threads ran a step, but may differ
+between compilers and CPUs, so liquids are not for lockstep games' rules.
+
+**Scripts.** A body or character that goes in or out calls `self:onFluidEnter(event)`
+and `self:onFluidExit(event)` with `{speed, point, fluid, name}`. The engine does not
+make characters swim or slow down: the platformer's `player.lua` shows a game doing so.
+
+| Lua | |
+|-----|--|
+| `fluid.at(p)` | `{fluid, depth, surface, velocity}` of the liquid there, or nil |
+| `fluid.volume([entity [, center, size]])` | of one liquid or all, everywhere or in a box |
+| `fluid.add(entity, p, volume [, velocity])` | returns the volume added |
+| `fluid.remove(entity, p, radius)` | returns the volume taken |
+| `fluid.push(p, radius, velocity)` | a jet or a gust |
+| `fluid.burst(p, radius, speed)` | away from a point: an explosion or a shot |
+| `fluid.clear(entity)` | empties it |
+
+**Drawing** (`render/FluidScene.cpp`, `liquid.frag`). Free liquid gets a skin, built
+each frame from a smooth field around its particles. Liquids are drawn after
+everything opaque: the scene's color and distance are copied, and the liquid's shader
+bends, tints, and dims what is behind it, marches the same copy for reflections (then
+falls back on the sky), and adds ripples that move with the current and foam where it
+is shallow or fast. Games without liquids skip the copy. With the camera inside a
+liquid, fog of its color fills the view. The software renderer (and so the web) blends
+an even color instead. 2D games get a filled section with a lighter edge.
+
+**Speed.** On a 4-core cloud CPU: a step of 4,000 particles takes about 3 ms and
+their skin another 3 ms a frame; water of 128 by 128 cells takes 0.5 ms a step. A
+browser has one thread, so use far fewer particles there.
+
+**Limits.** Liquids are not sent over the network. There is no gas or smoke
+simulation: use particle effects. A `Water` has one height over each spot, so it
+cannot flow over itself, and floods no ground higher than `rise` above it: keep
+bridges higher than that. Seeing one liquid through another shows only the nearer.
+
 ## Editor
 
 The editor (`engine/src/editor/`, target `Splitter::Editor`) is a `GameTool`:
@@ -1322,6 +1394,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
    - `spline`: `Spline`, `SplineCurve`, and `SplineFollower`. It uses only `core` and `ecs`; the geometry built along splines is in `render`.
 4. `assets`: asset paths, handles, caches, hot reload.
    - `terrain`: `TerrainData`, its files and brushes, and `TerrainSystem`. It uses `assets`, `spline`, and `ecs`; drawing it is in `render`, colliding with it in `physics`.
+   - `fluid`: liquids. The solvers (`ParticleFluid`, `WaterGrid`, `FluidSurface`) use only `core` and are built on their own, optimized even in Debug; `FluidSystem` runs the components. `physics` implements its `FluidSolids`, and drawing is in `render`.
 5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`), particles (`ParticleEmitter`, `ParticleSystem`), spline geometry (`SplineMesh`, `SplineShape2D`), 3D components.
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.
@@ -1382,4 +1455,4 @@ All pinned in `cmake/Dependencies.cmake`.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
-7. **Content and controls** *(in progress)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics; GPU particles.
+7. **Content and controls** *(in progress)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles.

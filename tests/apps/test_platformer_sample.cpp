@@ -4,6 +4,7 @@
 #include "TestUtil.hpp"
 
 #include <splitter/ecs/Transform.hpp>
+#include <splitter/fluid/Fluid.hpp>
 #include <splitter/kits/platformer/Platformer.hpp>
 #include <splitter/physics/Physics2D.hpp>
 #include <splitter/platform/FileSystem.hpp>
@@ -137,6 +138,7 @@ TEST_CASE("the sample level is saved in canonical form") {
     registerSplineComponents(world.registry());
     registerSplineRenderComponents(world.registry());
     registerParticleComponents(world.registry());
+    registerFluidComponents(world.registry());
     registerScriptComponents(world.registry());
     registerPhysics2DComponents(world.registry());
     platformer::registerComponents(world.registry());

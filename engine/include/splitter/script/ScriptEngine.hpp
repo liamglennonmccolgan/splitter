@@ -142,7 +142,10 @@ public:
     /// Calls `method(self, other)` on the entity's script, if it has started
     /// and defines that method. Used for events such as `onContact`.
     void send(Entity target, std::string_view method, Entity other);
-    /// Calls `method(self, event)` with `event` a table of string fields, e.g.
+    /// Calls `method(self, event)` with `event` made from JSON text. Used for
+    /// events with numbers and vectors, such as `onFluidEnter`.
+    void sendJson(Entity target, std::string_view method, std::string_view json);
+    /// The same with `event` a table of string fields, e.g.
     /// `{type = "click", id = "play"}`. Used for events such as `onUi`.
     void send(Entity target, std::string_view method,
               const std::vector<std::pair<std::string, std::string>>& event);

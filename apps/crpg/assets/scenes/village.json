@@ -310,6 +310,7 @@
         "width": 3.0,
         "falloff": 1.5,
         "mode": "lower",
+        "paint": ["mud"],
         "clear": ["forest", "path"]
       }
     },
@@ -328,8 +329,57 @@
         "width": 3.0,
         "falloff": 1.5,
         "mode": "lower",
+        "paint": ["mud"],
         "clear": ["forest", "path"]
       }
+    },
+    {
+      "name": "river",
+      "Transform3D": {"position": {"x": -32.0, "y": -2.6, "z": 2.0}},
+      "Water": {"size": {"x": 32.0, "y": 9.0}, "rise": 0.5},
+      "LiquidSurface": {
+        "color": {"r": 0.05, "g": 0.17, "b": 0.15, "a": 1.0},
+        "clarity": 1.6
+      },
+      "children": [
+        {
+          "name": "spring",
+          "Transform3D": {"position": {"x": 14.0, "y": 0.2, "z": -0.7}},
+          "FluidSource": {
+            "radius": 1.0,
+            "velocity": {"x": -0.6, "y": 0.0, "z": 0.0}
+          }
+        },
+        {
+          "name": "mouth",
+          "Transform3D": {"position": {"x": -15.0, "y": 1.0, "z": 1.8}},
+          "FluidDrain": {"size": {"x": 2.0, "y": 2.0, "z": 6.0}}
+        }
+      ]
+    },
+    {
+      "name": "river",
+      "Transform3D": {"position": {"x": 32.0, "y": -3.0, "z": 1.0}},
+      "Water": {"size": {"x": 32.0, "y": 9.0}, "rise": 0.5},
+      "LiquidSurface": {
+        "color": {"r": 0.05, "g": 0.17, "b": 0.15, "a": 1.0},
+        "clarity": 1.6
+      },
+      "children": [
+        {
+          "name": "spring",
+          "Transform3D": {"position": {"x": -14.0, "y": 0.2, "z": -0.2}},
+          "FluidSource": {
+            "radius": 1.0,
+            "velocity": {"x": 0.6, "y": 0.0, "z": 0.0}
+          }
+        },
+        {
+          "name": "mouth",
+          "Transform3D": {"position": {"x": 15.0, "y": 1.0, "z": 0.2}},
+          "FluidDrain": {"size": {"x": 2.0, "y": 2.0, "z": 6.0}}
+        }
+      ]
     },
     {
       "Prefab": {"path": "prefabs/fence.json"},

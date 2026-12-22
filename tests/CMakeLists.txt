@@ -27,6 +27,11 @@ add_executable(splitter_tests
     render/test_particles.cpp
     render/test_spline_mesh.cpp
     camera/test_camera_rigs.cpp
+    fluid/test_particle_fluid.cpp
+    fluid/test_water_grid.cpp
+    fluid/test_fluid_physics.cpp
+    fluid/test_fluid_system.cpp
+    render/test_fluid_draw.cpp
     physics/test_physics.cpp
     physics/test_physics2d.cpp
     nav/test_navigation.cpp
@@ -43,6 +48,7 @@ add_executable(splitter_tests
     runtime/test_hyperspace_game.cpp
     runtime/test_spline_game.cpp
     runtime/test_terrain_game.cpp
+    runtime/test_fluid_game.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_spline_copies.cpp
@@ -88,6 +94,7 @@ if(TARGET splitter_editor)
     target_sources(splitter_tests PRIVATE
         editor/test_editor_spline.cpp
         editor/test_editor_state.cpp
+    editor/test_fluid_editor.cpp
         editor/test_editor_terrain.cpp
         editor/test_editor_camera.cpp
         editor/test_editor_ui.cpp)
