@@ -29,6 +29,14 @@ add_library(splitter_engine
     src/spline/Polygon.cpp
     # assets
     src/assets/AssetManager.cpp
+    # terrain
+    src/terrain/TerrainData.cpp
+    src/terrain/GrayPng.cpp
+    src/terrain/TerrainFile.cpp
+    src/terrain/TerrainBrush.cpp
+    src/terrain/Terrain.cpp
+    src/terrain/Foliage.cpp
+    src/terrain/TerrainSystem.cpp
     # render
     src/render/Image.cpp
     src/render/GpuTexture.cpp
@@ -52,6 +60,7 @@ add_library(splitter_engine
     src/render/RenderSystem3D.cpp
     src/render/HyperRender.cpp
     src/render/SplineMesh.cpp
+    src/render/TerrainScene.cpp
     src/render/SplineShape2D.cpp
     # camera
     src/camera/CameraRigs.cpp
@@ -84,6 +93,7 @@ add_library(splitter_engine
     src/runtime/GameInput.cpp
     src/runtime/GameNdim.cpp
     src/runtime/GameSpline.cpp
+    src/runtime/GameTerrain.cpp
     src/runtime/SaveStore.cpp
     # kits
     src/kits/platformer/Platformer.cpp

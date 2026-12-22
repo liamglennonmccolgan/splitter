@@ -96,6 +96,9 @@ struct GameSettings {
 /// and, in 3D games:
 ///   nav.nearest(point [, range]) -> point        (closest point on the navmesh, or nil)
 ///   nav.randomPoint([center, radius]) -> point   (a random walkable point, or nil)
+///   terrain.at(point) -> position, normal, entity  (the ground above or below, or nil)
+///   terrain.height(point), terrain.mask(point, name)
+///   terrain.raise, level, smooth, roughen, paint   (see "Terrain" in docs/ARCHITECTURE.md)
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;
@@ -112,6 +115,7 @@ class HyperSystem;
 class ParticleSystem;
 class SplineSystem;
 class SplineShapes2D;
+class TerrainSystem;
 struct HyperStepResult;
 
 /// An add-on that watches and steers a running Game without the game's code
@@ -172,6 +176,8 @@ public:
     [[nodiscard]] ParticleSystem& particles() { return *m_particles; }
     /// Followers riding splines, and every spline's curve in world space.
     [[nodiscard]] SplineSystem& splines() { return *m_splines; }
+    /// The heights and masks behind Terrain components.
+    [[nodiscard]] TerrainSystem& terrains() { return *m_terrains; }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -282,6 +288,10 @@ private:
     void bindNdimScripts();
     void bindParticleScripts();
     void bindSplineScripts();
+    void bindTerrainScripts();
+    /// What was done to a terrain since its file was read, for saved games ("" for nothing).
+    std::string terrainChanges(Entity entity);
+    void restoreTerrain(Entity entity, const std::string& changes);
     /// Moves SplineFollowers and tells their scripts about ends reached.
     void stepSplines(float dt);
     /// Carries velocities and cameras along when bodies cross cells.
@@ -311,6 +321,8 @@ private:
     std::unique_ptr<ParticleSystem> m_particles;
     std::unique_ptr<SplineSystem> m_splines;
     std::unique_ptr<SplineShapes2D> m_splineShapes;
+    std::unique_ptr<TerrainSystem> m_terrains;
+    double m_wallTime = 0.0; ///< seconds since the start, paused or not
     struct TrackedSound {
         Mixer::VoiceId id = 0;
         std::string sound;

@@ -10,6 +10,8 @@ add_executable(splitter_tests
     ndim/test_polytope.cpp
     ndim/test_hyperspace.cpp
     spline/test_spline.cpp
+    terrain/test_terrain_data.cpp
+    terrain/test_terrain_world.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp
     render/test_text.cpp
@@ -39,6 +41,7 @@ add_executable(splitter_tests
     runtime/test_animation_graph_game.cpp
     runtime/test_hyperspace_game.cpp
     runtime/test_spline_game.cpp
+    runtime/test_terrain_game.cpp
     audio/test_audio.cpp
     script/test_script.cpp
     scene/test_spline_copies.cpp

@@ -31,13 +31,17 @@ namespace {
 #include "render/shaders/generated/bloom_up_frag.inl"
 #include "render/shaders/generated/fullscreen_vert.inl"
 #include "render/shaders/generated/fxaa_frag.inl"
+#include "render/shaders/generated/ground_vert.inl"
 #include "render/shaders/generated/mesh_frag.inl"
 #include "render/shaders/generated/mesh_skinned_vert.inl"
 #include "render/shaders/generated/mesh_vert.inl"
 #include "render/shaders/generated/particle_frag.inl"
 #include "render/shaders/generated/particle_vert.inl"
 #include "render/shaders/generated/post_frag.inl"
+#include "render/shaders/generated/scatter_vert.inl"
+#include "render/shaders/generated/shadow_cutout_frag.inl"
 #include "render/shaders/generated/shadow_frag.inl"
+#include "render/shaders/generated/shadow_scatter_vert.inl"
 #include "render/shaders/generated/shadow_skinned_vert.inl"
 #include "render/shaders/generated/shadow_vert.inl"
 #include "render/shaders/generated/sky_frag.inl"
@@ -62,6 +66,15 @@ struct SkinUniforms {
 struct FrameUniforms {
     Mat4 viewProjection;
     Mat4 lightViewProjection;
+};
+
+/// Vertex uniforms (scatter.glsl `Scatter`), std140.
+struct ScatterUniforms {
+    Mat4 root;
+    Vec4 tint;
+    Vec4 sway;
+    Vec4 fade;
+    Vec4 eye;
 };
 
 /// Fragment uniforms (mesh.frag `Lighting`), std140: every member is a vec4.
@@ -209,10 +222,17 @@ public:
         if (m_particleTransfer != nullptr) {
             SDL_ReleaseGPUTransferBuffer(m_device, m_particleTransfer);
         }
-        for (SDL_GPUGraphicsPipeline* p :
-             {m_opaque, m_transparent, m_shadow, m_depthOnly, m_skinnedOpaque, m_skinnedTransparent,
-              m_skinnedShadow, m_skinnedDepthOnly, m_sky, m_ssao, m_aoBlur, m_bloomDown, m_bloomUp,
-              m_post, m_fxaa, m_particleAlpha, m_particleAdditive}) {
+        for (auto& [id, set] : m_instanceSets) {
+            SDL_ReleaseGPUBuffer(m_device, set.buffer);
+        }
+        std::vector<SDL_GPUGraphicsPipeline*> pipelines{
+            m_sky,  m_ssao, m_aoBlur,        m_bloomDown,       m_bloomUp,
+            m_post, m_fxaa, m_particleAlpha, m_particleAdditive};
+        for (const PipelineSet* set : {&m_rigid, &m_skinned, &m_scattered, &m_ground}) {
+            pipelines.insert(pipelines.end(),
+                             {set->opaque, set->blended, set->shadow, set->depthOnly});
+        }
+        for (SDL_GPUGraphicsPipeline* p : pipelines) {
             if (p != nullptr) {
                 SDL_ReleaseGPUGraphicsPipeline(m_device, p);
             }
@@ -376,6 +396,44 @@ public:
         }
     }
 
+    bool createInstances(std::uint32_t id,
+                         std::shared_ptr<const std::vector<Instance3D>> data) override {
+        const auto size = static_cast<std::uint32_t>(data->size() * sizeof(Instance3D));
+        SDL_GPUBuffer* buffer = makeBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, size);
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        info.size = size;
+        SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &info);
+        if (buffer == nullptr || transfer == nullptr) {
+            if (buffer != nullptr) {
+                SDL_ReleaseGPUBuffer(m_device, buffer);
+            }
+            if (transfer != nullptr) {
+                SDL_ReleaseGPUTransferBuffer(m_device, transfer);
+            }
+            return false;
+        }
+        std::memcpy(SDL_MapGPUTransferBuffer(m_device, transfer, false), data->data(), size);
+        SDL_UnmapGPUTransferBuffer(m_device, transfer);
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        const SDL_GPUTransferBufferLocation src{transfer, 0};
+        const SDL_GPUBufferRegion dst{buffer, 0, size};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, false);
+        SDL_EndGPUCopyPass(copy);
+        SDL_SubmitGPUCommandBuffer(cmd);
+        SDL_ReleaseGPUTransferBuffer(m_device, transfer);
+        m_instanceSets[id] = {buffer, static_cast<std::uint32_t>(data->size())};
+        return true;
+    }
+
+    void destroyInstances(std::uint32_t id) override {
+        if (const auto it = m_instanceSets.find(id); it != m_instanceSets.end()) {
+            SDL_ReleaseGPUBuffer(m_device, it->second.buffer);
+            m_instanceSets.erase(it);
+        }
+    }
+
     [[nodiscard]] Vec2 outputSize() const override {
         if (m_present != nullptr) {
             // The viewport, which is the whole output unless Renderer2D narrowed it.
@@ -527,19 +585,30 @@ private:
         return shader;
     }
 
-    /// The opaque, transparent, and shadow pipelines for one pair of vertex
-    /// shaders (rigid or skinned).
+    /// The pipelines for one pair of vertex shaders.
     struct PipelineSet {
         SDL_GPUGraphicsPipeline* opaque = nullptr;
-        SDL_GPUGraphicsPipeline* transparent = nullptr;
+        SDL_GPUGraphicsPipeline* blended = nullptr;
         SDL_GPUGraphicsPipeline* shadow = nullptr;
         /// The camera's depth only, for ambient occlusion.
         SDL_GPUGraphicsPipeline* depthOnly = nullptr;
+
+        [[nodiscard]] bool complete() const {
+            return opaque != nullptr && blended != nullptr && shadow != nullptr &&
+                   depthOnly != nullptr;
+        }
     };
+    /// Rigid: mesh.vert. Skinned: with joints. Scattered: foliage, two-sided
+    /// meshes, and textures with holes. Ground: terrain, whose blended pipeline
+    /// lays one layer over another.
+    enum class Kind { Rigid, Skinned, Scattered, Ground };
 
     PipelineSet createPipelineSet(SDL_GPUShader* meshVert, SDL_GPUShader* meshFrag,
                                   SDL_GPUShader* shadowVert, SDL_GPUShader* shadowFrag,
-                                  bool skinned) {
+                                  Kind kind) {
+        const bool skinned = kind == Kind::Skinned;
+        const SDL_GPUCullMode cull =
+            kind == Kind::Scattered ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK;
         // Slot 0: per-vertex mesh data. Slot 1: per-instance matrix and color.
         // Slot 2 (skinned only): per-vertex joints and weights.
         const SDL_GPUVertexBufferDescription buffers[3] = {
@@ -559,11 +628,15 @@ private:
             {8, 2, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, 0},
             {9, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 8},
         };
-        // The shadow shaders read only the position, the matrix, and the joints.
-        const SDL_GPUVertexAttribute shadowAttributes[7] = {
-            attributes[0], attributes[3], attributes[4], attributes[5],
-            attributes[6], attributes[8], attributes[9],
-        };
+        // The shadow shaders read only the position, the matrix, and the joints
+        // or (for holes) the texture coordinates.
+        std::vector<SDL_GPUVertexAttribute> shadowAttributes{
+            attributes[0], attributes[3], attributes[4], attributes[5], attributes[6]};
+        if (skinned) {
+            shadowAttributes.insert(shadowAttributes.end(), {attributes[8], attributes[9]});
+        } else if (kind == Kind::Scattered) {
+            shadowAttributes.push_back(attributes[2]);
+        }
         const std::uint32_t bufferCount = skinned ? 3 : 2;
 
         PipelineSet set;
@@ -574,7 +647,7 @@ private:
         info.fragment_shader = meshFrag;
         info.vertex_input_state = {buffers, bufferCount, attributes, skinned ? 10u : 8u};
         info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-        info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
+        info.rasterizer_state.cull_mode = cull;
         info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
         info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
         info.depth_stencil_state.enable_depth_test = true;
@@ -594,13 +667,15 @@ private:
         color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         color.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
         info.depth_stencil_state.enable_depth_write = false;
-        info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
-        set.transparent = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        info.rasterizer_state.cull_mode =
+            kind == Kind::Ground ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
+        set.blended = SDL_CreateGPUGraphicsPipeline(m_device, &info);
 
         SDL_GPUGraphicsPipelineCreateInfo shadow{};
         shadow.vertex_shader = shadowVert;
         shadow.fragment_shader = shadowFrag;
-        shadow.vertex_input_state = {buffers, bufferCount, shadowAttributes, skinned ? 7u : 5u};
+        shadow.vertex_input_state = {buffers, bufferCount, shadowAttributes.data(),
+                                     static_cast<std::uint32_t>(shadowAttributes.size())};
         shadow.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         // No culling: thin walls and planes must cast from both sides.
         shadow.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -614,7 +689,7 @@ private:
         shadow.target_info.has_depth_stencil_target = true;
         set.shadow = SDL_CreateGPUGraphicsPipeline(m_device, &shadow);
 
-        shadow.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
+        shadow.rasterizer_state.cull_mode = cull;
         shadow.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
         shadow.rasterizer_state.enable_depth_bias = false;
         set.depthOnly = SDL_CreateGPUGraphicsPipeline(m_device, &shadow);
@@ -659,49 +734,46 @@ private:
     }
 
     bool createPipelines() {
-        SDL_GPUShader* meshVert =
-            makeShader(SPLITTER_SHADER(kMeshVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-        SDL_GPUShader* skinnedVert =
-            makeShader(SPLITTER_SHADER(kMeshSkinnedVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 2);
-        SDL_GPUShader* meshFrag =
-            makeShader(SPLITTER_SHADER(kMeshFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 1);
-        SDL_GPUShader* shadowVert =
-            makeShader(SPLITTER_SHADER(kShadowVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-        SDL_GPUShader* skinnedShadowVert =
-            makeShader(SPLITTER_SHADER(kShadowSkinnedVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 2);
-        SDL_GPUShader* shadowFrag =
-            makeShader(SPLITTER_SHADER(kShadowFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
-        bool ok = meshVert != nullptr && meshFrag != nullptr && shadowVert != nullptr &&
-                  shadowFrag != nullptr;
-        if (ok) {
-            const PipelineSet rigid =
-                createPipelineSet(meshVert, meshFrag, shadowVert, shadowFrag, false);
-            m_opaque = rigid.opaque;
-            m_transparent = rigid.transparent;
-            m_shadow = rigid.shadow;
-            m_depthOnly = rigid.depthOnly;
-            ok = m_opaque != nullptr && m_transparent != nullptr && m_shadow != nullptr &&
-                 m_depthOnly != nullptr;
-            if (!ok) {
+        const auto vertex = [this](const ShaderSource& source, std::uint32_t uniforms) {
+            return makeShader(source, SDL_GPU_SHADERSTAGE_VERTEX, 0, uniforms);
+        };
+        const auto fragment = [this](const ShaderSource& source, std::uint32_t samplers,
+                                     std::uint32_t uniforms) {
+            return makeShader(source, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, uniforms);
+        };
+        SDL_GPUShader* meshVert = vertex(SPLITTER_SHADER(kMeshVert), 1);
+        SDL_GPUShader* skinnedVert = vertex(SPLITTER_SHADER(kMeshSkinnedVert), 2);
+        SDL_GPUShader* scatterVert = vertex(SPLITTER_SHADER(kScatterVert), 2);
+        SDL_GPUShader* groundVert = vertex(SPLITTER_SHADER(kGroundVert), 1);
+        SDL_GPUShader* meshFrag = fragment(SPLITTER_SHADER(kMeshFrag), 9, 1);
+        SDL_GPUShader* shadowVert = vertex(SPLITTER_SHADER(kShadowVert), 1);
+        SDL_GPUShader* skinnedShadowVert = vertex(SPLITTER_SHADER(kShadowSkinnedVert), 2);
+        SDL_GPUShader* scatterShadowVert = vertex(SPLITTER_SHADER(kShadowScatterVert), 2);
+        SDL_GPUShader* shadowFrag = fragment(SPLITTER_SHADER(kShadowFrag), 0, 0);
+        SDL_GPUShader* cutoutFrag = fragment(SPLITTER_SHADER(kShadowCutoutFrag), 1, 1);
+        const auto make = [&](PipelineSet& set, SDL_GPUShader* vert, SDL_GPUShader* shadow,
+                              SDL_GPUShader* shadowPixels, Kind kind) {
+            if (vert == nullptr || meshFrag == nullptr || shadow == nullptr ||
+                shadowPixels == nullptr) {
+                return false;
+            }
+            set = createPipelineSet(vert, meshFrag, shadow, shadowPixels, kind);
+            if (!set.complete()) {
                 log::error("SDL_CreateGPUGraphicsPipeline failed: {}", SDL_GetError());
             }
-        }
+            return set.complete();
+        };
+        const bool ok =
+            make(m_rigid, meshVert, shadowVert, shadowFrag, Kind::Rigid) &&
+            make(m_scattered, scatterVert, scatterShadowVert, cutoutFrag, Kind::Scattered) &&
+            make(m_ground, groundVert, shadowVert, shadowFrag, Kind::Ground);
         // Skinned meshes are optional: without these pipelines they draw at rest.
-        if (ok && skinnedVert != nullptr && skinnedShadowVert != nullptr) {
-            const PipelineSet skinned =
-                createPipelineSet(skinnedVert, meshFrag, skinnedShadowVert, shadowFrag, true);
-            m_skinnedOpaque = skinned.opaque;
-            m_skinnedTransparent = skinned.transparent;
-            m_skinnedShadow = skinned.shadow;
-            m_skinnedDepthOnly = skinned.depthOnly;
-            if (m_skinnedOpaque == nullptr || m_skinnedTransparent == nullptr ||
-                m_skinnedShadow == nullptr || m_skinnedDepthOnly == nullptr) {
-                log::warn("Skinned mesh pipelines unavailable ({}); skinned models draw at rest",
-                          SDL_GetError());
-            }
+        if (ok && !make(m_skinned, skinnedVert, skinnedShadowVert, shadowFrag, Kind::Skinned)) {
+            log::warn("Skinned mesh pipelines unavailable; skinned models draw at rest");
         }
         for (SDL_GPUShader* sh :
-             {meshVert, skinnedVert, meshFrag, shadowVert, skinnedShadowVert, shadowFrag}) {
+             {meshVert, skinnedVert, scatterVert, groundVert, meshFrag, shadowVert,
+              skinnedShadowVert, scatterShadowVert, shadowFrag, cutoutFrag}) {
             if (sh != nullptr) {
                 SDL_ReleaseGPUShader(m_device, sh);
             }
@@ -1186,51 +1258,105 @@ private:
         }
     }
 
-    /// Whether a batch draws with the skinned pipelines.
-    [[nodiscard]] bool skinned(const Batch3D& batch) const {
-        if (batch.palette < 0 || m_skinnedOpaque == nullptr || m_skinnedTransparent == nullptr ||
-            m_skinnedShadow == nullptr) {
-            return false;
+    [[nodiscard]] Kind kindOf(const Batch3D& batch) const {
+        if (batch.scatter >= 0) {
+            return Kind::Scattered;
         }
-        const auto it = m_meshes.find(batch.mesh);
-        return it != m_meshes.end() && it->second.skin != nullptr;
+        if (batch.palette >= 0 && m_skinned.complete()) {
+            const auto it = m_meshes.find(batch.mesh);
+            if (it != m_meshes.end() && it->second.skin != nullptr) {
+                return Kind::Skinned;
+            }
+        }
+        if (batch.surface.groundLayer >= 0) {
+            return Kind::Ground;
+        }
+        return batch.surface.pbr.twoSided || batch.surface.pbr.alphaCutoff > 0.0f ? Kind::Scattered
+                                                                                  : Kind::Rigid;
     }
 
-    /// Binds the right pipeline (if it changed) and, for skinned batches, their joints.
+    [[nodiscard]] SDL_GPUTexture* textureOr(std::uint32_t id, SDL_GPUTexture* fallback) const {
+        const auto t = m_textures.find(id);
+        return t != m_textures.end() ? t->second : fallback;
+    }
+
+    enum class Pass { Color, Shadow, Depth };
+
+    /// Binds the batch's pipeline for a pass (if it changed), and what its vertex
+    /// shader needs: joints, or how scattered copies are placed.
     void bindFor(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Frame3D& frame,
-                 const Batch3D& batch, SDL_GPUGraphicsPipeline* rigid,
-                 SDL_GPUGraphicsPipeline* skinnedPipeline, SDL_GPUGraphicsPipeline*& bound) {
-        const bool isSkinned = skinned(batch);
-        SDL_GPUGraphicsPipeline* pipeline = isSkinned ? skinnedPipeline : rigid;
+                 const Batch3D& batch, Pass purpose, SDL_GPUGraphicsPipeline*& bound) {
+        const Kind kind = kindOf(batch);
+        const PipelineSet& set = kind == Kind::Skinned     ? m_skinned
+                                 : kind == Kind::Scattered ? m_scattered
+                                 : kind == Kind::Ground    ? m_ground
+                                                           : m_rigid;
+        SDL_GPUGraphicsPipeline* pipeline = purpose == Pass::Shadow  ? set.shadow
+                                            : purpose == Pass::Depth ? set.depthOnly
+                                            : batch.blended()        ? set.blended
+                                                                     : set.opaque;
         if (pipeline != bound) {
             SDL_BindGPUGraphicsPipeline(pass, pipeline);
             bound = pipeline;
         }
-        if (isSkinned) {
+        if (kind == Kind::Skinned) {
             const auto& palette = frame.palettes[static_cast<std::size_t>(batch.palette)];
             const std::size_t count = std::min(palette.size(), kMaxSkinJoints);
             std::copy(palette.begin(), palette.begin() + static_cast<std::ptrdiff_t>(count),
                       m_skinUniforms.joints);
             SDL_PushGPUVertexUniformData(cmd, 1, &m_skinUniforms, sizeof(m_skinUniforms));
+        } else if (kind == Kind::Scattered) {
+            const Vec3 eye = frame.view.eye;
+            ScatterUniforms u{Mat4::identity(), {1.0f, 1.0f, 1.0f, 1.0f}, {}, {}, {}};
+            u.eye = {eye.x, eye.y, eye.z, 1.0f};
+            if (batch.scatter >= 0) {
+                const ScatterDraw3D& draw = frame.scatters[static_cast<std::size_t>(batch.scatter)];
+                const Scatter3D& look = draw.look;
+                u.root = look.root;
+                u.tint = {draw.tint.r, draw.tint.g, draw.tint.b, draw.tint.a};
+                u.sway = {look.sway.x, look.sway.y, look.sway.z, look.time};
+                u.fade = {look.fadeStart, look.fadeEnd, 0.0f, 0.0f};
+            }
+            SDL_PushGPUVertexUniformData(cmd, 1, &u, sizeof(u));
+            if (purpose != Pass::Color) {
+                const SDL_GPUTextureSamplerBinding sampler{
+                    textureOr(batch.surface.texture, m_white), m_linearSampler};
+                SDL_BindGPUFragmentSamplers(pass, 0, &sampler, 1);
+                const PassUniforms cutout{{batch.surface.pbr.alphaCutoff, batch.surface.uvScale.x,
+                                           batch.surface.uvScale.y, 0.0f}};
+                SDL_PushGPUFragmentUniformData(cmd, 0, &cutout, sizeof(cutout));
+            }
         }
     }
 
-    void drawBatch(SDL_GPURenderPass* pass, const Batch3D& batch, std::size_t firstInstance) {
+    void drawBatch(SDL_GPURenderPass* pass, const Frame3D& frame, const Batch3D& batch,
+                   std::size_t firstInstance) {
         const auto it = m_meshes.find(batch.mesh);
-        if (it == m_meshes.end() || it->second.vertices == nullptr || batch.instances.empty()) {
+        if (it == m_meshes.end() || it->second.vertices == nullptr) {
+            return;
+        }
+        SDL_GPUBufferBinding instances{
+            m_instanceBuffer, static_cast<std::uint32_t>(firstInstance * sizeof(Instance3D))};
+        auto count = static_cast<std::uint32_t>(batch.instances.size());
+        if (batch.scatter >= 0) {
+            const auto set = m_instanceSets.find(
+                frame.scatters[static_cast<std::size_t>(batch.scatter)].instances);
+            if (set == m_instanceSets.end()) {
+                return;
+            }
+            instances = {set->second.buffer, 0};
+            count = set->second.count;
+        }
+        if (count == 0) {
             return;
         }
         const GpuMesh& mesh = it->second;
         const SDL_GPUBufferBinding vertexBuffers[3] = {
-            {mesh.vertices, 0},
-            {m_instanceBuffer, static_cast<std::uint32_t>(firstInstance * sizeof(Instance3D))},
-            {mesh.skin, 0},
-        };
-        SDL_BindGPUVertexBuffers(pass, 0, vertexBuffers, skinned(batch) ? 3 : 2);
+            {mesh.vertices, 0}, instances, {mesh.skin, 0}};
+        SDL_BindGPUVertexBuffers(pass, 0, vertexBuffers, kindOf(batch) == Kind::Skinned ? 3 : 2);
         const SDL_GPUBufferBinding indices{mesh.indices, 0};
         SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-        SDL_DrawGPUIndexedPrimitives(pass, mesh.indexCount,
-                                     static_cast<std::uint32_t>(batch.instances.size()), 0, 0, 0);
+        SDL_DrawGPUIndexedPrimitives(pass, mesh.indexCount, count, 0, 0, 0);
     }
 
     void clearDepth(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture) {
@@ -1258,8 +1384,8 @@ private:
         SDL_GPUGraphicsPipeline* bound = nullptr;
         const std::size_t first = frame.batches.size();
         for (std::size_t i = 0; i < frame.shadowBatches.size(); ++i) {
-            bindFor(cmd, pass, frame, frame.shadowBatches[i], m_shadow, m_skinnedShadow, bound);
-            drawBatch(pass, frame.shadowBatches[i], offsets[first + i]);
+            bindFor(cmd, pass, frame, frame.shadowBatches[i], Pass::Shadow, bound);
+            drawBatch(pass, frame, frame.shadowBatches[i], offsets[first + i]);
         }
         SDL_EndGPURenderPass(pass);
     }
@@ -1291,8 +1417,8 @@ private:
             const FrameUniforms uniforms{view.viewProjection, view.viewProjection};
             SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
             for (const Batch3D& batch : view.batches) {
-                bindFor(cmd, pass, frame, batch, m_shadow, m_skinnedShadow, bound);
-                drawBatch(pass, batch, offsets[index++]);
+                bindFor(cmd, pass, frame, batch, Pass::Shadow, bound);
+                drawBatch(pass, frame, batch, offsets[index++]);
             }
         }
         SDL_EndGPURenderPass(pass);
@@ -1302,7 +1428,7 @@ private:
     bool renderOcclusion(SDL_GPUCommandBuffer* cmd, const Frame3D& frame,
                          const std::vector<std::size_t>& offsets) {
         const bool anyOpaque = std::ranges::any_of(frame.batches, [](const Batch3D& b) {
-            return !b.transparent && !b.surface.unlit && b.clipRegion == 0;
+            return !b.blended() && !b.surface.unlit && b.clipRegion == 0;
         });
         if (!anyOpaque) {
             return false;
@@ -1323,11 +1449,11 @@ private:
         for (std::size_t i = 0; i < frame.batches.size(); ++i) {
             const Batch3D& batch = frame.batches[i];
             // Clipped views through portals and unlit surfaces do not occlude.
-            if (batch.transparent || batch.surface.unlit || batch.clipRegion != 0) {
+            if (batch.blended() || batch.surface.unlit || batch.clipRegion != 0) {
                 continue;
             }
-            bindFor(cmd, pass, frame, batch, m_depthOnly, m_skinnedDepthOnly, bound);
-            drawBatch(pass, batch, offsets[i]);
+            bindFor(cmd, pass, frame, batch, Pass::Depth, bound);
+            drawBatch(pass, frame, batch, offsets[i]);
         }
         SDL_EndGPURenderPass(pass);
 
@@ -1472,17 +1598,8 @@ private:
         SDL_GPUGraphicsPipeline* bound = nullptr;
         for (std::size_t i = 0; i < frame.batches.size(); ++i) {
             const Batch3D& batch = frame.batches[i];
-            bindFor(cmd, pass, frame, batch, batch.transparent ? m_transparent : m_opaque,
-                    batch.transparent ? m_skinnedTransparent : m_skinnedOpaque, bound);
+            bindFor(cmd, pass, frame, batch, Pass::Color, bound);
             const Surface3D& surface = batch.surface;
-            auto textureOr = [&](std::uint32_t id, SDL_GPUTexture* fallback) {
-                if (id != 0) {
-                    if (const auto t = m_textures.find(id); t != m_textures.end()) {
-                        return t->second;
-                    }
-                }
-                return fallback;
-            };
             SDL_GPUTexture* normal = textureOr(surface.normalTexture, nullptr);
             const SDL_GPUTextureSamplerBinding samplers[9] = {
                 {textureOr(surface.texture, m_white), m_linearSampler},
@@ -1503,9 +1620,12 @@ private:
             lighting.surface = {pbr.normalScale, pbr.occlusionStrength,
                                 normal != nullptr ? 1.0f : 0.0f, surface.uvScale.x};
             lighting.emissive = {pbr.emissive.x, pbr.emissive.y, pbr.emissive.z, surface.uvScale.y};
+            lighting.counts.z = pbr.alphaCutoff;
+            lighting.counts.w =
+                pbr.twoSided || pbr.alphaCutoff > 0.0f || batch.scatter >= 0 ? 1.0f : 0.0f;
             setClipPlanes(lighting, frame, batch.clipRegion);
             SDL_PushGPUFragmentUniformData(cmd, 0, &lighting, sizeof(lighting));
-            drawBatch(pass, batch, offsets[i]);
+            drawBatch(pass, frame, batch, offsets[i]);
         }
         drawParticles(cmd, pass, frame);
         SDL_EndGPURenderPass(pass);
@@ -1573,14 +1693,10 @@ private:
     std::uint32_t m_height;
 
     SDL_GPUTextureFormat m_depthFormat = SDL_GPU_TEXTUREFORMAT_INVALID;
-    SDL_GPUGraphicsPipeline* m_opaque = nullptr;
-    SDL_GPUGraphicsPipeline* m_transparent = nullptr;
-    SDL_GPUGraphicsPipeline* m_shadow = nullptr;
-    SDL_GPUGraphicsPipeline* m_skinnedOpaque = nullptr;
-    SDL_GPUGraphicsPipeline* m_skinnedTransparent = nullptr;
-    SDL_GPUGraphicsPipeline* m_skinnedShadow = nullptr;
-    SDL_GPUGraphicsPipeline* m_depthOnly = nullptr;
-    SDL_GPUGraphicsPipeline* m_skinnedDepthOnly = nullptr;
+    PipelineSet m_rigid;
+    PipelineSet m_skinned;
+    PipelineSet m_scattered;
+    PipelineSet m_ground;
     SDL_GPUGraphicsPipeline* m_sky = nullptr;
     SDL_GPUGraphicsPipeline* m_ssao = nullptr;
     SDL_GPUGraphicsPipeline* m_aoBlur = nullptr;
@@ -1626,6 +1742,11 @@ private:
     std::unordered_map<std::uint32_t, GpuMesh> m_meshes;
     std::unordered_map<std::uint32_t, SDL_GPUTexture*> m_textures;
     std::unordered_map<std::uint32_t, GpuEnvironment> m_environments;
+    struct InstanceSet {
+        SDL_GPUBuffer* buffer = nullptr;
+        std::uint32_t count = 0;
+    };
+    std::unordered_map<std::uint32_t, InstanceSet> m_instanceSets;
 };
 
 } // namespace

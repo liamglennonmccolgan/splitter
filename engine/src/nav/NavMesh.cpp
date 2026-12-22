@@ -6,6 +6,8 @@
 #include "splitter/physics/Physics.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/SplineMesh.hpp"
+#include "splitter/terrain/Terrain.hpp"
+#include "terrain/TerrainDetail.hpp"
 
 #include <DetourCommon.h>
 #include <DetourNavMeshBuilder.h>
@@ -14,7 +16,9 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <random>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -52,6 +56,7 @@ struct SourceKey {
     Quat rotation;
     Vec3 scale;
     std::uint64_t spline = 0; // splineMeshVersion
+    std::uint64_t ground = 0; // of a terrain tile, or the foliage on it
     friend bool operator==(const SourceKey&, const SourceKey&) = default;
 };
 
@@ -148,7 +153,9 @@ struct NavMesh::Impl {
     int version = 0;
     int generation = 0;
 
-    std::unordered_map<std::uint64_t, Source> sources;
+    /// By entity, and tile for terrain and its foliage (-1 for everything else).
+    using SourceId = std::pair<std::uint64_t, int>;
+    std::map<SourceId, Source> sources;
     std::unordered_map<std::uint64_t, Area> areas;
     std::map<float, unsigned char> areaIds;
     std::vector<Aabb> dirty;
@@ -192,7 +199,7 @@ struct NavMesh::Impl {
         return parts;
     }
 
-    void fillSource(World& world, Entity entity, const Collider& c, Source& source) const {
+    [[nodiscard]] MeshData colliderMesh(World& world, Entity entity, const Collider& c) const {
         MeshData local;
         if (c.shape == "box") {
             local = primitives::box(c.size);
@@ -209,8 +216,12 @@ struct NavMesh::Impl {
                 local.append(part);
             }
         }
+        return local;
+    }
+
+    static void fillSource(const MeshData& local, Source& source) {
         const SourceKey& k = source.key;
-        const Mat4 m = Mat4::trs(k.position, k.rotation, k.scale) * Mat4::translation(c.offset);
+        const Mat4 m = Mat4::trs(k.position, k.rotation, k.scale) * Mat4::translation(k.offset);
         source.verts.clear();
         source.tris.clear();
         source.bounds = Aabb{};
@@ -232,6 +243,110 @@ struct NavMesh::Impl {
                 source.tris.insert(source.tris.end(), {a, d, b});
             } else {
                 source.tris.insert(source.tris.end(), {a, b, d});
+            }
+        }
+    }
+
+    /// A terrain tile's triangles, in the terrain's own space.
+    static MeshData tileSurface(const TerrainData& data, int holes, int tileX, int tileZ) {
+        const TerrainData::Cells cells = data.tileCells(tileX, tileZ);
+        MeshData mesh;
+        const int columns = cells.x1 - cells.x0 + 1;
+        for (int z = cells.z0; z <= cells.z1; ++z) {
+            for (int x = cells.x0; x <= cells.x1; ++x) {
+                mesh.vertices.push_back({data.position(x, z), {}, {}});
+            }
+        }
+        const auto corner = [&](int x, int z) {
+            return static_cast<std::uint32_t>((z - cells.z0) * columns + x - cells.x0);
+        };
+        const auto solid = [&](int x, int z) { return data.mask(holes, x, z) <= 0.5f; };
+        for (int z = cells.z0; z < cells.z1; ++z) {
+            for (int x = cells.x0; x < cells.x1; ++x) {
+                if (!solid(x, z) || !solid(x + 1, z + 1)) {
+                    continue;
+                }
+                if (solid(x, z + 1)) {
+                    mesh.indices.insert(mesh.indices.end(),
+                                        {corner(x, z), corner(x, z + 1), corner(x + 1, z + 1)});
+                }
+                if (solid(x + 1, z)) {
+                    mesh.indices.insert(mesh.indices.end(),
+                                        {corner(x, z), corner(x + 1, z + 1), corner(x + 1, z)});
+                }
+            }
+        }
+        return mesh;
+    }
+
+    /// Brings one source up to date, making its triangles with `make` if they changed.
+    template <typename Make> void updateSource(const SourceId& id, SourceKey key, const Make& make) {
+        auto it = sources.find(id);
+        if (it != sources.end() && it->second.key == key) {
+            return;
+        }
+        if (it != sources.end()) {
+            dirty.push_back(it->second.bounds);
+        } else {
+            it = sources.emplace(id, Source{}).first;
+        }
+        it->second.key = std::move(key);
+        fillSource(make(), it->second);
+        if (!it->second.bounds.empty()) {
+            dirty.push_back(it->second.bounds);
+        }
+    }
+
+    /// A terrain, or solid foliage, tile by tile, so an edit rebuilds only what is near it.
+    void collectGround(World& world, Entity entity, const Collider& c, SourceKey key,
+                       std::set<SourceId>& seen) {
+        const Entity terrain = terrainOf(world, entity);
+        const auto* ground = world.get<TerrainGround>(terrain);
+        const auto* place = world.get<Transform3D>(terrain);
+        if (ground == nullptr || place == nullptr) {
+            return;
+        }
+        const TerrainData& data = ground->data;
+        const Foliage* foliage = world.get<Foliage>(entity);
+        const int holes = data.maskIndex(world.get<Terrain>(terrain)->holes);
+        key.position = place->position;
+        key.rotation = place->rotation;
+        key.scale = place->scale;
+        if (foliage != nullptr) {
+            key.offset = {}; // each copy's own, below
+        }
+        std::optional<MeshData> plant;
+        for (int z = 0; z < data.tilesZ(); ++z) {
+            for (int x = 0; x < data.tilesX(); ++x) {
+                const SourceId id{entity.toBits(), z * data.tilesX() + x};
+                seen.insert(id);
+                if (foliage == nullptr) {
+                    key.ground = detail::IdHash()
+                                     .add(data.surfaceId(x, z))
+                                     .add(data.maskId(holes, x, z))
+                                     .value();
+                    updateSource(id, key, [&] { return tileSurface(data, holes, x, z); });
+                    continue;
+                }
+                key.ground = foliageId(data, *foliage, holes, x, z);
+                updateSource(id, key, [&] {
+                    MeshData all;
+                    const Vec3 s = place->scale;
+                    // Copies are not stretched with the terrain, so undo its scale.
+                    const Mat4 unscale = Mat4::scaling({1.0f / s.x, 1.0f / s.y, 1.0f / s.z});
+                    for (const FoliageCopy& copy : foliageOn(data, *foliage, holes, x, z)) {
+                        if (!plant) {
+                            plant = colliderMesh(world, entity, c);
+                        }
+                        MeshData one = *plant;
+                        const Mat4 m = unscale * copyMatrix(copy, s) * Mat4::translation(c.offset);
+                        for (Vertex3D& v : one.vertices) {
+                            v.position = transformPoint(m, v.position);
+                        }
+                        all.append(one);
+                    }
+                    return all;
+                });
             }
         }
     }
@@ -302,38 +417,36 @@ struct NavMesh::Impl {
             areas.clear(); // blocked footprints depend on the agent radius
         }
 
-        std::unordered_set<std::uint64_t> seen;
-        world.each<Collider, Transform3D>([&](Entity e, Collider& c, Transform3D& t) {
+        std::set<SourceId> seenSources;
+        world.each<Collider>([&](Entity e, Collider& c) {
             if (c.trigger || world.has<CharacterController>(e) || world.has<NavAgent>(e)) {
                 return;
             }
             if (const auto* rb = world.get<RigidBody>(e); rb != nullptr && rb->motion != "static") {
                 return;
             }
-            SourceKey key{c.shape,  c.size,     c.radius,   c.height, c.mesh,
-                          c.offset, t.position, t.rotation, t.scale};
+            SourceKey key{c.shape, c.size, c.radius, c.height, c.mesh, c.offset, {}, {}, {}};
+            if (world.has<Foliage>(e) ||
+                (world.has<Terrain>(e) && c.mesh.empty() && c.shape == "mesh")) {
+                collectGround(world, e, c, std::move(key), seenSources);
+                return;
+            }
+            const auto* t = world.get<Transform3D>(e);
+            if (t == nullptr) {
+                return;
+            }
+            key.position = t->position;
+            key.rotation = t->rotation;
+            key.scale = t->scale;
             if (c.mesh.empty() && (c.shape == "mesh" || c.shape == "convex")) {
                 key.spline = splineMeshVersion(world, e);
             }
-            const std::uint64_t id = e.toBits();
-            seen.insert(id);
-            auto it = sources.find(id);
-            if (it != sources.end() && it->second.key == key) {
-                return;
-            }
-            if (it != sources.end()) {
-                dirty.push_back(it->second.bounds);
-            } else {
-                it = sources.emplace(id, Source{}).first;
-            }
-            it->second.key = std::move(key);
-            fillSource(world, e, c, it->second);
-            if (!it->second.bounds.empty()) {
-                dirty.push_back(it->second.bounds);
-            }
+            const SourceId id{e.toBits(), -1};
+            seenSources.insert(id);
+            updateSource(id, std::move(key), [&] { return colliderMesh(world, e, c); });
         });
         for (auto it = sources.begin(); it != sources.end();) {
-            if (seen.contains(it->first)) {
+            if (seenSources.contains(it->first)) {
                 ++it;
             } else {
                 dirty.push_back(it->second.bounds);
@@ -341,7 +454,7 @@ struct NavMesh::Impl {
             }
         }
 
-        seen.clear();
+        std::unordered_set<std::uint64_t> seen;
         world.each<NavArea, Transform3D>([&](Entity e, NavArea& a, Transform3D& t) {
             AreaKey key{a.size, a.cost, a.blocked, t.position, t.rotation, t.scale};
             const std::uint64_t id = e.toBits();

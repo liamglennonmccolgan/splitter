@@ -7,8 +7,10 @@
 #include "splitter/render/AnimationGraph.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/SplineMesh.hpp"
+#include "splitter/terrain/Terrain.hpp"
 
 #include "render/HyperRender.hpp"
+#include "render/TerrainScene.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -137,7 +139,10 @@ RenderAssets3D::RenderAssets3D(Renderer3D& renderer, AssetManager& assets)
                   return std::nullopt;
               }
               return std::make_shared<const SkyImage>(std::move(*image));
-          }) {}
+          }),
+      m_terrain(std::make_unique<detail::TerrainScene>()) {}
+
+RenderAssets3D::~RenderAssets3D() = default;
 
 const EnvironmentMap3D* RenderAssets3D::environment(const Environment& env, const SunLight* sun) {
     std::string key;
@@ -203,7 +208,7 @@ const Model* RenderAssets3D::model(std::string_view name) {
 
 const Model* RenderAssets3D::model(World& world, Entity entity) {
     const auto* renderer = world.get<MeshRenderer>(entity);
-    if (renderer == nullptr) {
+    if (renderer == nullptr || detail::drawnWithTerrain(world, entity)) {
         return nullptr;
     }
     const auto* mesh = world.get<SplineMesh>(entity);
@@ -300,6 +305,38 @@ void RenderAssets3D::keepDynamicMeshes(const std::vector<std::uint64_t>& keep) {
     }
 }
 
+namespace detail {
+
+Material3D materialOf(const MeshRenderer& mr, const Model* model, RenderAssets3D& assets) {
+    const auto map = [&](const std::string& path) {
+        return path.empty() ? nullptr : assets.texture(path);
+    };
+    Material3D material;
+    material.color = mr.color;
+    material.texture = map(mr.texture);
+    material.unlit = mr.unlit;
+    material.castShadows = mr.castShadows;
+    material.specular = mr.specular;
+    material.metallic = mr.metallic;
+    material.roughness = mr.roughness;
+    material.emissive = Vec3{mr.emissive.r, mr.emissive.g, mr.emissive.b} * mr.emissiveStrength;
+    material.normalTexture = map(mr.normalMap);
+    material.metallicRoughnessTexture = map(mr.metallicRoughnessMap);
+    material.occlusionTexture = map(mr.occlusionMap);
+    material.emissiveTexture = map(mr.emissiveMap);
+    material.uvScale = mr.uvScale;
+    material.alphaCutoff = mr.alphaCutoff;
+    material.twoSided = mr.twoSided;
+    // Built-in shapes have no file materials (and no rig).
+    const Model* materials =
+        model != nullptr && model->textureSource != nullptr ? model->textureSource : model;
+    material.useModelFactors =
+        mr.useModelMaterials && materials != nullptr && materials->rig != nullptr;
+    return material;
+}
+
+} // namespace detail
+
 // --- Extraction ------------------------------------------------------------------------
 
 bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, float alpha,
@@ -395,26 +432,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         if (model == nullptr) {
             return;
         }
-        Material3D material;
-        material.color = mr.color;
-        material.texture = mr.texture.empty() ? nullptr : assets.texture(mr.texture);
-        material.unlit = mr.unlit;
-        material.castShadows = mr.castShadows;
-        material.specular = mr.specular;
-        material.metallic = mr.metallic;
-        material.roughness = mr.roughness;
-        material.emissive = Vec3{mr.emissive.r, mr.emissive.g, mr.emissive.b} * mr.emissiveStrength;
-        auto map = [&](const std::string& path) {
-            return path.empty() ? nullptr : assets.texture(path);
-        };
-        material.normalTexture = map(mr.normalMap);
-        material.metallicRoughnessTexture = map(mr.metallicRoughnessMap);
-        material.occlusionTexture = map(mr.occlusionMap);
-        material.emissiveTexture = map(mr.emissiveMap);
-        material.uvScale = mr.uvScale;
-        // Built-in shapes have no file materials (and no rig).
-        const Model& materials = model->textureSource != nullptr ? *model->textureSource : *model;
-        material.useModelFactors = mr.useModelMaterials && materials.rig != nullptr;
+        const Material3D material = detail::materialOf(mr, model, assets);
         Mat4 matrix = blended(world, e, now, alpha).matrix();
         if (lengthSquared(mr.offset) > 0.0f) {
             matrix = matrix * Mat4::translation(mr.offset);
@@ -425,6 +443,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
     });
     drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);
+    assets.terrain().draw(world, renderer, assets, alpha, haveSun ? sun.shadowDistance : 0.0f);
     if (extra) {
         extra(renderer);
     }

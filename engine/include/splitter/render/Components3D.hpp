@@ -49,9 +49,14 @@ struct MeshRenderer {
     /// Repeats every texture this many times across each face (tiles on a
     /// floor scaled to 24 m, for example).
     Vec2 uvScale{1.0f, 1.0f};
-    /// Model files: use each part's own metallic, roughness, and emissive
-    /// values from the file. Off, the values above apply to every part.
+    /// Model files: use each part's own metallic, roughness, emissive, cutoff,
+    /// and two-sidedness from the file. Off, the values here apply to every part.
     bool useModelMaterials = true;
+    /// Cuts the surface away where its texture's alpha is below this (leaves,
+    /// wire fences). 0 cuts nothing.
+    float alphaCutoff = 0.0f;
+    /// Seen from both sides.
+    bool twoSided = false;
 };
 
 /// Makes the entity a 3D camera, looking along its forward (-Z) axis.
@@ -125,6 +130,8 @@ struct Environment {
     /// The gradient sky's sun disk: diameter in degrees and brightness.
     float sunSize = 2.5f;
     float sunIntensity = 40.0f;
+    /// Wind, in meters per second. It bends Foliage (see Foliage::sway).
+    Vec3 wind{3.0f, 0.0f, 1.0f};
 };
 
 /// How the lit scene becomes the final image. Only the first one is used;

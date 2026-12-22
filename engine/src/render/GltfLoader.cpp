@@ -64,6 +64,10 @@ struct GltfDeleter {
 /// and emissive values. `imageOf` loads a texture's image and returns its index.
 template <typename ImageOf>
 void readMaterial(const cgltf_material& m, ModelPart& part, const ImageOf& imageOf) {
+    part.pbr.twoSided = m.double_sided != 0;
+    if (m.alpha_mode == cgltf_alpha_mode_mask) {
+        part.pbr.alphaCutoff = m.alpha_cutoff;
+    }
     if (m.has_pbr_metallic_roughness) {
         const auto& pbr = m.pbr_metallic_roughness;
         part.color = {pbr.base_color_factor[0], pbr.base_color_factor[1], pbr.base_color_factor[2],

@@ -26,6 +26,11 @@ struct PbrFactors {
     float normalScale = 1.0f;
     /// How much the occlusion map darkens ambient light (0 to 1).
     float occlusionStrength = 1.0f;
+    /// Cuts the surface away where its texture's alpha is below this (leaves,
+    /// grass, wire fences). 0 cuts nothing.
+    float alphaCutoff = 0.0f;
+    /// Seen from both sides. Skinned parts are always one-sided.
+    bool twoSided = false;
 };
 
 /// One mesh of a model with a single material. A rigid part has its node's

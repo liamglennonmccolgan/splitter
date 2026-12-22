@@ -26,6 +26,7 @@
 #include "splitter/scene/Scene.hpp"
 #include "splitter/scene/SplineCopies.hpp"
 #include "splitter/spline/SplineSystem.hpp"
+#include "splitter/terrain/TerrainSystem.hpp"
 #include "splitter/ui/Ui.hpp"
 #include "json/Json.hpp"
 
@@ -143,7 +144,8 @@ Game::Game(AppConfig config, GameSettings settings)
       m_assets(m_settings.assetRoot), m_hyper(std::make_unique<HyperSystem>()),
       m_particles(std::make_unique<ParticleSystem>(m_assets)),
       m_splines(std::make_unique<SplineSystem>()),
-      m_splineShapes(std::make_unique<SplineShapes2D>()) {
+      m_splineShapes(std::make_unique<SplineShapes2D>()),
+      m_terrains(std::make_unique<TerrainSystem>(m_assets, m_settings.hotReload)) {
     m_textures = std::make_unique<AssetCache<Texture>>(
         m_assets, [this](const std::string& path) -> std::optional<Texture> {
             const auto bytes = m_assets.readImage(path);
@@ -175,6 +177,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerParticleComponents(registry);
     registerSplineComponents(registry);
     registerSplineRenderComponents(registry);
+    registerTerrainComponents(registry);
     registerNetworkComponents(registry);
     registerComponents(registry);
 }
@@ -347,6 +350,8 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     m_loadedEntities.clear();
     options.created = &m_loadedEntities;
     scene::load(m_world, json, nullptr, options);
+    updateTransforms(m_world);
+    m_terrains->update(m_world); // the ground is there when scripts start
     m_hyper->sync(m_world); // the hyperspace exists, and bodies are placed, before scripts start
     if (m_ui) {
         m_ui->sync(m_world); // documents exist before scripts start
@@ -408,6 +413,16 @@ bool Game::saveGame(std::string_view slot) {
         }
     }
     doc["scripts"] = std::move(scripts);
+    // Ground that was dug, raised, or painted since its file.
+    json::Value terrains = json::Value::object();
+    for (std::size_t i = 0; i < written.size(); ++i) {
+        if (const std::string changes = terrainChanges(written[i]); !changes.empty()) {
+            terrains[std::to_string(i)] = *json::parse(changes);
+        }
+    }
+    if (!terrains.empty()) {
+        doc["terrains"] = std::move(terrains);
+    }
     if (!saves().write(slot, json::write(doc))) {
         return false;
     }
@@ -453,6 +468,15 @@ void Game::applyPendingSave() {
                 m_scripts->restoreState(m_loadedEntities[index], json::write(state));
             }
         }
+    }
+    if (const auto it = doc->find("terrains"); it != doc->end() && it->is_object()) {
+        for (const auto& [key, changes] : it->items()) {
+            const std::size_t index = std::strtoul(key.c_str(), nullptr, 10);
+            if (index < m_loadedEntities.size()) {
+                restoreTerrain(m_loadedEntities[index], changes.dump());
+            }
+        }
+        m_terrains->update(m_world);
     }
     log::info("Loaded saved game");
 }
@@ -593,6 +617,7 @@ void Game::bindEngineScripts() {
     bindNdimScripts();
     bindParticleScripts();
     bindSplineScripts();
+    bindTerrainScripts();
     m_network.bind(*m_scripts);
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
@@ -1159,6 +1184,7 @@ void Game::onFixedUpdate(double step) {
     updateTransforms(m_world);
     syncSplineCopies(m_world, prefabReader());
     stepSplines(gameDt); // riders move after their paths, and before physics
+    m_terrains->update(m_world); // digging, and splines that shape the ground
     if (gameDt > 0.0f) {
         if (m_nav) {
             m_nav->step(m_world, gameDt);
@@ -1251,6 +1277,7 @@ void Game::onUpdate(double delta) {
         updateTransforms(m_world);
         syncSplineCopies(m_world, prefabReader());
         m_splines->preview(m_world);
+        m_terrains->update(m_world);
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);
         // Effects keep playing while paused in the editor, as a live preview;
@@ -1262,7 +1289,9 @@ void Game::onUpdate(double delta) {
         m_ui->update();
     }
     const auto alpha = static_cast<float>(fixedAlpha());
+    m_wallTime += delta;
     if (m_renderAssets3D) {
+        m_renderAssets3D->setTime(m_wallTime);
         renderWorld3D(
             m_world, m_renderer3D, *m_renderAssets3D, alpha,
             m_viewOverride3D ? &*m_viewOverride3D : nullptr, m_hyper.get(),
