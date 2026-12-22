@@ -57,6 +57,12 @@ private:
         bool seen = false;
     };
     struct Tile {
+        Tile() = default;
+        // Only movable: said outright because MSVC's maps may throw when moved,
+        // which would make a growing vector try to copy them instead.
+        Tile(Tile&&) = default;
+        Tile& operator=(Tile&&) = default;
+
         std::uint64_t boundsId = 0;
         Aabb bounds;
         /// By layer entity; the ground itself is under the terrain's entity.
