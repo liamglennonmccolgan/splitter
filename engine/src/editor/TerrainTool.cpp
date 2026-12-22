@@ -32,11 +32,15 @@ struct Tool {
 };
 constexpr Tool kTools[] = {
     {BrushTool::Raise, "raise", "Raise", "Drag to raise the ground. With Ctrl, lower it."},
-    {BrushTool::Level, "level", "Level", "Drag to bring the ground to the height where the drag began."},
-    {BrushTool::Smooth, "smooth", "Smooth", "Drag to even out bumps. Shift does this with any brush."},
-    {BrushTool::Roughen, "roughen", "Roughen", "Drag to add natural bumps. With Ctrl, the opposite ones."},
-    {BrushTool::Paint, "paint", "Paint", "Drag to paint a mask, which layers and foliage follow.\n"
-                                "With Ctrl, wipe it."},
+    {BrushTool::Level, "level", "Level",
+     "Drag to bring the ground to the height where the drag began."},
+    {BrushTool::Smooth, "smooth", "Smooth",
+     "Drag to even out bumps. Shift does this with any brush."},
+    {BrushTool::Roughen, "roughen", "Roughen",
+     "Drag to add natural bumps. With Ctrl, the opposite ones."},
+    {BrushTool::Paint, "paint", "Paint",
+     "Drag to paint a mask, which layers and foliage follow.\n"
+     "With Ctrl, wipe it."},
     {BrushTool::Holes, "holes", "Holes", "Drag to cut holes. With Ctrl, close them."},
 };
 constexpr Tool kScatter{BrushTool::Scatter, "scatter", "Scatter prefabs",
@@ -74,9 +78,8 @@ std::optional<std::pair<Vec3, Vec3>> surfaceAlong(Context& ctx, const Ray& ray, 
         distance = *hit;
         // The slope, from two more rays close by.
         const Vec3 at = ray.at(distance);
-        const Vec3 side = normalize(cross(ray.direction, std::abs(ray.direction.y) > 0.9f
-                                                             ? Vec3{1.0f, 0.0f, 0.0f}
-                                                             : kUp));
+        const Vec3 side = normalize(
+            cross(ray.direction, std::abs(ray.direction.y) > 0.9f ? Vec3{1.0f, 0.0f, 0.0f} : kUp));
         const Vec3 other = cross(side, ray.direction);
         constexpr float kStep = 0.01f;
         const auto a = exact(e, {ray.origin + side * kStep, ray.direction});
@@ -106,7 +109,8 @@ std::optional<Vec3> brushPoint(Context& ctx) {
     World& world = ctx.game->world();
     const Ray ray = ctx.camera3D.ray(ctx.mousePixels(), ctx.viewportPixels());
     if (ctx.brush.tool == BrushTool::Scatter) {
-        const auto hit = surfaceAlong(ctx, ray, ctx.editor().scatterGroup(ctx.brush.scatter.prefab));
+        const auto hit =
+            surfaceAlong(ctx, ray, ctx.editor().scatterGroup(ctx.brush.scatter.prefab));
         return hit ? std::optional(hit->first) : std::nullopt;
     }
     const Entity terrain = brushTerrain(ctx);
@@ -274,8 +278,7 @@ void importControls(Context& ctx, Entity terrain) {
         return;
     }
     assetInput("image", b.importPath);
-    ImGui::DragFloatRange2("black, white", &b.importLow, &b.importHigh, 0.1f, 0.0f, 0.0f,
-                           "%.1f m");
+    ImGui::DragFloatRange2("black, white", &b.importLow, &b.importHigh, 0.1f, 0.0f, 0.0f, "%.1f m");
     std::string error;
     ImGui::BeginDisabled(b.importPath.empty());
     bool failed = false;
@@ -286,8 +289,8 @@ void importControls(Context& ctx, Entity terrain) {
     ImGui::SameLine();
     ImGui::BeginDisabled(b.mask.empty());
     if (ImGui::Button("As the chosen mask")) {
-        failed = !ctx.editor().importTerrainImage(terrain, b.importPath, b.mask, 0.0f, 1.0f,
-                                                  &error);
+        failed =
+            !ctx.editor().importTerrainImage(terrain, b.importPath, b.mask, 0.0f, 1.0f, &error);
     }
     ImGui::EndDisabled();
     ImGui::EndDisabled();

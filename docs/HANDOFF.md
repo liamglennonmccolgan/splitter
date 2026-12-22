@@ -2,7 +2,7 @@
 
 **Steps 1 to 6 are complete. Step 7 is in progress**, in the order Liam set on
 2026-12-22: input rebinding (done), texture compression (done), spline tools (done),
-terrain and foliage tools (next), dynamic fluid physics, GPU particles. He left other
+terrain and foliage tools (done), dynamic fluid physics (next), GPU particles. He left other
 gaps to the implementer's discretion.
 
 Updated 2026-12-22 for whoever picks up Splitter next (Codex, another agent,
@@ -169,9 +169,11 @@ Known flagged gaps left by step 5, any of which he might ask for:
 - Texture compression: 2D-only games unpack to RGBA8 (`SDL_Renderer` has no
   compressed formats); textures set only from Lua need a `cook.json` rule;
   HDR skies are not compressed. Verified on Vulkan; ASTC only by unpacking.
-- Splines: no junctions between roads; roads do not mold the ground under them
-  (terrain is next); `loop` on an open path teleports; a copy that anything
+- Splines: no junctions between roads; `loop` on an open path teleports; a copy that anything
   moves, even a script that spins it, stops following its path.
+- Terrain: textures stretch on cliffs (laid on from above), layers blend by
+  strength alone rather than by height, edits are not sent over the network,
+  foliage grows only on terrain, and it is not drawn through hyperspace portals.
 - Lighting: software and web paths get tonemapping, spot lights and sky
   light only (no point or spot shadows, bloom, SSAO).
 - Particles: CPU only, no soft or lit particles, no sub-emitters or trails,

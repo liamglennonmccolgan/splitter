@@ -11,6 +11,7 @@ add_executable(splitter_tests
     ndim/test_hyperspace.cpp
     spline/test_spline.cpp
     terrain/test_terrain_data.cpp
+    terrain/test_terrain_draw.cpp
     terrain/test_terrain_world.cpp
     assets/test_assets.cpp
     render/test_renderer.cpp

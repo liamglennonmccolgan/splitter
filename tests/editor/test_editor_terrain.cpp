@@ -165,63 +165,62 @@ TEST_CASE("scattered prefabs keep apart, follow the ground, and can be erased") 
     Game game(test::headlessConfig(*f.settings, 6), *f.settings);
     bool checked = false;
     test::runWithEditor(
-        game, {{3, [&](Game& g, EditorState& ed) {
-                    World& world = g.world();
-                    ed.select(world.findByName("land"));
-                    CHECK(ed.editTerrain(ed.selected(), [](TerrainData& data) {
-                        for (int z = 0; z <= 64; ++z) {
-                            for (int x = 0; x <= 64; ++x) {
-                                data.setHeight(x, z, x < 32 ? static_cast<float>(x) * 0.5f
-                                                            : static_cast<float>(x) * 2.0f);
-                            }
-                        }
-                    }));
-                    ed.commit();
-                    ScatterSettings s;
-                    s.prefab = "bush.json";
-                    s.spacing = 1.5f;
-                    s.align = 1.0f;
-                    const auto surface =
-                        [&](Vec3 p) -> std::optional<std::pair<Vec3, Vec3>> {
-                        const auto hit = terrainAt(world, p);
-                        return hit ? std::optional(std::pair(hit->position, hit->normal))
-                                   : std::nullopt;
-                    };
-                    int placed = 0;
-                    for (int i = 0; i < 10; ++i) {
-                        placed += ed.scatter(s, {0, 0, 0}, 10.0f, surface);
-                    }
-                    ed.commit();
-                    CHECK(placed > 30);
-                    const Entity group = ed.scatterGroup("bush.json");
-                    const std::vector<Entity> copies = world.childrenOf(group);
-                    CHECK(copies.size() == static_cast<std::size_t>(placed));
-                    for (const Entity a : copies) {
-                        const Transform3D t = *world.get<Transform3D>(a);
-                        CHECK(t.position.x < 0.5f); // the other half is too steep
-                        CHECK(t.position.y ==
-                              doctest::Approx(heightAt(g, t.position.x, t.position.z)));
-                        CHECK(rotate(t.rotation, kUp).x < -0.3f);
-                        CHECK(world.get<Prefab>(a)->path == "bush.json");
-                        for (const Entity b : copies) {
-                            const Vec3 other = world.get<Transform3D>(b)->position;
-                            CHECK((a == b || std::hypot(other.x - t.position.x,
-                                                        other.z - t.position.z) >= 1.499f));
-                        }
-                    }
-                    const int erased = ed.eraseScattered("bush.json", {-5, 0, 0}, 3.0f);
-                    CHECK(erased > 3);
-                    ed.commit();
-                    CHECK(world.childrenOf(group).size() == copies.size() -
-                                                                static_cast<std::size_t>(erased));
-                    CHECK(ed.undo());
-                    CHECK(world.childrenOf(ed.scatterGroup("bush.json")).size() == copies.size());
-                    CHECK(ed.undo());
-                    CHECK_FALSE(ed.scatterGroup("bush.json").valid());
-                    s.prefab = "none.json";
-                    CHECK(ed.scatter(s, {}, 5.0f, surface) == 0);
-                    checked = true;
-                }}});
+        game,
+        {{3, [&](Game& g, EditorState& ed) {
+              World& world = g.world();
+              ed.select(world.findByName("land"));
+              CHECK(ed.editTerrain(ed.selected(), [](TerrainData& data) {
+                  for (int z = 0; z <= 64; ++z) {
+                      for (int x = 0; x <= 64; ++x) {
+                          data.setHeight(x, z,
+                                         x < 32 ? static_cast<float>(x) * 0.5f
+                                                : static_cast<float>(x) * 2.0f);
+                      }
+                  }
+              }));
+              ed.commit();
+              ScatterSettings s;
+              s.prefab = "bush.json";
+              s.spacing = 1.5f;
+              s.align = 1.0f;
+              const auto surface = [&](Vec3 p) -> std::optional<std::pair<Vec3, Vec3>> {
+                  const auto hit = terrainAt(world, p);
+                  return hit ? std::optional(std::pair(hit->position, hit->normal)) : std::nullopt;
+              };
+              int placed = 0;
+              for (int i = 0; i < 10; ++i) {
+                  placed += ed.scatter(s, {0, 0, 0}, 10.0f, surface);
+              }
+              ed.commit();
+              CHECK(placed > 30);
+              const Entity group = ed.scatterGroup("bush.json");
+              const std::vector<Entity> copies = world.childrenOf(group);
+              CHECK(copies.size() == static_cast<std::size_t>(placed));
+              for (const Entity a : copies) {
+                  const Transform3D t = *world.get<Transform3D>(a);
+                  CHECK(t.position.x < 0.5f); // the other half is too steep
+                  CHECK(t.position.y == doctest::Approx(heightAt(g, t.position.x, t.position.z)));
+                  CHECK(rotate(t.rotation, kUp).x < -0.3f);
+                  CHECK(world.get<Prefab>(a)->path == "bush.json");
+                  for (const Entity b : copies) {
+                      const Vec3 other = world.get<Transform3D>(b)->position;
+                      CHECK((a == b ||
+                             std::hypot(other.x - t.position.x, other.z - t.position.z) >= 1.499f));
+                  }
+              }
+              const int erased = ed.eraseScattered("bush.json", {-5, 0, 0}, 3.0f);
+              CHECK(erased > 3);
+              ed.commit();
+              CHECK(world.childrenOf(group).size() ==
+                    copies.size() - static_cast<std::size_t>(erased));
+              CHECK(ed.undo());
+              CHECK(world.childrenOf(ed.scatterGroup("bush.json")).size() == copies.size());
+              CHECK(ed.undo());
+              CHECK_FALSE(ed.scatterGroup("bush.json").valid());
+              s.prefab = "none.json";
+              CHECK(ed.scatter(s, {}, 5.0f, surface) == 0);
+              checked = true;
+          }}});
     CHECK(checked);
 }
 
@@ -253,44 +252,43 @@ TEST_CASE("a terrain is picked by its surface, and dragging a brush sculpts it")
     EditorOptions options;
     options.brush = "raise"; // rests until a terrain is selected
     bool checked = false;
-    test::runWithEditor(
-        game,
-        {{4, moveTo({-6, 0, 2})},
-         {6, button(true)},
-         {7, button(false)},
-         {10,
-          [&](Game& g, EditorState& ed) {
-              CHECK(g.world().nameOf(ed.selected()) == "land");
-              CHECK_FALSE(ed.canUndo());
-              moveTo({4, 0, -3})(g, ed);
-          }},
-         {12, button(true)},
-         {20, button(false)},
-         {23,
-          [&](Game& g, EditorState& ed) {
-              CHECK(g.world().nameOf(ed.selected()) == "land");
-              CHECK(heightAt(g, 4, -3) > 0.05f);
-              CHECK(heightAt(g, -10, -3) == 0.0f);
-              CHECK(ed.undo()); // the whole stroke is one step
-              CHECK(heightAt(g, 4, -3) == 0.0f);
-              CHECK_FALSE(ed.canUndo());
-          }},
-         // With Ctrl it digs, and Escape puts it away: a click selects again.
-         {25, key(ImGuiMod_Ctrl, true)},
-         {26, button(true)},
-         {32, button(false)},
-         {33, key(ImGuiMod_Ctrl, false)},
-         {35, [&](Game& g, EditorState&) { CHECK(heightAt(g, 4, -3) < -0.05f); }},
-         {36, key(ImGuiKey_Escape, true)},
-         {37, key(ImGuiKey_Escape, false)},
-         {42, moveTo({12, 0, 8})},
-         {44, button(true)},
-         {50, button(false)},
-         {53,
-          [&](Game& g, EditorState&) {
-              CHECK(heightAt(g, 12, 8) == 0.0f);
-              checked = true;
-          }}},
-        options);
+    test::runWithEditor(game,
+                        {{4, moveTo({-6, 0, 2})},
+                         {6, button(true)},
+                         {7, button(false)},
+                         {10,
+                          [&](Game& g, EditorState& ed) {
+                              CHECK(g.world().nameOf(ed.selected()) == "land");
+                              CHECK_FALSE(ed.canUndo());
+                              moveTo({4, 0, -3})(g, ed);
+                          }},
+                         {12, button(true)},
+                         {20, button(false)},
+                         {23,
+                          [&](Game& g, EditorState& ed) {
+                              CHECK(g.world().nameOf(ed.selected()) == "land");
+                              CHECK(heightAt(g, 4, -3) > 0.05f);
+                              CHECK(heightAt(g, -10, -3) == 0.0f);
+                              CHECK(ed.undo()); // the whole stroke is one step
+                              CHECK(heightAt(g, 4, -3) == 0.0f);
+                              CHECK_FALSE(ed.canUndo());
+                          }},
+                         // With Ctrl it digs, and Escape puts it away: a click selects again.
+                         {25, key(ImGuiMod_Ctrl, true)},
+                         {26, button(true)},
+                         {32, button(false)},
+                         {33, key(ImGuiMod_Ctrl, false)},
+                         {35, [&](Game& g, EditorState&) { CHECK(heightAt(g, 4, -3) < -0.05f); }},
+                         {36, key(ImGuiKey_Escape, true)},
+                         {37, key(ImGuiKey_Escape, false)},
+                         {42, moveTo({12, 0, 8})},
+                         {44, button(true)},
+                         {50, button(false)},
+                         {53,
+                          [&](Game& g, EditorState&) {
+                              CHECK(heightAt(g, 12, 8) == 0.0f);
+                              checked = true;
+                          }}},
+                        options);
     CHECK(checked);
 }

@@ -78,8 +78,7 @@ void raise(TerrainData& data, const TerrainBrush& brush, float amount) {
 
 void level(TerrainData& data, const TerrainBrush& brush, float height, float strength) {
     under(data, brush, [&](int x, int z, float w) {
-        data.setHeight(x, z,
-                       lerp(data.height(x, z), height, w * clamp(strength, 0.0f, 1.0f)));
+        data.setHeight(x, z, lerp(data.height(x, z), height, w * clamp(strength, 0.0f, 1.0f)));
     });
 }
 

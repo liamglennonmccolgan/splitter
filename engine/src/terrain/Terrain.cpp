@@ -125,10 +125,10 @@ std::optional<TerrainHit> raycastTerrain(World& world, const Ray& ray, float max
                 return;
             }
             const Vec3 at = local.at(*hit);
-            best = TerrainHit{e, transformPoint(toWorld, at),
-                              normalize(transformDirection(transpose(toLocal),
-                                                           ground.data.normalAt(at.x, at.z))),
-                              *hit};
+            best = TerrainHit{
+                e, transformPoint(toWorld, at),
+                normalize(transformDirection(transpose(toLocal), ground.data.normalAt(at.x, at.z))),
+                *hit};
         });
     return best;
 }
@@ -168,8 +168,8 @@ std::optional<TerrainHit> terrainAt(World& world, Vec3 point) {
         const Aabb box = transformAabb(toWorld, detail::groundBounds(data));
         const Ray down{transformPoint(toLocal, {point.x, box.max.y + 1.0f, point.z}),
                        transformDirection(toLocal, -kUp)};
-        if (const auto hit = data.raycast(down, box.max.y - box.min.y + 2.0f,
-                                          data.maskIndex(terrain.holes))) {
+        if (const auto hit =
+                data.raycast(down, box.max.y - box.min.y + 2.0f, data.maskIndex(terrain.holes))) {
             const Vec3 at = down.at(*hit);
             keep({e, transformPoint(toWorld, at),
                   normalize(transformDirection(transpose(toLocal), data.normalAt(at.x, at.z)))});

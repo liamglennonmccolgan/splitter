@@ -84,7 +84,7 @@ struct Foliage {
     float maxHeight = 10000.0f;
     float heightFade = 1.0f;
     /// Copies farther from the camera shrink away over the last fifth. Solid
-    /// ones stay solid at any distance.
+    /// ones stay solid at any distance. 0 draws none.
     float drawDistance = 60.0f;
     /// How far the wind (Environment.wind) bends the top of a 1 m tall copy, in
     /// meters per 10 m/s. 0 stands still.

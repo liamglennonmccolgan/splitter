@@ -1183,7 +1183,7 @@ void Game::onFixedUpdate(double step) {
     // Children follow what scripts moved before physics and navigation see them...
     updateTransforms(m_world);
     syncSplineCopies(m_world, prefabReader());
-    stepSplines(gameDt); // riders move after their paths, and before physics
+    stepSplines(gameDt);         // riders move after their paths, and before physics
     m_terrains->update(m_world); // digging, and splines that shape the ground
     if (gameDt > 0.0f) {
         if (m_nav) {

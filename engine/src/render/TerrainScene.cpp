@@ -75,10 +75,10 @@ MeshData terrainTileMesh(const TerrainData& data, int holes, int tileX, int tile
             Vertex3D v;
             v.position = data.position(x, z);
             v.normal = data.normal(x, z);
-            v.uv.x =
-                rule == nullptr ? 1.0f
-                                : rule->strength(rule->mask < 0 ? 1.0f : data.mask(rule->mask, x, z),
-                                                 v.normal, v.position.y);
+            v.uv.x = rule == nullptr
+                         ? 1.0f
+                         : rule->strength(rule->mask < 0 ? 1.0f : data.mask(rule->mask, x, z),
+                                          v.normal, v.position.y);
             mesh.vertices.push_back(v);
         }
     }
@@ -253,8 +253,9 @@ void TerrainScene::drawGround(World& world, Entity entity, const View& view) {
     }
     for (int z = 0; z < data.tilesZ(); ++z) {
         for (int x = 0; x < data.tilesX(); ++x) {
-            Tile& tile = tiles[static_cast<std::size_t>(z) * static_cast<std::size_t>(data.tilesX()) +
-                               static_cast<std::size_t>(x)];
+            Tile& tile =
+                tiles[static_cast<std::size_t>(z) * static_cast<std::size_t>(data.tilesX()) +
+                      static_cast<std::size_t>(x)];
             const Aabb box = transformAabb(matrix, boundsOf(tile, data, x, z));
             const float away = distanceTo(box, view.eye);
             if (!view.frustum.intersects(box)) {
@@ -350,7 +351,8 @@ void TerrainScene::drawFoliage(World& world, Entity terrainEntity, Entity entity
     scatter.root = Mat4::trs(place.position, place.rotation, {1.0f, 1.0f, 1.0f});
     scatter.sway = view.wind * (foliage.sway / 10.0f);
     // The shader needs only fractions of the gusts, so keep the number small.
-    scatter.time = static_cast<float>(std::fmod(view.assets.time(), 20.0 * 3.14159265358979 * 10.0));
+    scatter.time =
+        static_cast<float>(std::fmod(view.assets.time(), 20.0 * 3.14159265358979 * 10.0));
     scatter.fadeEnd = std::max(foliage.drawDistance, 0.0f);
     scatter.fadeStart = scatter.fadeEnd * 0.8f;
     if (scatter.fadeEnd <= 0.0f) {
@@ -358,8 +360,7 @@ void TerrainScene::drawFoliage(World& world, Entity terrainEntity, Entity entity
     }
 
     std::vector<Tile>& tiles = m_terrains[terrainEntity.toBits()];
-    tiles.resize(static_cast<std::size_t>(data.tilesX()) *
-                 static_cast<std::size_t>(data.tilesZ()));
+    tiles.resize(static_cast<std::size_t>(data.tilesX()) * static_cast<std::size_t>(data.tilesZ()));
     auto& mine = m_foliage[entity.toBits()];
     for (int z = 0; z < data.tilesZ(); ++z) {
         for (int x = 0; x < data.tilesX(); ++x) {

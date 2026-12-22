@@ -348,18 +348,20 @@ void drawPopups(Context& ctx) {
             ImGui::InputFloat("meters per cell", &ctx.newTerrainCellSize, 0.25f, 1.0f, "%.2f");
             ctx.newTerrainCells = std::clamp(ctx.newTerrainCells, 1, TerrainData::kMaxCells);
             ctx.newTerrainCellSize = std::max(ctx.newTerrainCellSize, 0.01f);
-            const double side =
-                static_cast<double>(ctx.newTerrainCellSize) * ctx.newTerrainCells;
+            const double side = static_cast<double>(ctx.newTerrainCellSize) * ctx.newTerrainCells;
             ImGui::TextDisabled("%.0f x %.0f m", side, side);
         });
-    pathPopup("New Scene", "Create", [&](const std::string& path, std::string* error) {
-        if (!ed.newScene(path, error)) {
-            return false;
-        }
-        ctx.camera2D.matchSceneCamera(ctx.game->world());
-        ctx.camera3D.matchSceneCamera(ctx.game->world());
-        return true;
-    }, nothingMore);
+    pathPopup(
+        "New Scene", "Create",
+        [&](const std::string& path, std::string* error) {
+            if (!ed.newScene(path, error)) {
+                return false;
+            }
+            ctx.camera2D.matchSceneCamera(ctx.game->world());
+            ctx.camera3D.matchSceneCamera(ctx.game->world());
+            return true;
+        },
+        nothingMore);
 
     if (ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("'%s' has unsaved changes.",

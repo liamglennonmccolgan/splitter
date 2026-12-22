@@ -484,7 +484,8 @@ void EditorState::commit() {
     if (json == m_committed && std::ranges::equal(terrains, m_committedTerrains, sameVersion)) {
         return;
     }
-    m_undo.push_back({std::move(m_committed), m_committedSelection, std::move(m_committedTerrains)});
+    m_undo.push_back(
+        {std::move(m_committed), m_committedSelection, std::move(m_committedTerrains)});
     m_committedTerrains = std::move(terrains);
     if (m_undo.size() > kMaxUndo) {
         m_undo.erase(m_undo.begin());

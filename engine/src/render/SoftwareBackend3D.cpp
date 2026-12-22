@@ -93,8 +93,7 @@ public:
 
     void destroyEnvironment(std::uint32_t id) override { m_environments.erase(id); }
 
-    bool createInstances(std::uint32_t,
-                         std::shared_ptr<const std::vector<Instance3D>>) override {
+    bool createInstances(std::uint32_t, std::shared_ptr<const std::vector<Instance3D>>) override {
         return true; // frames carry the copies with them
     }
 
@@ -138,10 +137,8 @@ public:
         m_forward = {-frame.view.view.at(2, 0), -frame.view.view.at(2, 1),
                      -frame.view.view.at(2, 2)};
         const Mat4 viewProj = frame.view.projection * frame.view.view;
-        const bool hasTerrain =
-            std::ranges::any_of(frame.batches, [](const Batch3D& batch) {
-                return batch.surface.groundLayer >= 0;
-            });
+        const bool hasTerrain = std::ranges::any_of(
+            frame.batches, [](const Batch3D& batch) { return batch.surface.groundLayer >= 0; });
         for (const Batch3D& batch : frame.batches) {
             const auto mesh = m_meshes.find(batch.mesh);
             if (mesh == m_meshes.end()) {
@@ -329,10 +326,10 @@ private:
             const Vec2 uv = ground ? Vec2{v.position.x, v.position.z} : v.uv;
             Color color = instance.color;
             color.a *= ground ? v.uv.x : 1.0f;
-            m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
-                                  shade(frame, world, normal, color, batch),
-                                  Vec2{uv.x * batch.surface.uvScale.x,
-                                       uv.y * batch.surface.uvScale.y}});
+            m_vertices.push_back(
+                {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world,
+                 shade(frame, world, normal, color, batch),
+                 Vec2{uv.x * batch.surface.uvScale.x, uv.y * batch.surface.uvScale.y}});
         }
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             if (m_triangles.size() >= kMaxTriangles) {
@@ -340,7 +337,8 @@ private:
             }
             const ClipVertex tri[3] = {m_vertices[mesh.indices[i]], m_vertices[mesh.indices[i + 1]],
                                        m_vertices[mesh.indices[i + 2]]};
-            if (batch.surface.groundLayer > 0 && tri[0].color.a + tri[1].color.a + tri[2].color.a <= 0.0f) {
+            if (batch.surface.groundLayer > 0 &&
+                tri[0].color.a + tri[1].color.a + tri[2].color.a <= 0.0f) {
                 continue; // this layer is not here
             }
             clipAndAdd(tri, region, batch.transparent || batch.surface.pbr.twoSided, texture, size);
@@ -386,8 +384,8 @@ private:
         std::sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
             return sizeOf(a) != sizeOf(b) ? sizeOf(a) > sizeOf(b) : a < b;
         });
-        std::size_t left =
-            std::min(kMaxScatteredTriangles, kMaxTriangles - std::min(m_triangles.size(), kMaxTriangles));
+        std::size_t left = std::min(kMaxScatteredTriangles,
+                                    kMaxTriangles - std::min(m_triangles.size(), kMaxTriangles));
         for (const std::uint32_t id : order) {
             const MeshData& mesh = *m_meshes.at(id);
             const std::vector<Copy>& copies = byMesh.at(id);
@@ -411,14 +409,13 @@ private:
         if (const auto t = m_textures.find(batch.surface.texture); t != m_textures.end()) {
             texture = t->second;
         }
-        const SDL_FColor color =
-            shade(frame, transformPoint(copy.model, {}), kUp, base, batch);
+        const SDL_FColor color = shade(frame, transformPoint(copy.model, {}), kUp, base, batch);
         m_vertices.clear();
         for (const Vertex3D& v : mesh.vertices) {
             const Vec3 world = transformPoint(copy.model, v.position);
-            m_vertices.push_back({viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world, color,
-                                  Vec2{v.uv.x * batch.surface.uvScale.x,
-                                       v.uv.y * batch.surface.uvScale.y}});
+            m_vertices.push_back(
+                {viewProj * Vec4{world.x, world.y, world.z, 1.0f}, world, color,
+                 Vec2{v.uv.x * batch.surface.uvScale.x, v.uv.y * batch.surface.uvScale.y}});
         }
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             const ClipVertex tri[3] = {m_vertices[mesh.indices[i]], m_vertices[mesh.indices[i + 1]],

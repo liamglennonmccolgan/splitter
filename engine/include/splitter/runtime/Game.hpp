@@ -98,7 +98,8 @@ struct GameSettings {
 ///   nav.randomPoint([center, radius]) -> point   (a random walkable point, or nil)
 ///   terrain.at(point) -> position, normal, entity  (the ground above or below, or nil)
 ///   terrain.height(point), terrain.mask(point, name)
-///   terrain.raise, level, smooth, roughen, paint   (see "Terrain" in docs/ARCHITECTURE.md)
+///   terrain.raise, level, smooth, roughen, paint (see "Terrain and foliage" in
+///   docs/ARCHITECTURE.md)
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;

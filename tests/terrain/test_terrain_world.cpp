@@ -352,9 +352,7 @@ TEST_CASE("paths cross terrain, go around steep ground and trees, and follow edi
         }
         return z;
     };
-    const auto settle = [&] {
-        nav.update(land.world);
-    };
+    const auto settle = [&] { nav.update(land.world); };
     // A steep ridge across the way, 20 m long.
     land.edit([](TerrainData& data) {
         for (int z = 22; z <= 42; ++z) {

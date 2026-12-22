@@ -1,7 +1,6 @@
 // The Game's side of terrain: the `terrain` Lua module, and keeping changes to
 // the ground in saved games.
 
-#include "json/Json.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/runtime/Game.hpp"
@@ -9,6 +8,7 @@
 #include "splitter/terrain/TerrainBrush.hpp"
 #include "splitter/terrain/TerrainFile.hpp"
 #include "splitter/terrain/TerrainSystem.hpp"
+#include "json/Json.hpp"
 
 #include <cmath>
 #include <functional>
@@ -85,8 +85,8 @@ void Game::bindTerrainScripts() {
     const auto brush = [this](ScriptCall& call, int last, const Change& change) {
         const Vec3 point = call.vec3(1);
         const auto radius = static_cast<float>(call.number(2));
-        const auto hardness = static_cast<float>(
-            call.optNumber(last, "hardness").value_or(TerrainBrush{}.hardness));
+        const auto hardness =
+            static_cast<float>(call.optNumber(last, "hardness").value_or(TerrainBrush{}.hardness));
         if (call.failed()) {
             return;
         }
@@ -99,8 +99,7 @@ void Game::bindTerrainScripts() {
                 std::abs(local.point.z) > half.y + local.brush.radius) {
                 continue;
             }
-            any = m_terrains->edit(m_world, e,
-                                   [&](TerrainData& data) { change(data, local); }) ||
+            any = m_terrains->edit(m_world, e, [&](TerrainData& data) { change(data, local); }) ||
                   any;
         }
         call.push(any);

@@ -401,8 +401,8 @@ void TerrainData::shareWith(const TerrainData& other) {
     const auto share = []<typename T>(Tiles<T>& mine, const Tiles<T>& theirs) {
         static const Tile<T> kZero{};
         for (std::size_t i = 0; i < mine.size(); ++i) {
-            if (mine[i] != theirs[i] && (mine[i] ? *mine[i] : kZero).samples ==
-                                            (theirs[i] ? *theirs[i] : kZero).samples) {
+            if (mine[i] != theirs[i] &&
+                (mine[i] ? *mine[i] : kZero).samples == (theirs[i] ? *theirs[i] : kZero).samples) {
                 mine[i] = theirs[i];
             }
         }

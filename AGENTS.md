@@ -19,6 +19,7 @@ ctest --preset debug                                    # run all tests
 ./build/debug/apps/platformer/splitter_platformer --frames 60 --screenshot shot.png
 # See the editor (any sample with --editor, or the standalone editor):
 ./build/debug/apps/editor/splitter_editor --select hero --frames 60 --screenshot shot.png
+# ... with a terrain brush in hand: --select ground --brush paint
 python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 # Compress a game's textures for release, then run the result:
 ./build/debug/apps/cook/splitter_cook apps/fps/assets build/fps-cooked
@@ -78,6 +79,11 @@ when they pass locally. Nothing reruns on main after a merge.
   keeps a row of prefabs on it, and colliders take its shape. Don't place path pieces by hand or script waypoints. One
   prefab can be laid along a different path each time by giving its `Spline`
   points where it is placed (the village's `prefabs/fence.json`).
+- Outdoor ground is a `Terrain` (a `*.terrain.json` file in a game's `terrain/`
+  folder) with child `TerrainLayer`s for its materials and `Foliage` for grass,
+  stones, and forests; roads and riverbeds shape it with `SplineTerrain`. Don't
+  model ground as a mesh, paint paths into textures, or place grass as entities.
+  Ask about it with `terrain.at` in Lua or `terrainAt` in C++.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

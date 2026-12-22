@@ -399,7 +399,8 @@ void drawScenePanel(Context& ctx) {
     // ImGuizmo starts a drag only when no ImGui item is hovered or active, so
     // the button must not exist then. A Dummy keeps the layout the same. A
     // camera drag that started on the button keeps it while crossing a gizmo.
-    const bool onGizmo = editorView && !brushActive(ctx) && ImGui::GetActiveID() != ImGui::GetID("view") &&
+    const bool onGizmo = editorView && !brushActive(ctx) &&
+                         ImGui::GetActiveID() != ImGui::GetID("view") &&
                          ((ImGuizmo::IsOver() && !ctx.overSplinePoint) || ImGuizmo::IsUsingAny());
     bool hovered = false;
     bool active = false;

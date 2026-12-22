@@ -604,8 +604,7 @@ private:
     enum class Kind { Rigid, Skinned, Scattered, Ground };
 
     PipelineSet createPipelineSet(SDL_GPUShader* meshVert, SDL_GPUShader* meshFrag,
-                                  SDL_GPUShader* shadowVert, SDL_GPUShader* shadowFrag,
-                                  Kind kind) {
+                                  SDL_GPUShader* shadowVert, SDL_GPUShader* shadowFrag, Kind kind) {
         const bool skinned = kind == Kind::Skinned;
         const SDL_GPUCullMode cull =
             kind == Kind::Scattered ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK;

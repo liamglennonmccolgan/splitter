@@ -1,7 +1,7 @@
 #include "splitter/terrain/TerrainFile.hpp"
 
-#include "json/Json.hpp"
 #include "terrain/GrayPng.hpp"
+#include "json/Json.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -44,8 +44,9 @@ template <typename Fn>
 void forSamples(const TerrainData& data, const detail::GrayImage& image, Fn fn) {
     for (int z = 0; z <= data.cellsZ(); ++z) {
         for (int x = 0; x <= data.cellsX(); ++x) {
-            fn(x, z, sample(image, static_cast<double>(x) / data.cellsX(),
-                            static_cast<double>(z) / data.cellsZ()));
+            fn(x, z,
+               sample(image, static_cast<double>(x) / data.cellsX(),
+                      static_cast<double>(z) / data.cellsZ()));
         }
     }
 }
@@ -157,8 +158,8 @@ std::optional<TerrainData> loadTerrain(std::string_view assetPath, const Terrain
             return fail("\"masks\" must be an object of names and images");
         }
         for (const auto& [name, file] : masks->items()) {
-            const auto pixels =
-                file.is_string() ? image(file.get<std::string>()) : std::optional<detail::GrayImage>();
+            const auto pixels = file.is_string() ? image(file.get<std::string>())
+                                                 : std::optional<detail::GrayImage>();
             if (!pixels) {
                 return fail("cannot read the image of mask '" + name + "'");
             }
@@ -198,16 +199,14 @@ std::vector<TerrainFileOutput> saveTerrain(const TerrainData& data, std::string_
     files.push_back({std::string(assetPath), {}});
     const double range = high - low;
     files.push_back({folder + heightName,
-                     detail::writeGray(makeImage(data,
-                                                 [&](int x, int z) {
-                                                     const double t =
-                                                         range > 0.0
-                                                             ? (data.height(x, z) - low) / range
-                                                             : 0.0;
-                                                     return static_cast<std::uint16_t>(
-                                                         std::lround(t * 65535.0));
-                                                 }),
-                                       16)});
+                     detail::writeGray(
+                         makeImage(data,
+                                   [&](int x, int z) {
+                                       const double t =
+                                           range > 0.0 ? (data.height(x, z) - low) / range : 0.0;
+                                       return static_cast<std::uint16_t>(std::lround(t * 65535.0));
+                                   }),
+                         16)});
     if (!data.masks().empty()) {
         std::set<std::string> used{"heights"};
         json::Value masks = json::Value::object();
@@ -215,16 +214,16 @@ std::vector<TerrainFileOutput> saveTerrain(const TerrainData& data, std::string_
             const std::string name =
                 std::string(stem) + "." + fileNameFor(data.masks()[i], used) + ".png";
             masks[data.masks()[i]] = name;
-            files.push_back({folder + name,
-                             detail::writeGray(
-                                 makeImage(data,
-                                           [&](int x, int z) {
-                                               return static_cast<std::uint16_t>(
-                                                   std::lround(data.mask(static_cast<int>(i), x, z) *
-                                                               255.0f) *
-                                                   257);
-                                           }),
-                                 8)});
+            files.push_back(
+                {folder + name,
+                 detail::writeGray(
+                     makeImage(data,
+                               [&](int x, int z) {
+                                   return static_cast<std::uint16_t>(
+                                       std::lround(data.mask(static_cast<int>(i), x, z) * 255.0f) *
+                                       257);
+                               }),
+                     8)});
         }
         doc["masks"] = std::move(masks);
     }
@@ -292,12 +291,11 @@ std::string saveTerrainChanges(const TerrainData& before, const TerrainData& aft
     for (std::size_t i = 0; i < after.masks().size(); ++i) {
         const int mask = static_cast<int>(i);
         const int old = before.maskIndex(after.masks()[i]);
-        masks[after.masks()[i]] =
-            changedRuns(after, [&](int x, int z) -> std::optional<double> {
-                const float now = after.mask(mask, x, z);
-                return now != before.mask(old, x, z) ? std::optional(json::cleanFloat(now))
-                                                     : std::nullopt;
-            });
+        masks[after.masks()[i]] = changedRuns(after, [&](int x, int z) -> std::optional<double> {
+            const float now = after.mask(mask, x, z);
+            return now != before.mask(old, x, z) ? std::optional(json::cleanFloat(now))
+                                                 : std::nullopt;
+        });
     }
     doc["masks"] = std::move(masks);
     return doc.dump();

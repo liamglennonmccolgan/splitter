@@ -744,8 +744,7 @@ void Renderer3D::endFrame() {
                 continue;
             }
             ++m_stats.shadowCasters;
-            auto [it, added] =
-                shadowIndex.try_emplace(shadowKey(d), m_frame.shadowBatches.size());
+            auto [it, added] = shadowIndex.try_emplace(shadowKey(d), m_frame.shadowBatches.size());
             if (added) {
                 Batch3D batch = shadowBatch(d);
                 batch.palette = framePalette(d.palette);
@@ -797,11 +796,11 @@ void Renderer3D::endFrame() {
             const Frustum frustum = Frustum::fromMatrix(vp);
             std::map<ShadowKey, std::size_t> index;
             for (const Draw& d : m_draws) {
-                if (!d.castsShadow() || d.clipRegion != 0 || !overlaps(reach, d.worldBounds) || !frustum.intersects(d.worldBounds)) {
+                if (!d.castsShadow() || d.clipRegion != 0 || !overlaps(reach, d.worldBounds) ||
+                    !frustum.intersects(d.worldBounds)) {
                     continue;
                 }
-                auto [it, added] =
-                    index.try_emplace(shadowKey(d), shadow.batches.size());
+                auto [it, added] = index.try_emplace(shadowKey(d), shadow.batches.size());
                 if (added) {
                     Batch3D batch = shadowBatch(d);
                     batch.palette = framePalette(d.palette);

@@ -31,8 +31,8 @@
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
-#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/TriangleShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -514,9 +514,8 @@ struct PhysicsWorld::Impl {
         for (int z = cells.z0; z <= cells.z1; ++z) {
             for (int x = cells.x0; x <= cells.x1; ++x) {
                 if (data.mask(holes, x, z) <= 0.5f) {
-                    field.mHeightSamples[static_cast<std::size_t>((z - cells.z0) * count +
-                                                                  (x - cells.x0))] =
-                        data.height(x, z);
+                    field.mHeightSamples[static_cast<std::size_t>(
+                        (z - cells.z0) * count + (x - cells.x0))] = data.height(x, z);
                 }
             }
         }
@@ -535,9 +534,8 @@ struct PhysicsWorld::Impl {
         JPH::StaticCompoundShapeSettings compound;
         for (const FoliageCopy& copy : foliageOn(data, foliage, holes, tileX, tileZ)) {
             if (copy.scale > 0.01f) {
-                compound.AddShape(
-                    toJolt(mul(copy.position, scale)), toJolt(copy.rotation),
-                    new JPH::ScaledShape(plant, JPH::Vec3::sReplicate(copy.scale)));
+                compound.AddShape(toJolt(mul(copy.position, scale)), toJolt(copy.rotation),
+                                  new JPH::ScaledShape(plant, JPH::Vec3::sReplicate(copy.scale)));
             }
         }
         if (compound.mSubShapes.empty()) {
@@ -570,13 +568,11 @@ struct PhysicsWorld::Impl {
         for (int z = 0; z < data.tilesZ(); ++z) {
             for (int x = 0; x < data.tilesX(); ++x) {
                 TileShape& tile = record.tiles[static_cast<std::size_t>(z * data.tilesX() + x)];
-                const std::uint64_t id =
-                    foliage != nullptr
-                        ? foliageId(data, *foliage, holes, x, z)
-                        : detail::IdHash()
-                              .add(data.surfaceId(x, z))
-                              .add(data.maskId(holes, x, z))
-                              .value();
+                const std::uint64_t id = foliage != nullptr ? foliageId(data, *foliage, holes, x, z)
+                                                            : detail::IdHash()
+                                                                  .add(data.surfaceId(x, z))
+                                                                  .add(data.maskId(holes, x, z))
+                                                                  .value();
                 if (tile.id != id) {
                     if (tile.id != 0) {
                         changed.push_back(tile.bounds);

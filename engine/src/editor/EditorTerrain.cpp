@@ -206,9 +206,10 @@ int EditorState::scatter(const ScatterSettings& settings, Vec3 center, float rad
         }
         const Vec3 up = normalize(lerp(kUp, ground->second, clamp(settings.align, 0.0f, 1.0f)));
         const Vec3 axis = cross(kUp, up);
-        const Quat lean = lengthSquared(axis) > 1e-10f
-                              ? Quat::axisAngle(normalize(axis), std::acos(clamp(up.y, -1.0f, 1.0f)))
-                              : Quat{};
+        const Quat lean =
+            lengthSquared(axis) > 1e-10f
+                ? Quat::axisAngle(normalize(axis), std::acos(clamp(up.y, -1.0f, 1.0f)))
+                : Quat{};
         Transform3D* t = world().get<Transform3D>(e);
         if (t == nullptr) {
             t = &world().add<Transform3D>(e);

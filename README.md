@@ -72,6 +72,12 @@ samples) opens its editor with `--editor`.
   point on the path or at its end; Delete removes one. The inspector switches a
   point between smooth, corner, and bezier. Give an entity `SplineCopies` for a
   row of prefabs along the path, each of which can then be changed by itself.
+- **Terrain**: Edit > New Terrain. With it (or one of its layers or foliage)
+  selected, the inspector has brushes to raise, level, smooth, and roughen the
+  ground, paint masks, and cut holes: drag in the scene, Ctrl+drag for the
+  opposite, Shift+drag to smooth, `[` and `]` for the size, Esc to put the brush
+  away. Height maps and masks can be imported from images. The Scatter brush
+  (also Edit > Scatter Prefabs) places copies of a prefab on terrain and models.
 - **Hierarchy**: every entity, filterable by name or component.
 - **Inspector**: every registered component and field of the selection,
   including a game's own; Add Component, and the x on a header removes one.

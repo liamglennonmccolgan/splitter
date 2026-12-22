@@ -280,7 +280,8 @@ struct NavMesh::Impl {
     }
 
     /// Brings one source up to date, making its triangles with `make` if they changed.
-    template <typename Make> void updateSource(const SourceId& id, SourceKey key, const Make& make) {
+    template <typename Make>
+    void updateSource(const SourceId& id, SourceKey key, const Make& make) {
         auto it = sources.find(id);
         if (it != sources.end() && it->second.key == key) {
             return;
