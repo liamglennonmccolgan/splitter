@@ -5,6 +5,7 @@
 #include "splitter/audio/Audio.hpp"
 #include "splitter/core/Application.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/net/Session.hpp"
 #include "splitter/physics/Contacts.hpp"
 #include "splitter/platform/Input.hpp"
 #include "splitter/render/Renderer2D.hpp"
@@ -12,7 +13,6 @@
 #include "splitter/render/Text.hpp"
 #include "splitter/render/Texture.hpp"
 #include "splitter/scene/Scene.hpp"
-#include "splitter/net/Session.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
 #include <map>
@@ -72,6 +72,9 @@ struct GameSettings {
 ///   audio.stopBus(name), audio.stop(voice), audio.stopAll(),
 ///   scene.load(path), scene.current(), game.quit(),
 ///   input.captureMouse(on)  (hide the cursor and report only motion, for FPS look)
+///   input.actions(), input.bindings(action), input.setBindings(action, bindings),
+///   input.capture([devices]), input.captured(), and more for controls menus
+///       (see "Rebinding controls" in docs/ARCHITECTURE.md)
 ///   ui.rect(x, y, w, h [, color [, outline]])  (a screen rectangle in pixels, drawn
 ///       until the next simulation step; call it from update for a HUD)
 ///   ui.size() -> width, height                 (of the screen, in pixels)
@@ -185,6 +188,10 @@ public:
 
     /// Save slots for this game (see SaveStore).
     [[nodiscard]] SaveStore& saves();
+    /// Keeps the player's changed controls for the next run, in a `settings`
+    /// folder beside the save slots. They load on their own at startup, except
+    /// in headless runs that set no saveDirectory (so tests see the defaults).
+    bool saveBindings();
     /// Saves the world, the current scene path, the time scale, and every
     /// script's `onSave()` table to a slot. Returns false on failure.
     bool saveGame(std::string_view slot);
@@ -272,6 +279,9 @@ private:
     void applyHyperStep(const HyperStepResult& result);
     void applyPendingSave();
     bool loadInputMap();
+    /// Applies the player's saved bindings once the save folder is readable.
+    void loadSavedBindings();
+    void bindInputScripts();
     /// Frees GPU and audio resources while SDL is still running.
     void releaseDevices();
 
@@ -316,6 +326,7 @@ private:
     AssetManager::WatchId m_sceneWatch = 0;
     std::vector<AssetManager::WatchId> m_prefabWatches;
     std::unique_ptr<SaveStore> m_saves;
+    bool m_bindingsPending = false;
     std::optional<std::string> m_pendingSave;
     std::vector<Entity> m_loadedEntities;
     AssetManager::WatchId m_inputWatch = 0;

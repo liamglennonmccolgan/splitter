@@ -322,6 +322,38 @@ and hot-reload. Mouse motion and wheel movement add up until the end of the
 next fixed step, like button edges, so simulation code sees each movement once. Keys are physical positions (WASD stays WASD on AZERTY). "Pressed"
 and "released" edges stay set until the end of the next fixed step, so a tap is
 never lost or double-counted when frames and simulation steps do not line up.
+Sticks and triggers press an action once pushed about half way, and each wheel
+notch (`Mouse:WheelUp`, `Mouse:WheelDown`) presses one for a single step, so any
+binding works for any action.
+
+### Rebinding controls
+
+The input map in a game's assets holds the defaults. Players' changes sit on top:
+`Input` keeps both, and only the actions that differ are saved, so new actions
+and changed defaults in a later version still arrive. The runtime loads saved
+changes at startup from `settings/bindings.json` beside the save slots (after
+browser storage is ready on the web). Headless runs skip that unless they set
+`saveDirectory`, so tests always start from the defaults.
+
+A controls menu is a script. The engine supplies the parts and leaves the
+policy (what to list, what to do when a key is taken) to the game:
+
+- `input.capture({keyboard = true, mouse = true, gamepad = true})` waits for the
+  next press on those devices (all of them with no table). `input.captured()`
+  returns it once, as text like `"Key:K"`, and nil until then.
+  `input.capturing()` and `input.cancelCapture()` do what they say. The captured
+  press never reaches actions or the UI, and loading a scene cancels the wait.
+- `input.actions()` lists action names, `input.bindings(action)` its bindings, and
+  `input.setBindings(action, {"Key:K", "Pad:South"})` replaces them.
+- `input.usedBy(binding)` lists the actions a binding already triggers.
+- `input.label(binding)` is the text to show a player: the key on their own
+  keyboard layout, or the symbol on their gamepad's button.
+- `input.saveBindings()` keeps the changes for the next run.
+  `input.resetBindings([action])` returns one or all actions to the defaults.
+
+C++ has the same operations on `Input`, plus `Game::saveBindings`. The platformer's
+Controls screen (`scripts/controls.lua`, `ui/controls.rml`) is a complete example:
+it swaps bindings on conflict, and Escape cancels.
 
 ## 3D rendering
 
@@ -1138,3 +1170,4 @@ All pinned in `cmake/Dependencies.cmake`.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
+7. **Content and controls** *(in progress)*, in this order: input rebinding *(done)*; texture compression; spline tools; terrain and foliage tools; dynamic fluid physics; GPU particles.

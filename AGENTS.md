@@ -69,6 +69,9 @@ when they pass locally. Nothing reruns on main after a merge.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.
+- Games read named actions, never raw keys, so players can rebind them. Controls
+  menus use Lua's `input.capture` and `input.setBindings` (see the platformer's
+  `scripts/controls.lua`).
 - Editor features go in `engine/src/editor/`: logic in `EditorState` (headless,
   testable), UI in one panel file each. Only the editor may include Dear ImGui.
 - Shaders are GLSL in `engine/src/render/shaders/`; never edit `generated/`.

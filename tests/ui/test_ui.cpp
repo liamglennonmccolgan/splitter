@@ -174,7 +174,7 @@ TEST_CASE("documents reload when their markup or style sheet changes") {
     CHECK(f.ui.rml(f.menu, "title") == "Goodbye");
 }
 
-TEST_CASE("Lua scripts drive documents and receive onUi events; time scale pauses") {
+TEST_CASE("Lua scripts drive documents and receive onUi events, time scale pauses") {
     test::TempDir dir("ui-game");
     dir.write("game.json", R"({"startScene": "scenes/main.json"})");
     dir.write("ui/menu.rml", kMenu);

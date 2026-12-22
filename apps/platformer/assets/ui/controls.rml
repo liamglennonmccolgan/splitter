@@ -1,0 +1,21 @@
+<rml>
+<head>
+    <title>Controls</title>
+    <link type="text/rcss" href="menu.rcss"/>
+    <link type="text/rcss" href="controls.rcss"/>
+</head>
+<body>
+    <div id="panel">
+        <h1>Controls</h1>
+        <div class="row heading">
+            <span class="action">Action</span>
+            <span class="slot">Keyboard / mouse</span>
+            <span class="slot">Gamepad</span>
+        </div>
+        <div id="rows"></div>
+        <p id="hint"></p>
+        <button id="defaults">Restore defaults</button>
+        <button id="back">Back</button>
+    </div>
+</body>
+</rml>

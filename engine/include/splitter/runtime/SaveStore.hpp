@@ -21,6 +21,10 @@ public:
     static std::string defaultDirectory(std::string_view gameTitle);
     [[nodiscard]] static bool validSlot(std::string_view slot);
 
+    /// False on the web until saves from earlier visits have loaded (during
+    /// the first frames). Always true elsewhere.
+    [[nodiscard]] bool ready() const;
+
     bool write(std::string_view slot, std::string_view json);
     [[nodiscard]] std::optional<std::string> read(std::string_view slot) const;
     [[nodiscard]] bool exists(std::string_view slot) const;

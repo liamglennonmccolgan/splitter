@@ -1,10 +1,9 @@
 # Splitter handoff
 
-**Step 5 is complete.** PR #29 merged into `main` at `b5f6a66`, completing
-both networking models and all ten game features. **Step 6 is in progress.**
-GitHub main includes buses (#31), positional audio (#32) and streaming
-(#33). Reverb is in draft PR #34. See the [Claude handoff](CLAUDE_HANDOFF.md)
-for the checkout state, verification results and next steps.
+**Steps 1 to 6 are complete. Step 7 is in progress**, in the order Liam set on
+2026-12-22: input rebinding (done), texture compression (next), spline tools,
+terrain and foliage tools, dynamic fluid physics, GPU particles. He left other
+gaps to the implementer's discretion.
 
 Updated 2026-12-22 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
@@ -92,7 +91,6 @@ propose more 4D work unless he brings it back.
 | PR | Branch | State | What to do |
 |----|--------|-------|------------|
 | #17 License notices in editor Help menu | `claude/project-thread-m93ljp` | Ready, conflicts with `main` | Needs `main` merged in. Liam hasn't decided; ask before reworking. Known gap: FreeType BDF/PCF and HarfBuzz sub-notices not included. |
-| #34 Environmental reverb | `codex/audio-reverb` | Draft | Check by ear in the FPS room, then mark ready for Windows and macOS CI. |
 | #22 Wormholes | `claude/project-thread-4mbuzn` | Draft, shelved | Leave alone. Built on #21. |
 | #21 4D overworld + editor prefab placement fix | `claude/project-thread-fjadfw` | Draft | Leave alone. The prefab placement fix in it may be worth extracting later if Liam asks. |
 | #9 Android port | `claude/project-thread-c2hexm` | Draft, deferred | Don't touch the branch. APKs build; on the emulator every sample starts and loads its scene but never reaches frame 120 (the loop stalls). Next debug steps if revived: per-frame logging, SDL pause/focus events blocking the loop. |
@@ -127,17 +125,16 @@ sample values and Lua behavior without an audio device.
 The FPS camera carries an AudioListener. Barrel explosions play at the
 impact site and the pad has an attached AudioSource. Headless tests cover
 distance, pan, Doppler and source lifetime. PR #33 added file-backed music
-to the platformer. Environmental reverb (PR #34) is the remaining audio PR.
+to the platformer. PR #34 added environmental
+reverb, which completed the step.
 
 ## Wishlist (unscheduled)
 
-Liam has not set the order for the remaining work.
+Fluid physics is scheduled in step 7; its scope, solver and target platforms are
+still open. The rest has no order.
 
-- Add support for dynamic fluid physics. Scope, solver and target platforms are open.
 - Finish Android and then add iOS support.
-- Build terrain, foliage and spline tools.
-- Add a profiler overlay, input rebinding, localization and texture compression.
-- Add GPU particles.
+- Add a profiler overlay and localization.
 - Explore console support once NDA SDKs are available.
 
 Known flagged gaps left by step 5, any of which he might ask for:
@@ -169,8 +166,8 @@ Known flagged gaps left by step 5, any of which he might ask for:
   `python3 tools/compile_shaders.py`. Regenerating unchanged shaders is
   byte-identical, so a clean diff means nothing changed.
 - Changes to Markdown and `docs/` alone run no CI.
-- UI-document tests can flake under parallel ctest because they share one
-  temp folder (`splitter-test-ui`). They pass when run serially.
+- Test names cannot contain `;`: CTest would split them and run nothing. CMake
+  now rejects them. Temp folders are unique to each test process.
 - On Windows at `b5f6a66`, the server snapshot test failed once while
   starting its loopback host on `127.0.0.1` with an automatically assigned
   port. It passed three consecutive retries. The cause is unconfirmed.

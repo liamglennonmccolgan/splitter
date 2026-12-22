@@ -25,13 +25,19 @@ constexpr const char* kWebRoot = "/saves";
 // clang-format off
 EM_JS(void, splitterMountSaves, (const char* root), {
     if (typeof IDBFS === 'undefined' || typeof indexedDB === 'undefined') {
+        Module['splitterSavesReady'] = true;
         return; // Node (tests): plain files
     }
     var path = UTF8ToString(root);
     FS.mkdirTree(path);
     FS.mount(IDBFS, {}, path);
-    FS.syncfs(true, function(err) { if (err) console.warn('Loading saves failed', err); });
+    FS.syncfs(true, function(err) {
+        if (err) console.warn('Loading saves failed', err);
+        Module['splitterSavesReady'] = true;
+    });
 });
+
+EM_JS(int, splitterSavesReady, (), { return Module['splitterSavesReady'] ? 1 : 0; });
 
 // Copies writes to browser storage so they survive a reload.
 EM_JS(void, splitterFlushSaves, (), {
@@ -64,6 +70,14 @@ SaveStore::SaveStore(std::string directory) : m_directory(std::move(directory)) 
     while (!m_directory.empty() && (m_directory.back() == '/' || m_directory.back() == '\\')) {
         m_directory.pop_back();
     }
+}
+
+bool SaveStore::ready() const {
+#ifdef __EMSCRIPTEN__
+    return splitterSavesReady() != 0;
+#else
+    return true;
+#endif
 }
 
 std::string SaveStore::defaultDirectory(std::string_view gameTitle) {

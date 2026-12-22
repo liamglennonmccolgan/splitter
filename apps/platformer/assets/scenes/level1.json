@@ -161,6 +161,11 @@
       "name": "menu",
       "Script": {"path": "scripts/menu.lua"},
       "UiDocument": {"path": "ui/menu.rml", "visible": false}
+    },
+    {
+      "name": "controls",
+      "Script": {"path": "scripts/controls.lua"},
+      "UiDocument": {"path": "ui/controls.rml", "visible": false}
     }
   ]
 }

@@ -1,0 +1,50 @@
+/* The controls screen: menu.rcss plus a table of actions and their bindings. */
+#panel {
+    width: 560dp;
+    margin-left: -314dp;
+    margin-top: -262dp;
+}
+
+.row {
+    display: block;
+    text-align: left;
+    height: 40dp;
+    line-height: 34dp;
+    font-size: 17dp;
+}
+
+.heading {
+    color: #a9b6d3;
+    font-size: 14dp;
+    height: 28dp;
+}
+
+.action {
+    display: inline-block;
+    width: 130dp;
+}
+
+.slot {
+    display: inline-block;
+    width: 205dp;
+    margin: 0 0 0 8dp;
+    padding: 0;
+    text-align: center;
+}
+
+button.slot {
+    height: 34dp;
+}
+
+button.waiting, button.waiting:hover {
+    background-color: #f6c84c;
+    color: #1f2d4a;
+}
+
+#hint {
+    display: block;
+    height: 24dp;
+    margin-top: 6dp;
+    font-size: 15dp;
+    color: #a9b6d3;
+}
