@@ -1,7 +1,7 @@
 # Splitter handoff
 
 **Steps 1 to 6 are complete. Step 7 is in progress**, in the order Liam set on
-2026-12-22: input rebinding (done), texture compression (next), spline tools,
+2026-12-22: input rebinding (done), texture compression (done), spline tools (next),
 terrain and foliage tools, dynamic fluid physics, GPU particles. He left other
 gaps to the implementer's discretion.
 
@@ -149,6 +149,9 @@ Known flagged gaps left by step 5, any of which he might ask for:
   parameters aren't saved.
 - PBR: tangents derived in the shader (glTF TANGENT ignored); the software
   backend ignores texture maps.
+- Texture compression: 2D-only games unpack to RGBA8 (`SDL_Renderer` has no
+  compressed formats); textures set only from Lua need a `cook.json` rule;
+  HDR skies are not compressed. Verified on Vulkan; ASTC only by unpacking.
 - Lighting: software and web paths get tonemapping, spot lights and sky
   light only (no point or spot shadows, bloom, SSAO).
 - Particles: CPU only, no soft or lit particles, no sub-emitters or trails,

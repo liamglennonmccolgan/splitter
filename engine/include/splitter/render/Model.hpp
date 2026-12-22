@@ -2,6 +2,7 @@
 // Loading 3D models from glTF 2.0 files into CPU-side data.
 
 #include "splitter/core/Math.hpp"
+#include "splitter/render/Image.hpp"
 #include "splitter/render/Mesh.hpp"
 
 #include <cstdint>
@@ -12,13 +13,6 @@
 #include <vector>
 
 namespace splitter {
-
-/// Decoded RGBA8 pixels, rows top to bottom.
-struct ImageData {
-    int width = 0;
-    int height = 0;
-    std::vector<std::uint8_t> rgba;
-};
 
 /// Physically based material values, as glTF defines them (metallic-roughness).
 struct PbrFactors {
@@ -134,8 +128,5 @@ using ModelFileReader = std::function<std::optional<std::string>(std::string_vie
 /// Returns nullopt and fills `error` on failure.
 std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view assetPath,
                                   const ModelFileReader& readFile, std::string* error = nullptr);
-
-/// Decodes a PNG or JPEG into RGBA8. nullopt if it is not a supported image.
-std::optional<ImageData> decodeImage(std::string_view bytes);
 
 } // namespace splitter

@@ -20,6 +20,9 @@ ctest --preset debug                                    # run all tests
 # See the editor (any sample with --editor, or the standalone editor):
 ./build/debug/apps/editor/splitter_editor --select hero --frames 60 --screenshot shot.png
 python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
+# Compress a game's textures for release, then run the result:
+./build/debug/apps/cook/splitter_cook apps/fps/assets build/fps-cooked
+./build/debug/apps/fps/splitter_fps --assets build/fps-cooked
 # Web build (needs emsdk: source emsdk_env.sh first), tests under Node, samples in Chromium:
 cmake --preset web && cmake --build --preset web && ctest --preset web
 node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save playwright`
@@ -52,6 +55,9 @@ when they pass locally. Nothing reruns on main after a merge.
   `MeshRenderer` fields (`metallic`, `roughness`, `emissive`, `normalMap`,
   `metallicRoughnessMap`, `occlusionMap`, `emissiveMap`, `uvScale`). Don't fake
   shininess or glow with extra lights or textures baked with lighting.
+- Check in PNG or JPEG textures, never `.ktx2`: `splitter_cook` makes those for
+  release. Read images with `AssetManager::readImage` and `loadImage`, so
+  cooked games work too.
 - Scene lighting and the final look are components: `DirectionalLight`,
   `PointLight`, `SpotLight` (each with `shadows`), `Environment` (`sky`:
   "color", "gradient", or "image" for image-based lighting), and `PostProcess`

@@ -85,7 +85,7 @@ RenderAssets3D::RenderAssets3D(Renderer3D& renderer, AssetManager& assets)
                    }
                    std::string error;
                    const auto data = loadGltf(
-                       *bytes, path, [this](std::string_view p) { return m_assets.readText(p); },
+                       *bytes, path, [this](std::string_view p) { return m_assets.readImage(p); },
                        &error);
                    if (!data) {
                        log::error("{}: {}", path, error);
@@ -95,13 +95,13 @@ RenderAssets3D::RenderAssets3D(Renderer3D& renderer, AssetManager& assets)
                }),
       m_textures(assets,
                  [this](const std::string& path) -> std::optional<Texture3D> {
-                     const auto bytes = m_assets.readText(path);
+                     const auto bytes = m_assets.readImage(path);
                      if (!bytes) {
                          return std::nullopt;
                      }
-                     const auto image = decodeImage(*bytes);
+                     const auto image = loadImage(*bytes);
                      if (!image) {
-                         log::error("{}: not a PNG or JPEG image", path);
+                         log::error("{}: not a PNG, JPEG, or Basis Universal KTX2 image", path);
                          return std::nullopt;
                      }
                      return m_renderer.createTexture(*image);

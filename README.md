@@ -162,6 +162,18 @@ by setting their `font` field.
 
 Pass `--assets DIR` to run another game folder with the same executable.
 
+### Compressing textures for release
+
+```sh
+./build/release/apps/cook/splitter_cook path/to/game/assets path/to/cooked
+```
+
+This copies the assets folder with its 3D textures compressed, including those
+inside glTF models, so they take a quarter of the GPU memory or less. Ship the
+copy and keep editing the original; running it again redoes only what changed.
+Sprites and UI images stay as they are unless a `cook.json` in the assets
+folder asks for more (see "Compressed textures" in docs/ARCHITECTURE.md).
+
 ### Engine flags
 
 Every Splitter app understands:
@@ -179,7 +191,7 @@ Every Splitter app understands:
 engine/      The engine library (Splitter::Engine) and the editor (Splitter::Editor)
   include/splitter/<module>/   Public headers
   src/<module>/                Implementation
-apps/        Sample programs (sandbox, platformer, fps, crpg, rts) and the editor
+apps/        Sample programs (sandbox, platformer, fps, crpg, rts), the editor, and splitter_cook
 tests/       Unit and smoke tests (doctest), mirroring engine/ layout
 cmake/       Build helpers and pinned dependencies
 docs/        Design documents

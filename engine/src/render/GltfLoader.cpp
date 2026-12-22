@@ -1,7 +1,6 @@
 #include "splitter/render/Model.hpp"
 
 #include <cgltf.h>
-#include <stb_image.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -10,25 +9,6 @@
 #include <memory>
 
 namespace splitter {
-
-std::optional<ImageData> decodeImage(std::string_view bytes) {
-    int width = 0;
-    int height = 0;
-    int channels = 0;
-    unsigned char* pixels =
-        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
-                              static_cast<int>(bytes.size()), &width, &height, &channels, 4);
-    if (pixels == nullptr) {
-        return std::nullopt;
-    }
-    ImageData image;
-    image.width = width;
-    image.height = height;
-    image.rgba.assign(pixels, pixels + static_cast<std::size_t>(width) *
-                                           static_cast<std::size_t>(height) * 4);
-    stbi_image_free(pixels);
-    return image;
-}
 
 namespace {
 
@@ -110,14 +90,14 @@ void readMaterial(const cgltf_material& m, ModelPart& part, const ImageOf& image
                          m.emissive_factor[2] * strength};
 }
 
-std::optional<ImageData> loadImage(const cgltf_image& image, const cgltf_options& options,
-                                   std::string_view modelPath, const ModelFileReader& read) {
+std::optional<ImageData> readModelImage(const cgltf_image& image, const cgltf_options& options,
+                                        std::string_view modelPath, const ModelFileReader& read) {
     if (image.buffer_view != nullptr) {
         const auto* bytes = cgltf_buffer_view_data(image.buffer_view);
         if (bytes == nullptr) {
             return std::nullopt;
         }
-        return decodeImage({reinterpret_cast<const char*>(bytes), image.buffer_view->size});
+        return loadImage({reinterpret_cast<const char*>(bytes), image.buffer_view->size});
     }
     if (image.uri == nullptr) {
         return std::nullopt;
@@ -138,7 +118,7 @@ std::optional<ImageData> loadImage(const cgltf_image& image, const cgltf_options
             cgltf_result_success) {
             return std::nullopt;
         }
-        auto decoded = decodeImage({static_cast<const char*>(data), size});
+        auto decoded = loadImage({static_cast<const char*>(data), size});
         std::free(data);
         return decoded;
     }
@@ -149,7 +129,7 @@ std::optional<ImageData> loadImage(const cgltf_image& image, const cgltf_options
     path += uri;
     path.resize(cgltf_decode_uri(path.data()));
     const auto bytes = read(path);
-    return bytes ? decodeImage(*bytes) : std::nullopt;
+    return bytes ? loadImage(*bytes) : std::nullopt;
 }
 
 /// Transforms a box by a matrix: the box around its eight moved corners.
@@ -477,18 +457,28 @@ std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view asset
             if (prim.material != nullptr) {
                 readMaterial(*prim.material, part, [&](const cgltf_texture_view& view) {
                     const cgltf_texture* tex = view.texture;
-                    if (tex == nullptr || tex->image == nullptr) {
+                    if (tex == nullptr) {
                         return -1;
                     }
-                    if (const auto found = imageIndex.find(tex->image); found != imageIndex.end()) {
+                    // KHR_texture_basisu names a KTX2 image; `source`, if also there, is a
+                    // PNG or JPEG for loaders that cannot read it.
+                    const cgltf_image* source =
+                        tex->basisu_image != nullptr ? tex->basisu_image : tex->image;
+                    if (source == nullptr) {
+                        return -1;
+                    }
+                    if (const auto found = imageIndex.find(source); found != imageIndex.end()) {
                         return found->second;
                     }
-                    auto image = loadImage(*tex->image, options, assetPath, readFileFn);
+                    auto image = readModelImage(*source, options, assetPath, readFileFn);
+                    if (!image && source != tex->image && tex->image != nullptr) {
+                        image = readModelImage(*tex->image, options, assetPath, readFileFn);
+                    }
                     if (!image) {
                         return -1;
                     }
                     const int index = static_cast<int>(model.images.size());
-                    imageIndex.emplace(tex->image, index);
+                    imageIndex.emplace(source, index);
                     model.images.push_back(std::move(*image));
                     return index;
                 });

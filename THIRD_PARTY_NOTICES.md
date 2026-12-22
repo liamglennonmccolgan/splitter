@@ -20,6 +20,8 @@ commercial games. The one file that is checked in is the Inter font.
 | [Lua](https://www.lua.org) | v5.4.8 | MIT | Engine |
 | [stb](https://github.com/nothings/stb) (stb_image, stb_vorbis) | commit 2186693 | MIT or public domain (Unlicense), your choice | Engine |
 | [cgltf](https://github.com/jkuhlmann/cgltf) | v1.15 | MIT | Engine |
+| [Basis Universal](https://github.com/BinomialLLC/basis_universal) | v2_1_0r | Apache 2.0 | Engine (transcoder); `splitter_cook` only (encoder) |
+| [Zstandard](https://github.com/facebook/zstd) (via Basis Universal) | Basis Universal's copy | BSD 3-Clause | Engine |
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | v5.7.0 | MIT | Engine |
 | [Box2D](https://github.com/erincatto/box2d) | v3.2.0 | MIT | Engine |
 | [Recast & Detour](https://github.com/recastnavigation/recastnavigation) | v1.6.0 | zlib | Engine |
@@ -35,6 +37,10 @@ should carry these notices:
 
 - **Splitter, and every MIT-licensed library above:** the copyright line and
   MIT text from each project's license file.
+- **Basis Universal:** a copy of the Apache License 2.0 (`LICENSE` in its
+  repository).
+- **Zstandard:** its copyright line and BSD license text (`zstd/LICENSE` in the
+  Basis Universal repository).
 - **FreeType:** the FreeType License asks for this credit in the game's
   documentation: "Portions of this software are copyright © The FreeType
   Project (www.freetype.org). All rights reserved."
@@ -43,6 +49,8 @@ should carry these notices:
 - **zlib-licensed libraries (SDL3, SDL_ttf, Recast & Detour):** no credit is
   required in binaries, though it is appreciated.
 
+The Basis Universal encoder contains code from other projects (tinyexr, qoi,
+tinydds, Android's ASTC decoder); it is part of `splitter_cook`, not of a game.
 The editor's libraries (Dear ImGui, ImGuizmo) and doctest are not part of a
 shipped game unless the game links the editor.
 

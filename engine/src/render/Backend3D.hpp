@@ -1,6 +1,7 @@
 #pragma once
 // Private: the interface between Renderer3D and its drawing backends.
 
+#include "render/TextureData.hpp"
 #include "splitter/render/Renderer3D.hpp"
 
 #include <cstdint>
@@ -19,7 +20,9 @@ public:
     [[nodiscard]] virtual std::string name() const = 0;
     virtual bool createMesh(std::uint32_t id, std::shared_ptr<const MeshData> data) = 0;
     virtual void destroyMesh(std::uint32_t id) = 0;
-    virtual bool createTexture(std::uint32_t id, const ImageData& image) = 0;
+    /// Whether createTexture() takes this format. Every backend takes RGBA8.
+    [[nodiscard]] virtual bool supports(TextureFormat format) const = 0;
+    virtual bool createTexture(std::uint32_t id, const TextureData& data) = 0;
     virtual void destroyTexture(std::uint32_t id) = 0;
     virtual bool createEnvironment(std::uint32_t id,
                                    std::shared_ptr<const EnvironmentData> data) = 0;

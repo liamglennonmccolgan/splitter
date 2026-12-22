@@ -132,6 +132,17 @@ configure_file("${SPLITTER_STB_IMPL}.in" "${SPLITTER_STB_IMPL}" COPYONLY)
 add_library(splitter_stb STATIC "${SPLITTER_STB_IMPL}")
 target_include_directories(splitter_stb SYSTEM PUBLIC "${stb_SOURCE_DIR}")
 
+# --- Basis Universal: compressed textures (KTX2) -------------------------------------
+# One compressed file that turns into whatever format the GPU samples (BC1, BC7,
+# ASTC) as it loads. Only fetched here; cmake/basisu builds the parts we use.
+FetchContent_Declare(basisu
+    DOWNLOAD_COMMAND "${CMAKE_COMMAND}" -DTAG=v2_1_0r
+                     -DCOMMIT=e4f439fc9545b6a9e1fd26fc7ffd0c682c4b96d4 -DDIR=<SOURCE_DIR>
+                     -P "${CMAKE_CURRENT_LIST_DIR}/basisu/fetch.cmake"
+    SOURCE_SUBDIR    no-cmake-build)
+FetchContent_MakeAvailable(basisu)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/basisu" "${CMAKE_BINARY_DIR}/basisu")
+
 # --- cgltf: glTF 2.0 model loading ------------------------------------------------
 # Single-header C parser. Compiled once here; used only inside engine sources.
 FetchContent_Declare(cgltf

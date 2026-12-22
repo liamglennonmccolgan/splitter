@@ -21,6 +21,14 @@ std::optional<std::string> AssetManager::readText(std::string_view assetPath) co
     return fs::readFile(resolve(assetPath));
 }
 
+std::optional<std::string> AssetManager::readImage(std::string_view assetPath) const {
+    const std::string source = resolve(assetPath);
+    if (!fs::lastWriteTime(source) && fs::lastWriteTime(source + ".ktx2")) {
+        return fs::readFile(source + ".ktx2");
+    }
+    return fs::readFile(source);
+}
+
 AssetManager::WatchId AssetManager::watch(std::string assetPath, std::function<void()> onChanged) {
     const WatchId id = m_nextWatch++;
     const auto lastWrite = fs::lastWriteTime(resolve(assetPath));

@@ -59,14 +59,17 @@ public:
 
     void destroyMesh(std::uint32_t id) override { m_meshes.erase(id); }
 
-    bool createTexture(std::uint32_t id, const ImageData& image) override {
-        SDL_Texture* texture =
-            SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC,
-                              image.width, image.height);
+    [[nodiscard]] bool supports(TextureFormat format) const override {
+        return format == TextureFormat::Rgba8;
+    }
+
+    bool createTexture(std::uint32_t id, const TextureData& data) override {
+        SDL_Texture* texture = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_ABGR8888,
+                                                 SDL_TEXTUREACCESS_STATIC, data.width, data.height);
         if (texture == nullptr) {
             return false;
         }
-        SDL_UpdateTexture(texture, nullptr, image.rgba.data(), image.width * 4);
+        SDL_UpdateTexture(texture, nullptr, data.levels.front().data(), data.width * 4);
         SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
         m_textures[id] = texture;
         return true;

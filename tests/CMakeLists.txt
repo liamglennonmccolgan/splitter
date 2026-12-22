@@ -14,6 +14,7 @@ add_executable(splitter_tests
     render/test_text.cpp
     ui/test_ui.cpp
     render/test_mesh.cpp
+    render/test_compressed_textures.cpp
     render/test_renderer3d.cpp
     render/test_animation.cpp
     render/test_animation_graph.cpp
@@ -68,6 +69,11 @@ if(EMSCRIPTEN)
     # The tests run under Node (CMake's emulator for Emscripten) and read the
     # samples' assets straight from the source tree through NODERAWFS.
     target_link_options(splitter_tests PRIVATE -sNODERAWFS=1 -sENVIRONMENT=node -sEXIT_RUNTIME=1)
+endif()
+
+if(TARGET splitter_cook)
+    target_sources(splitter_tests PRIVATE cook/test_cook.cpp)
+    target_link_libraries(splitter_tests PRIVATE Splitter::Cook)
 endif()
 
 if(TARGET splitter_editor)

@@ -52,7 +52,8 @@ Texture3D::~Texture3D() {
 
 Texture3D::Texture3D(Texture3D&& other) noexcept
     : m_owner(std::exchange(other.m_owner, nullptr)), m_id(std::exchange(other.m_id, 0)),
-      m_width(other.m_width), m_height(other.m_height) {}
+      m_width(other.m_width), m_height(other.m_height), m_format(other.m_format),
+      m_bytes(other.m_bytes) {}
 
 Texture3D& Texture3D::operator=(Texture3D&& other) noexcept {
     if (this != &other) {
@@ -61,6 +62,8 @@ Texture3D& Texture3D::operator=(Texture3D&& other) noexcept {
         m_id = std::exchange(other.m_id, 0);
         m_width = other.m_width;
         m_height = other.m_height;
+        m_format = other.m_format;
+        m_bytes = other.m_bytes;
     }
     return *this;
 }
@@ -172,8 +175,34 @@ Texture3D Renderer3D::createTexture(const ImageData& image) {
     texture.m_id = m_nextId++;
     texture.m_width = image.width;
     texture.m_height = image.height;
-    if (m_backend && !m_backend->createTexture(texture.m_id, image)) {
+    if (!m_backend) {
+        return texture;
+    }
+    std::optional<detail::TextureData> data;
+    if (!image.ktx2.empty()) {
+        data = detail::transcode(
+            image, [this](TextureFormat format) { return m_backend->supports(format); });
+        if (!data) {
+            log::error("Cannot unpack compressed texture ({}x{})", image.width, image.height);
+            return texture;
+        }
+    } else {
+        data = detail::TextureData{TextureFormat::Rgba8, image.width, image.height, {image.rgba}};
+    }
+    if (!m_backend->createTexture(texture.m_id, *data)) {
         log::error("Cannot upload texture ({}x{})", image.width, image.height);
+        return texture;
+    }
+    texture.m_format = data->format;
+    texture.m_bytes = data->bytes();
+    if (data->format == TextureFormat::Rgba8 && data->levels.size() == 1 &&
+        m_backendKind == Backend::Gpu) {
+        // The GPU made the smaller levels itself.
+        for (int w = image.width, h = image.height; w > 1 || h > 1;) {
+            w = std::max(w / 2, 1);
+            h = std::max(h / 2, 1);
+            texture.m_bytes += textureBytes(TextureFormat::Rgba8, w, h);
+        }
     }
     return texture;
 }

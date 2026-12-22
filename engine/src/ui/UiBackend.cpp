@@ -194,7 +194,7 @@ Rml::TextureHandle UiRenderInterface::LoadTexture(Rml::Vector2i& dimensions,
     if (renderer == nullptr || assets == nullptr) {
         return {};
     }
-    const auto bytes = assets->readText(source);
+    const auto bytes = assets->readImage(source);
     if (!bytes) {
         log::error("UI: cannot read image '{}'", source);
         return {};

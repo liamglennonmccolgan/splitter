@@ -25,6 +25,8 @@ add_library(splitter_engine
     # assets
     src/assets/AssetManager.cpp
     # render
+    src/render/Image.cpp
+    src/render/GpuTexture.cpp
     src/render/Texture.cpp
     src/render/Components.cpp
     src/render/Renderer2D.cpp
@@ -94,7 +96,8 @@ target_include_directories(splitter_engine
 # Public headers never include any of them.
 target_link_libraries(splitter_engine
     PUBLIC  SDL3::SDL3
-    PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf Jolt box2d
+    PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf
+            splitter_basis_transcoder Jolt box2d
             Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf RmlUi::Core)
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 splitter_set_warnings(splitter_engine)
@@ -125,6 +128,22 @@ if(SPLITTER_BUILD_EDITOR)
     target_include_directories(splitter_editor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(splitter_editor PUBLIC Splitter::Engine PRIVATE splitter_imgui)
     splitter_set_warnings(splitter_editor)
+endif()
+
+# Cooking: compressing a game's assets for release. A separate library so games
+# do not link the texture encoder. There is nothing to cook in a browser.
+if(SPLITTER_BUILD_COOK AND NOT EMSCRIPTEN)
+    add_library(splitter_cook
+        src/cook/TextureEncoder.cpp
+        src/cook/GltfImages.cpp
+        src/cook/Cook.cpp
+    )
+    add_library(Splitter::Cook ALIAS splitter_cook)
+    target_include_directories(splitter_cook PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(splitter_cook
+        PUBLIC  Splitter::Engine
+        PRIVATE splitter_basis_encoder nlohmann_json::nlohmann_json)
+    splitter_set_warnings(splitter_cook)
 endif()
 
 # splitter_enable_editor(<target>): lets an app start with --editor. Defines
