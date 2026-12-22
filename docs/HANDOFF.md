@@ -137,6 +137,23 @@ still open. The rest has no order.
 - Add a profiler overlay and localization.
 - Explore console support once NDA SDKs are available.
 
+Engine items from the 2026-12-22 review of the Hypercube port (timings are
+from a Release build on a cloud CPU):
+
+- Scripting: pass number arrays between Lua and native functions directly
+  instead of through JSON text (`ScriptCall::json` and `pushJson`). A
+  prototype cut a 4x4 matrix call from 11.2 to 0.5 microseconds.
+- UI: tell scripts when a `UiDocument` hot-reloads. Scripts that cache what
+  they last wrote otherwise leave the reloaded document showing its defaults.
+- Rendering: add multisample antialiasing (MSAA). FXAA is the only
+  antialiasing, and it leaves lines about two pixels wide jagged.
+- 4D shapes: split or clip edges that cross the 4D eye, which are now drawn
+  straight through the shape. This applies to the `signedPerspective`
+  projection, which is only in the unmerged Hypercube port.
+- 4D shapes: reuse projected vertices and edges while a `HyperShape` is
+  unchanged. Low value for a tesseract (about 3 microseconds per frame);
+  profile first with large shapes such as the 120-cell (about 60).
+
 Known flagged gaps left by step 5, any of which he might ask for:
 
 - Text: `Label3D` draws over 3D (not depth-tested); no outline or shadow.
