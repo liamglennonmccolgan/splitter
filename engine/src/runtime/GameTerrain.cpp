@@ -10,24 +10,10 @@
 #include "splitter/terrain/TerrainFile.hpp"
 #include "splitter/terrain/TerrainSystem.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <functional>
 
 namespace splitter {
-
-namespace {
-
-/// A brush in one terrain's own space, and how that space is scaled.
-struct LocalBrush {
-    TerrainBrush brush;
-    /// The brush's middle in the terrain's space.
-    Vec3 point;
-    /// World meters per terrain meter, upward.
-    float up = 1.0f;
-};
-
-} // namespace
 
 std::string Game::terrainChanges(Entity entity) {
     const auto* ground = m_world.get<TerrainGround>(entity);
@@ -95,26 +81,19 @@ void Game::bindTerrainScripts() {
     // reaches and returns whether there was one. The options table (argument `last`)
     // may set `hardness`, 0 to 1. Asking about the ground shows a change from the next
     // step on.
-    using Change = std::function<void(TerrainData&, const LocalBrush&)>;
+    using Change = std::function<void(TerrainData&, const PlacedBrush&)>;
     const auto brush = [this](ScriptCall& call, int last, const Change& change) {
         const Vec3 point = call.vec3(1);
         const auto radius = static_cast<float>(call.number(2));
-        TerrainBrush settings;
-        settings.hardness =
-            static_cast<float>(call.optNumber(last, "hardness").value_or(settings.hardness));
+        const auto hardness = static_cast<float>(
+            call.optNumber(last, "hardness").value_or(TerrainBrush{}.hardness));
         if (call.failed()) {
             return;
         }
         bool any = false;
         for (const Entity e : m_world.query<TerrainGround, Transform3D>()) {
-            const Transform3D& t = *m_world.get<Transform3D>(e);
-            LocalBrush local;
-            local.brush = settings;
-            local.point = transformPoint(inverse(t.matrix()), point);
-            local.brush.center = {local.point.x, local.point.z};
-            const float across = (std::abs(t.scale.x) + std::abs(t.scale.z)) * 0.5f;
-            local.brush.radius = radius / std::max(across, 1e-6f);
-            local.up = std::max(std::abs(t.scale.y), 1e-6f);
+            const PlacedBrush local =
+                placeBrush(*m_world.get<Transform3D>(e), point, radius, hardness);
             const Vec2 half = m_world.get<TerrainGround>(e)->base.size() * 0.5f;
             if (std::abs(local.point.x) > half.x + local.brush.radius ||
                 std::abs(local.point.z) > half.y + local.brush.radius) {
@@ -132,20 +111,20 @@ void Game::bindTerrainScripts() {
     // terrain.raise(point, radius, meters [, options]): a hill, or a crater below 0.
     s.bind("terrain", "raise", [brush](ScriptCall& call) {
         const auto amount = static_cast<float>(call.number(3));
-        brush(call, 4, [amount](TerrainData& data, const LocalBrush& b) {
+        brush(call, 4, [amount](TerrainData& data, const PlacedBrush& b) {
             terrain::raise(data, b.brush, amount / b.up);
         });
     });
     // terrain.level(point, radius [, strength [, options]]): toward the point's own height.
     s.bind("terrain", "level", [brush, number](ScriptCall& call) {
         const float strength = number(call, 3, 1.0);
-        brush(call, 4, [strength](TerrainData& data, const LocalBrush& b) {
+        brush(call, 4, [strength](TerrainData& data, const PlacedBrush& b) {
             terrain::level(data, b.brush, b.point.y, strength);
         });
     });
     s.bind("terrain", "smooth", [brush, number](ScriptCall& call) {
         const float strength = number(call, 3, 1.0);
-        brush(call, 4, [strength](TerrainData& data, const LocalBrush& b) {
+        brush(call, 4, [strength](TerrainData& data, const PlacedBrush& b) {
             terrain::smooth(data, b.brush, strength);
         });
     });
@@ -153,7 +132,7 @@ void Game::bindTerrainScripts() {
     s.bind("terrain", "roughen", [brush, number](ScriptCall& call) {
         const auto amount = static_cast<float>(call.number(3));
         const float size = number(call, 4, 4.0);
-        brush(call, 5, [amount, size](TerrainData& data, const LocalBrush& b) {
+        brush(call, 5, [amount, size](TerrainData& data, const PlacedBrush& b) {
             terrain::roughen(data, b.brush, amount / b.up, size);
         });
     });
@@ -161,7 +140,7 @@ void Game::bindTerrainScripts() {
     s.bind("terrain", "paint", [brush, number](ScriptCall& call) {
         const std::string mask = call.string(3);
         const float value = number(call, 4, 1.0);
-        brush(call, 5, [mask, value](TerrainData& data, const LocalBrush& b) {
+        brush(call, 5, [mask, value](TerrainData& data, const PlacedBrush& b) {
             terrain::paint(data, mask, b.brush, value, 1.0f);
         });
     });

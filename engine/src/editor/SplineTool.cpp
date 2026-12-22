@@ -120,14 +120,17 @@ LineHit lineUnderMouse(Context& ctx, const SplineCurve& curve) {
     return best;
 }
 
-/// Where Shift+click puts a new point: under the mouse, level with the point
-/// it continues from.
+/// Where Shift+click puts a new point: under the mouse, on terrain or level with
+/// the point it continues from.
 Vec3 newPointPosition(Context& ctx) {
     EditorState& ed = ctx.editor();
     World& world = ctx.game->world();
     if (!ctx.is3D()) {
         const Vec2 at = ctx.camera2D.screenToWorld(ctx.mousePixels(), ctx.viewportPixels());
         return {at.x, at.y, 0.0f};
+    }
+    if (const auto ground = groundUnderMouse(ctx)) {
+        return *ground;
     }
     const Mat4 matrix = worldTransform3D(world, ed.selected()).matrix();
     const auto& points = world.get<Spline>(ed.selected())->points;

@@ -57,6 +57,7 @@ void drawInspectorPanel(Context& ctx) {
     EditorState& ed = ctx.editor();
     World& world = ctx.game->world();
     const Entity e = ed.selected();
+    drawBrushInspector(ctx);
     if (!world.alive(e)) {
         ImGui::TextDisabled("Select an entity in the Scene or the Hierarchy.");
         ImGui::End();

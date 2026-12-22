@@ -7,7 +7,9 @@
 #include "splitter/runtime/Game.hpp"
 #include "splitter/scene/Scene.hpp"
 #include "splitter/spline/SplineSystem.hpp"
+#include "splitter/terrain/TerrainSystem.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <utility>
@@ -95,6 +97,11 @@ void copyField(const FieldInfo& field, void* from, void* to) {
         field.get<std::vector<Vec3>>(to) = field.get<std::vector<Vec3>>(from);
         break;
     }
+}
+
+bool sameVersion(const std::pair<const std::string, TerrainData>& a,
+                 const std::pair<const std::string, TerrainData>& b) {
+    return a.first == b.first && a.second.version() == b.second.version();
 }
 
 std::string sceneWithCamera(bool use3D) {
@@ -472,11 +479,13 @@ void EditorState::commit() {
         return;
     }
     std::string json = sceneJson();
+    Terrains terrains = currentTerrains();
     m_selectedIndex = sceneIndexOf(world(), m_selected); // saving may put copies in order
-    if (json == m_committed) {
+    if (json == m_committed && std::ranges::equal(terrains, m_committedTerrains, sameVersion)) {
         return;
     }
-    m_undo.push_back({std::move(m_committed), m_committedSelection});
+    m_undo.push_back({std::move(m_committed), m_committedSelection, std::move(m_committedTerrains)});
+    m_committedTerrains = std::move(terrains);
     if (m_undo.size() > kMaxUndo) {
         m_undo.erase(m_undo.begin());
     }
@@ -491,8 +500,8 @@ bool EditorState::undo() {
     }
     Record record = std::move(m_undo.back());
     m_undo.pop_back();
-    m_redo.push_back({m_committed, sceneIndexOf(world(), m_selected)});
-    restore(record.json, record.selection);
+    m_redo.push_back({m_committed, sceneIndexOf(world(), m_selected), m_committedTerrains});
+    restore(record);
     return true;
 }
 
@@ -502,21 +511,25 @@ bool EditorState::redo() {
     }
     Record record = std::move(m_redo.back());
     m_redo.pop_back();
-    m_undo.push_back({m_committed, sceneIndexOf(world(), m_selected)});
-    restore(record.json, record.selection);
+    m_undo.push_back({m_committed, sceneIndexOf(world(), m_selected), m_committedTerrains});
+    restore(record);
     return true;
 }
 
-bool EditorState::restore(const std::string& json, std::optional<std::size_t> selection) {
+bool EditorState::restore(const Record& record) {
+    for (const auto& [path, data] : record.terrains) {
+        m_game.terrains().setFile(path, data);
+    }
+    m_committedTerrains = record.terrains;
     m_loading = true;
     std::string error;
-    const bool ok = m_game.loadSceneJson(json, {}, &error);
+    const bool ok = m_game.loadSceneJson(record.json, {}, &error);
     m_loading = false;
     if (!ok) {
         log::error("Editor cannot restore the scene: {}", error);
         return false;
     }
-    setSelected(selection ? entityAtSceneIndex(world(), *selection) : kNullEntity);
+    setSelected(record.selection ? entityAtSceneIndex(world(), *record.selection) : kNullEntity);
     m_committed = sceneJson();
     m_committedSelection = m_selectedIndex;
     return true;
@@ -532,11 +545,16 @@ void EditorState::onSceneLoaded() {
     setSelected(selection ? entityAtSceneIndex(world(), *selection) : kNullEntity);
     std::string json = sceneJson();
     if (json != m_committed) {
-        m_undo.push_back({std::move(m_committed), selection});
+        m_undo.push_back({std::move(m_committed), selection, m_committedTerrains});
         m_redo.clear();
         m_committed = json;
     }
     m_saved = std::move(json);
+}
+
+bool EditorState::dirty() const {
+    return m_committed != m_saved ||
+           !std::ranges::equal(m_committedTerrains, m_savedTerrains, sameVersion);
 }
 
 // --- Files --------------------------------------------------------------------------------
@@ -577,7 +595,7 @@ bool EditorState::saveAs(std::string_view assetPath, std::string* error) {
         return false;
     }
     commit();
-    if (!writeFile(assetPath, m_committed, error)) {
+    if (!saveTerrains(error) || !writeFile(assetPath, m_committed, error)) {
         return false;
     }
     m_saved = m_committed;
@@ -605,11 +623,17 @@ bool EditorState::open(std::string_view assetPath, std::string* error) {
         return false;
     }
     m_loading = true;
+    m_game.terrains().reload(); // unsaved changes go
     const bool ok = m_game.loadSceneJson(*text, assetPath, error);
     m_loading = false;
     if (!ok) {
+        for (const auto& [path, data] : m_committedTerrains) {
+            m_game.terrains().setFile(path, data); // the open scene stays as it was
+        }
         return false;
     }
+    m_committedTerrains.clear();
+    m_savedTerrains.clear();
     m_undo.clear();
     m_redo.clear();
     setSelected(kNullEntity);

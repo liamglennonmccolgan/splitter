@@ -26,7 +26,12 @@ std::vector<FoliageCopy> foliageOn(const TerrainData& data, const Foliage& folia
         (rule.mask >= 0 && data.maskEmpty(rule.mask, tileX, tileZ))) {
         return copies;
     }
-    const int avoid = foliage.avoid.empty() ? -1 : data.maskIndex(foliage.avoid);
+    std::vector<int> avoided;
+    for (const std::string& name : foliage.avoid) {
+        if (const int mask = data.maskIndex(name); mask >= 0) {
+            avoided.push_back(mask);
+        }
+    }
     const float spacing = std::max(1.0f / std::sqrt(foliage.density), kMinSpacing);
     const TerrainData::Cells cells = data.tileCells(tileX, tileZ);
     const Vec3 low = data.position(cells.x0, cells.z0);
@@ -48,8 +53,8 @@ std::vector<FoliageCopy> foliageOn(const TerrainData& data, const Foliage& folia
             const Vec3 normal = data.normalAt(x, z);
             float strength =
                 rule.strength(rule.mask < 0 ? 1.0f : data.maskAt(rule.mask, x, z), normal, height);
-            if (avoid >= 0) {
-                strength *= 1.0f - data.maskAt(avoid, x, z);
+            for (const int mask : avoided) {
+                strength *= 1.0f - data.maskAt(mask, x, z);
             }
             if (hashedRandom(gx, gz, seed, 3) >= strength || detail::isHole(data, holes, x, z)) {
                 continue;
@@ -82,7 +87,9 @@ std::uint64_t foliageId(const TerrainData& data, const Foliage& f, int holes, in
     hash.add(data.surfaceId(tileX, tileZ)).add(data.maskId(holes, tileX, tileZ));
     hash.add(!f.mask.empty() && data.maskIndex(f.mask) < 0);
     hash.add(data.maskId(f.mask.empty() ? -1 : data.maskIndex(f.mask), tileX, tileZ));
-    hash.add(data.maskId(f.avoid.empty() ? -1 : data.maskIndex(f.avoid), tileX, tileZ));
+    for (const std::string& name : f.avoid) {
+        hash.add(data.maskId(data.maskIndex(name), tileX, tileZ));
+    }
     hash.add(f.density).add(f.scale).add(f.randomTurn).add(f.align).add(f.offset);
     hash.add(f.minSlope).add(f.maxSlope).add(f.slopeFade);
     hash.add(f.minHeight).add(f.maxHeight).add(f.heightFade).add(f.seed);

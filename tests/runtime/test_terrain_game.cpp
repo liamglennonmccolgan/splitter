@@ -35,7 +35,7 @@ constexpr const char* kLand = R"({"entities": [
    "children": [
      {"name": "rock", "MeshRenderer": {}, "TerrainLayer": {"mask": "rock"}},
      {"name": "grass", "MeshRenderer": {"mesh": "cube"},
-      "Foliage": {"density": 2.0, "avoid": "rock", "drawDistance": 200.0, "maxSlope": 30.0}}
+      "Foliage": {"density": 2.0, "avoid": ["rock"], "drawDistance": 200.0, "maxSlope": 30.0}}
    ]}SCRIPT
 ]})";
 

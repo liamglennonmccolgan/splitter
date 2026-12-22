@@ -21,6 +21,17 @@ float TerrainBrush::weight(float x, float z) const {
     return t * t * (3.0f - 2.0f * t);
 }
 
+PlacedBrush placeBrush(const Transform3D& terrain, Vec3 point, float radius, float hardness) {
+    PlacedBrush placed;
+    placed.point = transformPoint(inverse(terrain.matrix()), point);
+    placed.brush.center = {placed.point.x, placed.point.z};
+    const float across = (std::abs(terrain.scale.x) + std::abs(terrain.scale.z)) * 0.5f;
+    placed.brush.radius = radius / std::max(across, 1e-6f);
+    placed.brush.hardness = hardness;
+    placed.up = std::max(std::abs(terrain.scale.y), 1e-6f);
+    return placed;
+}
+
 namespace terrain {
 
 namespace {

@@ -246,14 +246,10 @@ void TerrainSystem::setFile(std::string_view assetPath, TerrainData data) {
     it->second.data = std::move(data);
 }
 
-std::map<std::string, TerrainData> TerrainSystem::files() const {
-    std::map<std::string, TerrainData> all;
-    for (const auto& [path, file] : m_files) {
-        if (file.data) {
-            all.emplace(path, *file.data);
-        }
+void TerrainSystem::reload() {
+    for (auto& [path, file] : m_files) {
+        file.loaded = false; // keeps the contents, to compare with
     }
-    return all;
 }
 
 bool TerrainSystem::saveFile(std::string_view assetPath, std::string* error) {

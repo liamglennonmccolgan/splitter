@@ -5,6 +5,7 @@
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/SplineMesh.hpp"
+#include "splitter/terrain/Terrain.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -87,6 +88,18 @@ std::optional<Aabb> bounds3D(World& world, Entity entity, const ModelBounds& mod
     if (t == nullptr) {
         return std::nullopt;
     }
+    if (const auto* ground = world.get<TerrainGround>(entity)) {
+        // Close enough for an outline, and quick on wide terrain.
+        constexpr int kSamples = 128;
+        const TerrainData& data = ground->data;
+        Aabb box;
+        for (int z = 0; z <= kSamples; ++z) {
+            for (int x = 0; x <= kSamples; ++x) {
+                box.add(data.position(data.cellsX() * x / kSamples, data.cellsZ() * z / kSamples));
+            }
+        }
+        return transformAabb(t->matrix(), box);
+    }
     if (const auto* mr = world.get<MeshRenderer>(entity)) {
         if (const auto local = modelBounds ? modelBounds(entity) : std::nullopt) {
             Mat4 matrix = t->matrix();
@@ -104,7 +117,14 @@ Entity pick3D(World& world, const Ray& ray, const ModelBounds& modelBounds, floa
               const ExactPick& exact) {
     Entity best = kNullEntity;
     float bestDistance = std::numeric_limits<float>::max();
+    if (const auto hit = raycastTerrain(world, ray, bestDistance)) {
+        bestDistance = hit->distance;
+        best = hit->terrain;
+    }
     for (const Entity e : world.entities()) {
+        if (world.has<TerrainGround>(e) || world.has<TerrainLayer>(e) || world.has<Foliage>(e)) {
+            continue; // picked by the ground's surface, above
+        }
         if (world.has<SplineMesh>(e) && world.has<MeshRenderer>(e)) {
             if (const auto hit = exact ? exact(e, ray) : std::nullopt; hit && *hit < bestDistance) {
                 bestDistance = *hit;

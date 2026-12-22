@@ -3,6 +3,7 @@
 // `terrain` functions use.
 
 #include "splitter/core/Math.hpp"
+#include "splitter/ecs/Transform.hpp"
 #include "splitter/terrain/TerrainData.hpp"
 
 #include <string_view>
@@ -21,6 +22,18 @@ struct TerrainBrush {
     /// Strength at a place, 1 in the middle to 0 at the edge.
     [[nodiscard]] float weight(float x, float z) const;
 };
+
+/// A brush given in world space, in one terrain's own space.
+struct PlacedBrush {
+    TerrainBrush brush;
+    /// The brush's middle.
+    Vec3 point;
+    /// World meters per terrain meter, upward.
+    float up = 1.0f;
+};
+/// `point` and `radius` are in world space, `terrain` is the terrain's transform.
+[[nodiscard]] PlacedBrush placeBrush(const Transform3D& terrain, Vec3 point, float radius,
+                                     float hardness);
 
 namespace terrain {
 

@@ -34,6 +34,8 @@ class EditorState;
 struct EditorOptions {
     /// Select the first entity with this name.
     std::string select;
+    /// Take up a brush: raise, level, smooth, roughen, paint, holes, or scatter.
+    std::string brush;
     /// Start in play mode.
     bool play = false;
 };
@@ -63,7 +65,7 @@ private:
 /// True if the command line asks for the editor (`--editor`).
 bool editorRequested(int argc, char** argv);
 
-/// Reads `--select NAME` and `--play` from the command line.
+/// Reads `--select NAME`, `--brush NAME`, and `--play` from the command line.
 EditorOptions editorOptions(int argc, char** argv);
 
 /// Adds an Editor to `game` (before run()) and returns it.

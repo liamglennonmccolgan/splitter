@@ -47,8 +47,8 @@ public:
     /// Writes a file and its images to disk, and rounds the contents in memory
     /// to what was written.
     bool saveFile(std::string_view assetPath, std::string* error = nullptr);
-    /// The contents of every file loaded so far. Copies are cheap.
-    [[nodiscard]] std::map<std::string, TerrainData> files() const;
+    /// Forgets what is in memory, so files are read again when next needed.
+    void reload();
 
 private:
     struct File {

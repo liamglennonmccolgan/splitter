@@ -370,6 +370,12 @@ bool Editor::onStart(Game& game) {
         }
         ctx.editor().select(e);
     }
+    if (const std::string& brush = m_impl->options.brush; !brush.empty()) {
+        ctx.brush.tool = editor::brushNamed(brush);
+        if (ctx.brush.tool == editor::BrushTool::None) {
+            log::warn("--brush: no brush named '{}'", brush);
+        }
+    }
     if (m_impl->options.play) {
         ctx.editor().play();
     }
@@ -557,6 +563,8 @@ EditorOptions editorOptions(int argc, char** argv) {
         const std::string_view arg(argv[i]);
         if (arg == "--select" && i + 1 < argc) {
             options.select = argv[++i];
+        } else if (arg == "--brush" && i + 1 < argc) {
+            options.brush = argv[++i];
         } else if (arg == "--play") {
             options.play = true;
         }

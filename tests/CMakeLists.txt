@@ -87,6 +87,7 @@ if(TARGET splitter_editor)
     target_sources(splitter_tests PRIVATE
         editor/test_editor_spline.cpp
         editor/test_editor_state.cpp
+        editor/test_editor_terrain.cpp
         editor/test_editor_camera.cpp
         editor/test_editor_ui.cpp)
     target_link_libraries(splitter_tests PRIVATE Splitter::Editor splitter_imgui)

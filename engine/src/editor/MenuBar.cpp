@@ -6,6 +6,8 @@
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
+#include <algorithm>
+
 namespace splitter::editor {
 
 namespace {
@@ -26,6 +28,13 @@ Splines (select one first)
   Delete              Remove the selected point
   Esc                 Back to the whole spline
   Alt (drag handle)   Move one Bezier handle without the other
+
+Terrain (select one first, then a brush in the Inspector)
+  Drag                Use the brush
+  Ctrl+drag           The opposite: lower, wipe, close, or remove
+  Shift+drag          Smooth
+  [ and ]             Smaller and larger brush
+  Esc                 Put the brush away
 
 Scene view, 2D:  middle or right drag pans, wheel zooms
 Scene view, 3D:  right drag orbits, right drag + WASD/QE flies,
@@ -61,12 +70,13 @@ void playControls(Context& ctx) {
 
 void gizmoControls(Context& ctx) {
     auto modeButton = [&](const char* label, GizmoOp op) {
-        const bool active = ctx.gizmo == op;
+        const bool active = ctx.gizmo == op && !brushActive(ctx);
         if (active) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
         }
         if (ImGui::Button(label)) {
             ctx.gizmo = op;
+            ctx.brush.tool = BrushTool::None;
         }
         if (active) {
             ImGui::PopStyleColor();
@@ -138,6 +148,12 @@ void drawMenuBar(Context& ctx) {
             const Vec3 at = ctx.is3D() ? ctx.camera3D.focus
                                        : Vec3{ctx.camera2D.center.x, ctx.camera2D.center.y, 0.0f};
             ed.addComponent(ed.createEntity("spline", at), "Spline");
+        }
+        if (ctx.is3D() && ImGui::MenuItem("New Terrain...", nullptr, false, !playing)) {
+            ctx.openNewTerrain = true;
+        }
+        if (ctx.is3D() && ImGui::MenuItem("Scatter Prefabs", nullptr, false, !playing)) {
+            ctx.brush.tool = BrushTool::Scatter;
         }
         const bool selected = ed.selected() != kNullEntity;
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, selected)) {
@@ -222,6 +238,17 @@ void handleShortcuts(Context& ctx) {
         ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) {
         ed.redo();
     }
+    if (brushActive(ctx)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) {
+            ctx.brush.radius = std::max(ctx.brush.radius / 1.15f, 0.1f);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) {
+            ctx.brush.radius = std::min(ctx.brush.radius * 1.15f, 500.0f);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ctx.brush.tool = BrushTool::None;
+        }
+    }
     const Entity selected = ed.selected();
     if (selected != kNullEntity) {
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
@@ -241,12 +268,15 @@ void handleShortcuts(Context& ctx) {
         }
         if (ImGui::IsKeyPressed(ImGuiKey_W, false)) {
             ctx.gizmo = GizmoOp::Move;
+            ctx.brush.tool = BrushTool::None;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
             ctx.gizmo = GizmoOp::Rotate;
+            ctx.brush.tool = BrushTool::None;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
             ctx.gizmo = GizmoOp::Scale;
+            ctx.brush.tool = BrushTool::None;
         }
     }
 }
@@ -265,11 +295,17 @@ void drawPopups(Context& ctx) {
         ctx.fileError.clear();
         ImGui::OpenPopup("New Scene");
     }
+    if (ctx.openNewTerrain) {
+        ctx.openNewTerrain = false;
+        ctx.pathInput = "terrain/ground.terrain.json";
+        ctx.fileError.clear();
+        ImGui::OpenPopup("New Terrain");
+    }
     if (ctx.pending) {
         ImGui::OpenPopup("Unsaved Changes");
     }
 
-    auto pathPopup = [&](const char* title, const char* action, auto&& run) {
+    auto pathPopup = [&](const char* title, const char* action, auto&& run, auto&& more) {
         if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             return;
         }
@@ -280,6 +316,7 @@ void drawPopups(Context& ctx) {
         }
         const bool enter =
             ImGui::InputText("##path", &ctx.pathInput, ImGuiInputTextFlags_EnterReturnsTrue);
+        more();
         if (!ctx.fileError.empty()) {
             ImGui::TextColored({1.0f, 0.45f, 0.4f, 1.0f}, "%s", ctx.fileError.c_str());
         }
@@ -295,8 +332,26 @@ void drawPopups(Context& ctx) {
         }
         ImGui::EndPopup();
     };
-    pathPopup("Save Scene As", "Save",
-              [&](const std::string& path, std::string* error) { return ed.saveAs(path, error); });
+    const auto nothingMore = [] {};
+    pathPopup(
+        "Save Scene As", "Save",
+        [&](const std::string& path, std::string* error) { return ed.saveAs(path, error); },
+        nothingMore);
+    pathPopup(
+        "New Terrain", "Create",
+        [&](const std::string& path, std::string* error) {
+            const int cells = ctx.newTerrainCells;
+            return ed.createTerrain(path, cells, cells, ctx.newTerrainCellSize, {}, error).valid();
+        },
+        [&] {
+            ImGui::InputInt("cells along a side", &ctx.newTerrainCells, 32, 128);
+            ImGui::InputFloat("meters per cell", &ctx.newTerrainCellSize, 0.25f, 1.0f, "%.2f");
+            ctx.newTerrainCells = std::clamp(ctx.newTerrainCells, 1, TerrainData::kMaxCells);
+            ctx.newTerrainCellSize = std::max(ctx.newTerrainCellSize, 0.01f);
+            const double side =
+                static_cast<double>(ctx.newTerrainCellSize) * ctx.newTerrainCells;
+            ImGui::TextDisabled("%.0f x %.0f m", side, side);
+        });
     pathPopup("New Scene", "Create", [&](const std::string& path, std::string* error) {
         if (!ed.newScene(path, error)) {
             return false;
@@ -304,7 +359,7 @@ void drawPopups(Context& ctx) {
         ctx.camera2D.matchSceneCamera(ctx.game->world());
         ctx.camera3D.matchSceneCamera(ctx.game->world());
         return true;
-    });
+    }, nothingMore);
 
     if (ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("'%s' has unsaved changes.",

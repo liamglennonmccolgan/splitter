@@ -137,7 +137,9 @@ if(SPLITTER_BUILD_EDITOR)
         src/editor/Editor.cpp
         src/editor/MenuBar.cpp
         src/editor/ScenePanel.cpp
+        src/editor/EditorTerrain.cpp
         src/editor/SplineTool.cpp
+        src/editor/TerrainTool.cpp
         src/editor/HierarchyPanel.cpp
         src/editor/InspectorPanel.cpp
         src/editor/FieldWidgets.cpp

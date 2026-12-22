@@ -190,7 +190,7 @@ TEST_CASE("foliage follows its mask and rules, and an edit moves only what is ne
     }
     CHECK(everywhere == doctest::Approx(4.0 * 64 * 64).epsilon(0.02));
     grass.mask = "meadow";
-    grass.avoid = "path";
+    grass.avoid = {"path"};
     const auto copies = foliageOn(data, grass, -1, 0, 0);
     CHECK(copies.size() > 200);
     for (const FoliageCopy& c : copies) {
@@ -323,7 +323,7 @@ TEST_CASE("solid foliage blocks bodies wherever its copies stand") {
     };
     CHECK(standing() == static_cast<std::ptrdiff_t>(copies.size()));
     // Cut down the ones in the middle.
-    f.avoid = "cleared";
+    f.avoid = {"cleared"};
     land.edit([](TerrainData& data) {
         terrain::paint(data, "cleared", {{0, 0}, 20.0f, 1.0f}, 1.0f, 1.0f);
     });

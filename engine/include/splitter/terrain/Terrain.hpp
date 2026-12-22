@@ -65,8 +65,8 @@ struct TerrainLayer {
 struct Foliage {
     /// Where it grows: denser where the mask is stronger. Empty: everywhere.
     std::string mask;
-    /// A mask that keeps it away (a path).
-    std::string avoid;
+    /// Masks that keep it away (paths, mud).
+    std::vector<std::string> avoid;
     /// Copies per square meter at full strength.
     float density = 1.0f;
     /// Smallest and largest size.
