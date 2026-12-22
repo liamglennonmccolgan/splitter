@@ -290,6 +290,9 @@ struct BodyRecord {
     Quat rotation;
     Vec3 velocity;
     std::vector<TileShape> tiles;
+    /// The ground a terrain's tiles were made from (sharing its samples), and its hole mask.
+    std::optional<TerrainData> ground;
+    int holes = -1;
     bool seen = false;
 };
 
@@ -360,6 +363,7 @@ struct PhysicsWorld::Impl {
             bi.DestroyBody(record.id);
         }
         bodies.clear();
+        terrains.clear();
         contacts.clear();
     }
 
@@ -560,6 +564,10 @@ struct PhysicsWorld::Impl {
             if (plant == nullptr) {
                 return nullptr;
             }
+        }
+        if (foliage == nullptr) {
+            record.ground = data;
+            record.holes = holes;
         }
         const auto count =
             static_cast<std::size_t>(data.tilesX()) * static_cast<std::size_t>(data.tilesZ());
@@ -864,14 +872,52 @@ struct PhysicsWorld::Impl {
             record.position = t.position;
             record.rotation = t.rotation;
         }
+        terrains.clear();
         for (auto it = bodies.begin(); it != bodies.end();) {
             if (!it->second.seen) {
                 removeBody(it->second);
                 it = bodies.erase(it);
             } else {
+                if (it->second.ground && !it->second.key.collider.trigger) {
+                    terrains.push_back(it->first);
+                }
                 ++it;
             }
         }
+    }
+
+    /// The nearest solid terrain along a ray. Jolt's own ray test lets a ray
+    /// aimed exactly at the line between two triangles of a height field slip
+    /// through; TerrainData's does not.
+    [[nodiscard]] std::optional<RayHit> raycastGround(Vec3 origin, Vec3 direction,
+                                                      float maxDistance, JPH::BodyID ignore) const {
+        std::optional<RayHit> best;
+        for (const std::uint64_t bits : terrains) {
+            const BodyRecord& record = bodies.at(bits);
+            const Vec3 scale = record.key.scale;
+            if (record.id == ignore || scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f) {
+                continue;
+            }
+            JPH::RVec3 position;
+            JPH::Quat rotation;
+            system.GetBodyInterface().GetPositionAndRotation(record.id, position, rotation);
+            const Mat4 toWorld = Mat4::trs(fromJolt(position), fromJolt(rotation), scale) *
+                                 Mat4::translation(record.key.collider.offset);
+            const Mat4 toLocal = inverse(toWorld);
+            // The local direction is not normalized, so distances stay in world meters.
+            const Ray local{transformPoint(toLocal, origin),
+                            transformDirection(toLocal, direction)};
+            const auto t =
+                record.ground->raycast(local, best ? best->distance : maxDistance, record.holes);
+            if (t) {
+                const Vec3 at = local.at(*t);
+                best = RayHit{Entity::fromBits(bits), origin + direction * *t,
+                              normalize(transformDirection(transpose(toLocal),
+                                                           record.ground->normalAt(at.x, at.z))),
+                              *t};
+            }
+        }
+        return best;
     }
 
     void stepCharacters(World& world, float dt) {
@@ -1025,6 +1071,8 @@ struct PhysicsWorld::Impl {
     std::unique_ptr<JPH::JobSystem> jobs;
     JPH::PhysicsSystem system;
     std::unordered_map<std::uint64_t, BodyRecord> bodies;
+    /// Which of those are terrain that rays can hit.
+    std::vector<std::uint64_t> terrains;
     std::unordered_map<std::uint64_t, CharacterRecord> characters;
     std::vector<std::tuple<JPH::BodyID, Vec3, Quat>> pendingKinematic;
     std::vector<ContactEvent> contacts;
@@ -1082,11 +1130,18 @@ std::optional<RayHit> PhysicsWorld::raycast(Vec3 origin, Vec3 direction, float m
     JPH::RayCastResult result;
     const SolidBodyFilter filter(ignoreId);
     const JPH::PhysicsSystem& system = m_impl->system;
-    if (!system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter)) {
+    const bool found = system.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter);
+    RayHit hit;
+    hit.distance = found ? result.mFraction * maxDistance : maxDistance;
+    // Closer by less than this is the same ground, which Jolt rounds to millimeters.
+    constexpr float kSame = 0.01f;
+    const float reach = found ? hit.distance - kSame : maxDistance;
+    if (const auto ground = m_impl->raycastGround(origin, dir, reach, ignoreId)) {
+        return ground;
+    }
+    if (!found) {
         return std::nullopt;
     }
-    RayHit hit;
-    hit.distance = result.mFraction * maxDistance;
     hit.point = origin + dir * hit.distance;
     const JPH::BodyLockRead lock(system.GetBodyLockInterface(), result.mBodyID);
     if (lock.Succeeded()) {

@@ -1224,7 +1224,9 @@ shrinks them away over the last fifth of `drawDistance`.
 
 **Collision.** Each tile is a Jolt `HeightFieldShape` in a compound, on the same
 triangles as the drawn full-detail ground. An edit swaps the shapes of changed
-tiles in place and wakes the bodies on them. Solid foliage is a compound of
+tiles in place and wakes the bodies on them. Rays are also tested against
+`TerrainData` itself, because Jolt lets one aimed exactly at the line between two
+triangles through, and a click there would be lost. Solid foliage is a compound of
 scaled copies of the entity's collider, also by tile.
 
 **Limits.** Steep cliffs stretch their texture, since it comes from above.

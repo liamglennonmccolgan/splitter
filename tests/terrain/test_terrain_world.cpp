@@ -295,6 +295,47 @@ TEST_CASE("the solid surface is the one asked about, on a moved, turned, scaled 
     CHECK(misses == 0);
 }
 
+TEST_CASE("no ray slips between the triangles of solid terrain") {
+    Land land("terrain-seams");
+    PhysicsWorld physics;
+    physics.step(land.world, kDt);
+    int cast = 0;
+    int missed = 0;
+    // Aimed exactly at grid corners and edges, tile borders (x and z of 0)
+    // among them, and along the grid's lines and diagonals.
+    for (const Vec3 toward : {Vec3{-1, -1, -1}, Vec3{0, -1, 0}, Vec3{-1, -1, 0}, Vec3{0, -1, -1},
+                              Vec3{1, -1, -1}, Vec3{-0.3f, -1, 0.7f}}) {
+        const Vec3 direction = normalize(toward);
+        for (int x = -16; x <= 16; ++x) {
+            for (int z = -16; z <= 16; ++z) {
+                for (const float height : {13.38f, 16.45f, 23.1f}) {
+                    const Vec3 at{static_cast<float>(x) * 0.5f, 0.0f, static_cast<float>(z) * 0.5f};
+                    const Vec3 from = at + direction * (height / direction.y);
+                    const auto hit = physics.raycast(from, direction, 500.0f);
+                    ++cast;
+                    missed += !hit || hit->entity != land.ground ||
+                              distance(hit->point, at) > 0.02f || hit->normal.y < 0.99f;
+                }
+            }
+        }
+    }
+    CHECK(cast == 6 * 33 * 33 * 3);
+    CHECK(missed == 0);
+
+    // What stands on the ground, or under a hole in it, is still hit first.
+    const Entity ball = ballAt(land.world, {4.0f, 0.5f, 4.0f});
+    land.edit([](TerrainData& data) {
+        terrain::paint(data, "holes", {{-8.0f, -8.0f}, 3.0f, 1.0f}, 1.0f, 1.0f);
+    });
+    land.world.get<Terrain>(land.ground)->holes = "holes";
+    physics.step(land.world, kDt);
+    const auto top = physics.raycast({4.0f, 10.0f, 4.0f}, {0, -1, 0}, 100.0f);
+    REQUIRE(top.has_value());
+    CHECK(top->entity == ball);
+    CHECK_FALSE(physics.raycast({-8.0f, 10.0f, -8.0f}, {0, -1, 0}, 100.0f).has_value());
+    CHECK_FALSE(physics.raycast({4.0f, 10.0f, 0.0f}, {0, -1, 0}, 100.0f, land.ground).has_value());
+}
+
 TEST_CASE("solid foliage blocks bodies wherever its copies stand") {
     Land land("terrain-trees");
     const Entity trees = land.child("trees");
