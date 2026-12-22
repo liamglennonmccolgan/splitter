@@ -130,7 +130,7 @@ TEST_CASE("tilemap colliders make every solid tile solid") {
     CHECK(world.get<Transform2D>(onBump)->position.y < 1.5f);
 }
 
-TEST_CASE("2D ray casts skip triggers and the ignored entity; triggers see bodies") {
+TEST_CASE("2D ray casts skip triggers and the ignored entity, triggers see bodies") {
     World world;
     PhysicsWorld2D physics;
     const Entity floor = ground(world);

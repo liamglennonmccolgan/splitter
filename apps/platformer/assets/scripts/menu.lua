@@ -8,6 +8,19 @@ local function setOpen(self, open)
   game.setTimeScale(open and 0 or 1) -- time stops while the menu is open
 end
 
+-- The controls screen; nil in games saved before it existed.
+local function controlsVisible()
+  local controls = world.find("controls")
+  return controls and world.get(controls, "UiDocument").visible
+end
+
+local function showControls(self, show)
+  local controls = world.find("controls")
+  if not controls then return end
+  world.set(controls, "UiDocument", {visible = show})
+  world.set(self.entity, "UiDocument", {visible = not show})
+end
+
 local SLOT = "quicksave"
 
 local function refreshLoadButton(self)
@@ -23,7 +36,9 @@ function Menu:start()
 end
 
 function Menu:update(dt)
-  if input.pressed("menu") then
+  if input.pressed("menu") and controlsVisible() then
+    showControls(self, false) -- back out one screen at a time
+  elseif input.pressed("menu") then
     setOpen(self, not world.get(self.entity, "UiDocument").visible)
   end
   if input.pressed("quicksave") then
@@ -45,6 +60,8 @@ function Menu:onUi(event)
     refreshLoadButton(self)
   elseif event.type == "click" and event.id == "load" and save.exists(SLOT) then
     save.loadGame(SLOT) -- the saved world (menu closed) replaces this one
+  elseif event.type == "click" and event.id == "controls" then
+    showControls(self, true)
   elseif event.type == "click" and event.id == "restart" then
     game.setTimeScale(1)
     scene.load(scene.current())

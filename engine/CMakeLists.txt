@@ -9,6 +9,7 @@ add_library(splitter_engine
     # platform
     src/platform/FileSystem.cpp
     src/platform/Input.cpp
+    src/platform/InputBindings.cpp
     # ecs
     src/ecs/World.cpp
     src/ecs/Hierarchy.cpp
@@ -70,6 +71,7 @@ add_library(splitter_engine
     # runtime
     src/runtime/Game.cpp
     src/runtime/GameAudio.cpp
+    src/runtime/GameInput.cpp
     src/runtime/GameNdim.cpp
     src/runtime/SaveStore.cpp
     # kits

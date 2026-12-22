@@ -216,7 +216,7 @@ TEST_CASE("particles move by speed, gravity, and drag, and follow curves over li
     CHECK(streak.stretch.y == doctest::Approx(0.1f + 10.0f * 0.05f));
 }
 
-TEST_CASE("shapes place and aim particles; local space follows the emitter") {
+TEST_CASE("shapes place and aim particles, local space follows the emitter") {
     Fixture f("particles-shapes");
     f.files["sphere.json"] = R"({"bursts": [{"count": 200}], "lifetime": 1, "speed": 0,
         "shape": {"type": "sphere", "radius": 2, "surface": true}})";
@@ -289,7 +289,7 @@ TEST_CASE("particles bounce off a plane or the world, or die on contact") {
     }
 }
 
-TEST_CASE("finished one-shots remove their entity; orphaned particles finish their lives") {
+TEST_CASE("finished one-shots remove their entity, orphaned particles finish their lives") {
     Fixture f("particles-lifetime");
     f.files["pop.json"] = R"({"loop": false, "duration": 0.1, "bursts": [{"count": 4}],
         "lifetime": 0.5})";
@@ -339,7 +339,7 @@ TEST_CASE("the same seed and steps give the same particles") {
     }
 }
 
-TEST_CASE("3D particles are submitted in batches; 2D particles become screen triangles") {
+TEST_CASE("3D particles are submitted in batches, 2D particles become screen triangles") {
     Fixture f("particles-draw");
     f.files["sparks.json"] = R"({"bursts": [{"count": 6}], "lifetime": 1, "blend": "additive",
         "emissive": 4})";

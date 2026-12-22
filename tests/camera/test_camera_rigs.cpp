@@ -19,7 +19,7 @@ ActionMap actions(std::initializer_list<std::pair<const char*, const char*>> lis
 }
 } // namespace
 
-TEST_CASE("first-person look turns with the mouse and clamps pitch; flying moves") {
+TEST_CASE("first-person look turns with the mouse and clamps pitch, flying moves") {
     World world;
     Input input;
     input.setActionMap(actions({{"moveForward", "Key:W"}}));

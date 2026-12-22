@@ -1,11 +1,9 @@
 # Splitter handoff for Claude
 
-**Update, 2026-12-22:** the reverb work is on GitHub as draft
-[PR #34](https://github.com/liamglennonmccolgan/splitter/pull/34), rebuilt
-and tested on Linux and web. What remains is a listening check, marking it
-ready (which runs Windows and macOS) and Liam's merge. The steps under
-"Finish Step 6" are kept for reference; steps 3 to 5 are otherwise done.
-Liam merges PRs himself.
+**Superseded.** Reverb merged in
+[PR #34](https://github.com/liamglennonmccolgan/splitter/pull/34) and step 6 is
+complete. [HANDOFF.md](HANDOFF.md) has the current state; this file remains as
+the record of how step 6 was finished.
 
 ## Where to start
 

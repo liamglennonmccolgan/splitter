@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 
 namespace test {
@@ -13,11 +14,22 @@ inline std::string sourceDir() {
     return SPLITTER_SOURCE_DIR;
 }
 
+/// Different in every test process, so tests that CTest runs at the same time
+/// never share (and wipe) each other's folders.
+inline const std::string& processTag() {
+    static const std::string tag = [] {
+        std::random_device random;
+        return std::to_string(random()) + "-" + std::to_string(random());
+    }();
+    return tag;
+}
+
 /// A fresh, empty directory under the system temp folder, removed on destruction.
 class TempDir {
 public:
     explicit TempDir(const std::string& name)
-        : m_path(std::filesystem::temp_directory_path() / ("splitter-test-" + name)) {
+        : m_path(std::filesystem::temp_directory_path() /
+                 ("splitter-test-" + processTag() + "-" + name)) {
         std::filesystem::remove_all(m_path);
         std::filesystem::create_directories(m_path);
     }

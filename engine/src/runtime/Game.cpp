@@ -235,6 +235,8 @@ bool Game::onStart() {
 
     if (!m_settings.inputMap.empty()) {
         loadInputMap();
+        m_bindingsPending = true;
+        loadSavedBindings();
         if (m_settings.hotReload) {
             m_inputWatch = m_assets.watch(m_settings.inputMap, [this] { loadInputMap(); });
         }
@@ -284,23 +286,6 @@ std::vector<MeshData> Game::loadMeshParts(std::string_view name) {
     return parts;
 }
 
-bool Game::loadInputMap() {
-    const auto text = m_assets.readText(m_settings.inputMap);
-    if (!text) {
-        return false;
-    }
-    std::string error;
-    auto map = ActionMap::fromJson(*text, &error);
-    if (!map) {
-        log::error("{}: {}", m_settings.inputMap, error);
-        return false;
-    }
-    m_input.setActionMap(std::move(*map));
-    log::info("Loaded input map '{}' ({} actions)", m_settings.inputMap,
-              m_input.actionMap().actions.size());
-    return true;
-}
-
 bool Game::loadScene(std::string_view assetPath) {
     const std::string path(assetPath);
     const auto text = m_assets.readText(path);
@@ -327,6 +312,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
         }
     }
     resetSpatialAudio();
+    m_input.cancelCapture(); // the script that was waiting for it is gone
     m_world.clear();
     m_scripts->reset();
     m_uiRects.clear();
@@ -612,8 +598,7 @@ void Game::bindEngineScripts() {
     });
     m_scripts->bind("game", "timeScale",
                     [this](ScriptCall& call) { call.push(static_cast<double>(m_timeScale)); });
-    m_scripts->bind("input", "captureMouse",
-                    [this](ScriptCall& call) { setMouseCaptured(call.boolean(1)); });
+    bindInputScripts();
 }
 
 const Model* Game::animatedModel(Entity e) {
@@ -1226,6 +1211,7 @@ void Game::onUpdate(double delta) {
     if (!m_inFixedStep) {
         applyPendingSave();
     }
+    loadSavedBindings();
     m_mixer.pumpStreams();
     if (!m_audioDevice.isOpen()) {
         // No device (headless or no sound card): advance sounds on the game
@@ -1333,6 +1319,10 @@ void Game::onPlatformEvent(const SDL_Event& event) {
         if (tool->onEvent(*this, copy)) {
             return;
         }
+    }
+    if (m_input.wantsForCapture(copy)) {
+        m_input.handleEvent(copy); // rebinding: the press is not for the UI
+        return;
     }
     if (m_ui && m_ui->processEvent(copy)) {
         // The UI used it. Releases still reach the game so no key or button sticks.

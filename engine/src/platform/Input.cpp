@@ -1,6 +1,6 @@
 #include "splitter/platform/Input.hpp"
 
-#include "json/Json.hpp"
+#include "platform/Scancodes.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -10,93 +10,6 @@
 namespace splitter {
 
 namespace {
-
-// clang-format off
-constexpr std::array<std::string_view, static_cast<std::size_t>(Key::Count)> kKeyNames = {
-    "Unknown",
-    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
-    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-    "Space", "Enter", "Escape", "Tab", "Backspace",
-    "Left", "Right", "Up", "Down",
-    "LeftShift", "RightShift", "LeftCtrl", "RightCtrl", "LeftAlt", "RightAlt",
-    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
-};
-
-constexpr std::array<std::string_view, static_cast<std::size_t>(GamepadButton::Count)>
-    kButtonNames = {
-        "South", "East", "West", "North",
-        "Back", "Guide", "Start",
-        "LeftStick", "RightStick", "LeftShoulder", "RightShoulder",
-        "DpadUp", "DpadDown", "DpadLeft", "DpadRight",
-};
-
-constexpr std::array<std::string_view, static_cast<std::size_t>(GamepadAxis::Count)> kAxisNames = {
-    "LeftX", "LeftY", "RightX", "RightY", "LeftTrigger", "RightTrigger",
-};
-// clang-format on
-
-constexpr std::array<std::string_view, static_cast<std::size_t>(MouseButton::Count)> kMouseNames = {
-    "Left", "Right", "Middle", "X1", "X2",
-};
-
-template <typename Enum, std::size_t N>
-std::optional<Enum> lookup(const std::array<std::string_view, N>& names, std::string_view name) {
-    for (std::size_t i = 0; i < N; ++i) {
-        if (names[i] == name) {
-            return static_cast<Enum>(i);
-        }
-    }
-    return std::nullopt;
-}
-
-Key keyFromScancode(SDL_Scancode code) {
-    if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z) {
-        return static_cast<Key>(static_cast<int>(Key::A) + (code - SDL_SCANCODE_A));
-    }
-    if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_9) {
-        return static_cast<Key>(static_cast<int>(Key::Num1) + (code - SDL_SCANCODE_1));
-    }
-    if (code >= SDL_SCANCODE_F1 && code <= SDL_SCANCODE_F12) {
-        return static_cast<Key>(static_cast<int>(Key::F1) + (code - SDL_SCANCODE_F1));
-    }
-    switch (code) {
-    case SDL_SCANCODE_0:
-        return Key::Num0;
-    case SDL_SCANCODE_SPACE:
-        return Key::Space;
-    case SDL_SCANCODE_RETURN:
-        return Key::Enter;
-    case SDL_SCANCODE_ESCAPE:
-        return Key::Escape;
-    case SDL_SCANCODE_TAB:
-        return Key::Tab;
-    case SDL_SCANCODE_BACKSPACE:
-        return Key::Backspace;
-    case SDL_SCANCODE_LEFT:
-        return Key::Left;
-    case SDL_SCANCODE_RIGHT:
-        return Key::Right;
-    case SDL_SCANCODE_UP:
-        return Key::Up;
-    case SDL_SCANCODE_DOWN:
-        return Key::Down;
-    case SDL_SCANCODE_LSHIFT:
-        return Key::LeftShift;
-    case SDL_SCANCODE_RSHIFT:
-        return Key::RightShift;
-    case SDL_SCANCODE_LCTRL:
-        return Key::LeftCtrl;
-    case SDL_SCANCODE_RCTRL:
-        return Key::RightCtrl;
-    case SDL_SCANCODE_LALT:
-        return Key::LeftAlt;
-    case SDL_SCANCODE_RALT:
-        return Key::RightAlt;
-    default:
-        return Key::Unknown;
-    }
-}
 
 std::optional<GamepadButton> buttonFromSdl(Uint8 button) {
     switch (button) {
@@ -158,139 +71,11 @@ template <typename Enum> std::size_t idx(Enum e) {
     return static_cast<std::size_t>(e);
 }
 
+bool isWheel(MouseButton button) {
+    return button == MouseButton::WheelUp || button == MouseButton::WheelDown;
+}
+
 } // namespace
-
-std::string_view keyName(Key key) {
-    return kKeyNames[idx(key)];
-}
-std::optional<Key> keyFromName(std::string_view name) {
-    return lookup<Key>(kKeyNames, name);
-}
-std::string_view gamepadButtonName(GamepadButton b) {
-    return kButtonNames[idx(b)];
-}
-std::optional<GamepadButton> gamepadButtonFromName(std::string_view name) {
-    return lookup<GamepadButton>(kButtonNames, name);
-}
-std::string_view gamepadAxisName(GamepadAxis a) {
-    return kAxisNames[idx(a)];
-}
-std::optional<GamepadAxis> gamepadAxisFromName(std::string_view name) {
-    return lookup<GamepadAxis>(kAxisNames, name);
-}
-std::string_view mouseButtonName(MouseButton b) {
-    return kMouseNames[idx(b)];
-}
-std::optional<MouseButton> mouseButtonFromName(std::string_view name) {
-    return lookup<MouseButton>(kMouseNames, name);
-}
-
-// --- InputBinding ------------------------------------------------------------
-
-std::optional<InputBinding> InputBinding::parse(std::string_view text) {
-    const auto colon = text.find(':');
-    if (colon == std::string_view::npos) {
-        return std::nullopt;
-    }
-    const std::string_view device = text.substr(0, colon);
-    std::string_view name = text.substr(colon + 1);
-    InputBinding binding;
-    if (device == "Key") {
-        const auto key = keyFromName(name);
-        if (!key || *key == Key::Unknown) {
-            return std::nullopt;
-        }
-        binding.kind = Kind::Key;
-        binding.key = *key;
-        return binding;
-    }
-    if (device == "Pad") {
-        const auto button = gamepadButtonFromName(name);
-        if (!button) {
-            return std::nullopt;
-        }
-        binding.kind = Kind::Button;
-        binding.button = *button;
-        return binding;
-    }
-    if (device == "Mouse") {
-        const auto button = mouseButtonFromName(name);
-        if (!button) {
-            return std::nullopt;
-        }
-        binding.kind = Kind::Mouse;
-        binding.mouse = *button;
-        return binding;
-    }
-    if (device == "Axis" && !name.empty()) {
-        const char sign = name.back();
-        if (sign != '+' && sign != '-') {
-            return std::nullopt;
-        }
-        name.remove_suffix(1);
-        const auto axis = gamepadAxisFromName(name);
-        if (!axis) {
-            return std::nullopt;
-        }
-        binding.kind = Kind::Axis;
-        binding.axis = *axis;
-        binding.direction = sign == '+' ? 1.0f : -1.0f;
-        return binding;
-    }
-    return std::nullopt;
-}
-
-std::string InputBinding::toString() const {
-    switch (kind) {
-    case Kind::Key:
-        return "Key:" + std::string(keyName(key));
-    case Kind::Button:
-        return "Pad:" + std::string(gamepadButtonName(button));
-    case Kind::Axis:
-        return "Axis:" + std::string(gamepadAxisName(axis)) + (direction > 0 ? "+" : "-");
-    case Kind::Mouse:
-        return "Mouse:" + std::string(mouseButtonName(mouse));
-    }
-    return {};
-}
-
-// --- ActionMap -----------------------------------------------------------------
-
-std::optional<ActionMap> ActionMap::fromJson(std::string_view text, std::string* error) {
-    auto fail = [&](std::string message) -> std::optional<ActionMap> {
-        if (error != nullptr) {
-            *error = std::move(message);
-        }
-        return std::nullopt;
-    };
-    const auto doc = json::parse(text, error);
-    if (!doc) {
-        return std::nullopt;
-    }
-    const auto actions = doc->find("actions");
-    if (!doc->is_object() || actions == doc->end() || !actions->is_object()) {
-        return fail("input map needs an \"actions\" object");
-    }
-    ActionMap map;
-    for (const auto& [action, list] : actions->items()) {
-        if (!list.is_array()) {
-            return fail("action '" + action + "' must be a list of bindings");
-        }
-        auto& bindings = map.actions[action];
-        for (const auto& entry : list) {
-            if (!entry.is_string()) {
-                return fail("action '" + action + "' has a binding that is not a string");
-            }
-            const auto& textValue = entry.get_ref<const std::string&>();
-            const auto binding = InputBinding::parse(textValue);
-            if (!binding) {
-                return fail("action '" + action + "': unknown binding '" + textValue + "'");
-            }
-            bindings.push_back(*binding);
-        }
-    }
-    return map;
-}
 
 // --- Input -----------------------------------------------------------------------
 
@@ -305,24 +90,62 @@ void Input::apply(ButtonState& state, bool down) {
 
 void Input::setKey(Key key, bool down) {
     if (key != Key::Unknown && key != Key::Count) {
+        if (down && !m_keys[idx(key)].down &&
+            capture({.kind = InputBinding::Kind::Key, .key = key})) {
+            return;
+        }
         apply(m_keys[idx(key)], down);
     }
 }
 
 void Input::setButton(GamepadButton button, bool down) {
     if (button != GamepadButton::Count) {
+        if (down && !m_buttons[idx(button)].down &&
+            capture({.kind = InputBinding::Kind::Button, .button = button})) {
+            return;
+        }
         apply(m_buttons[idx(button)], down);
     }
 }
 
 void Input::setAxis(GamepadAxis axis, float value) {
-    if (axis != GamepadAxis::Count) {
-        m_axes[idx(axis)] = std::clamp(value, -1.0f, 1.0f);
+    if (axis == GamepadAxis::Count) {
+        return;
     }
+    AxisState& state = m_axes[idx(axis)];
+    if (state.swallowed) {
+        // The push that was captured does nothing until the stick is let go.
+        if (std::abs(value) >= deadZone) {
+            return;
+        }
+        state.swallowed = false;
+    }
+    value = std::clamp(value, -1.0f, 1.0f);
+    for (const float direction : {-1.0f, 1.0f}) {
+        // Pressed past half way, released a little below it, so a stick held
+        // near the threshold does not flicker.
+        ButtonState& side = direction > 0 ? state.positive : state.negative;
+        const float strength = axisStrength(value * direction);
+        const bool down = strength > (side.down ? 0.4f : 0.5f);
+        if (down && !side.down &&
+            capture({.kind = InputBinding::Kind::Axis, .axis = axis, .direction = direction})) {
+            apply(state.negative, false);
+            apply(state.positive, false);
+            state.value = 0.0f;
+            state.swallowed = true;
+            return;
+        }
+        apply(side, down);
+    }
+    state.value = value;
 }
 
 void Input::setMouseButton(MouseButton button, bool down) {
     if (button != MouseButton::Count) {
+        if (down && !m_mouse[idx(button)].down &&
+            capture({.kind = InputBinding::Kind::Mouse, .mouse = button})) {
+            return;
+        }
         apply(m_mouse[idx(button)], down);
     }
 }
@@ -336,6 +159,15 @@ void Input::addMouseMotion(Vec2 pixels) {
 }
 
 void Input::addWheel(float amount) {
+    if (amount != 0.0f) {
+        const MouseButton notch = amount > 0 ? MouseButton::WheelUp : MouseButton::WheelDown;
+        if (capture({.kind = InputBinding::Kind::Mouse, .mouse = notch})) {
+            return;
+        }
+        // A notch is a press and a release in one step.
+        ButtonState& state = m_mouse[idx(notch)];
+        state.pressed = state.released = true;
+    }
     m_wheel += amount;
 }
 
@@ -348,6 +180,10 @@ void Input::endStep() {
     }
     for (auto& state : m_mouse) {
         state.pressed = state.released = false;
+    }
+    for (auto& state : m_axes) {
+        state.positive.pressed = state.positive.released = false;
+        state.negative.pressed = state.negative.released = false;
     }
     m_mouseDelta = {};
     m_wheel = 0.0f;
@@ -363,7 +199,106 @@ void Input::releaseAll() {
     for (auto& state : m_mouse) {
         apply(state, false);
     }
-    m_axes.fill(0.0f);
+    for (auto& state : m_axes) {
+        apply(state.positive, false);
+        apply(state.negative, false);
+        state.value = 0.0f;
+    }
+}
+
+// --- Rebinding -------------------------------------------------------------------
+
+void Input::beginCapture(CaptureDevices devices) {
+    m_capture = devices;
+    m_captured.reset();
+}
+
+void Input::cancelCapture() {
+    m_capture.reset();
+    m_captured.reset();
+}
+
+std::optional<InputBinding> Input::takeCaptured() {
+    return std::exchange(m_captured, std::nullopt);
+}
+
+bool Input::accepts(InputBinding::Kind kind) const {
+    if (!m_capture) {
+        return false;
+    }
+    switch (kind) {
+    case InputBinding::Kind::Key:
+        return m_capture->keyboard;
+    case InputBinding::Kind::Mouse:
+        return m_capture->mouse;
+    case InputBinding::Kind::Button:
+    case InputBinding::Kind::Axis:
+        return m_capture->gamepad;
+    }
+    return false;
+}
+
+bool Input::capture(const InputBinding& binding) {
+    if (!accepts(binding.kind)) {
+        return false;
+    }
+    m_capture.reset();
+    m_captured = binding;
+    return true;
+}
+
+bool Input::wantsForCapture(const SDL_Event& event) const {
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+        return accepts(InputBinding::Kind::Key);
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_WHEEL:
+        return accepts(InputBinding::Kind::Mouse);
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        return accepts(InputBinding::Kind::Button);
+    default:
+        return false;
+    }
+}
+
+void Input::setActionMap(ActionMap map) {
+    m_defaults = map;
+    m_map = std::move(map);
+}
+
+bool Input::setBindings(std::string_view action, std::vector<InputBinding> bindings) {
+    const auto it = m_map.actions.find(action);
+    if (it == m_map.actions.end()) {
+        return false;
+    }
+    it->second = std::move(bindings);
+    return true;
+}
+
+void Input::resetBindings() {
+    m_map = m_defaults;
+}
+
+bool Input::resetBindings(std::string_view action) {
+    const auto it = m_defaults.actions.find(action);
+    return it != m_defaults.actions.end() && setBindings(action, it->second);
+}
+
+ActionMap Input::changedBindings() const {
+    ActionMap changed;
+    for (const auto& [action, bindings] : m_map.actions) {
+        if (bindings != m_defaults.actions.at(action)) {
+            changed.actions[action] = bindings;
+        }
+    }
+    return changed;
+}
+
+void Input::applyBindings(const ActionMap& changes) {
+    for (const auto& [action, bindings] : changes.actions) {
+        setBindings(action, bindings); // actions the game no longer has are skipped
+    }
 }
 
 bool Input::handleEvent(const SDL_Event& event) {
@@ -432,7 +367,7 @@ bool Input::buttonDown(GamepadButton button) const {
     return m_buttons[idx(button)].down;
 }
 float Input::axis(GamepadAxis a) const {
-    return m_axes[idx(a)];
+    return m_axes[idx(a)].value;
 }
 bool Input::mouseDown(MouseButton button) const {
     return m_mouse[idx(button)].down;
@@ -449,6 +384,15 @@ const std::vector<InputBinding>* Input::bindings(std::string_view action) const 
     return it == m_map.actions.end() ? nullptr : &it->second;
 }
 
+float Input::axisStrength(float value) const {
+    return value < deadZone ? 0.0f : (value - deadZone) / (1.0f - deadZone);
+}
+
+const Input::ButtonState& Input::axisSide(const InputBinding& binding) const {
+    const AxisState& state = m_axes[idx(binding.axis)];
+    return binding.direction > 0 ? state.positive : state.negative;
+}
+
 float Input::bindingValue(const InputBinding& binding) const {
     switch (binding.kind) {
     case InputBinding::Kind::Key:
@@ -456,14 +400,12 @@ float Input::bindingValue(const InputBinding& binding) const {
     case InputBinding::Kind::Button:
         return buttonDown(binding.button) ? 1.0f : 0.0f;
     case InputBinding::Kind::Mouse:
-        return mouseDown(binding.mouse) ? 1.0f : 0.0f;
-    case InputBinding::Kind::Axis: {
-        const float v = axis(binding.axis) * binding.direction;
-        if (v < deadZone) {
-            return 0.0f;
-        }
-        return (v - deadZone) / (1.0f - deadZone);
-    }
+        // A wheel notch has no "held" state; it counts as down for its step.
+        return mouseDown(binding.mouse) || (isWheel(binding.mouse) && mousePressed(binding.mouse))
+                   ? 1.0f
+                   : 0.0f;
+    case InputBinding::Kind::Axis:
+        return axisStrength(axis(binding.axis) * binding.direction);
     }
     return 0.0f;
 }
@@ -473,8 +415,9 @@ bool Input::actionDown(std::string_view action) const {
     if (list == nullptr) {
         return false;
     }
-    return std::any_of(list->begin(), list->end(),
-                       [&](const InputBinding& b) { return bindingValue(b) > 0.5f; });
+    return std::any_of(list->begin(), list->end(), [&](const InputBinding& b) {
+        return b.kind == InputBinding::Kind::Axis ? axisSide(b).down : bindingValue(b) > 0.5f;
+    });
 }
 
 bool Input::actionPressed(std::string_view action) const {
@@ -485,7 +428,8 @@ bool Input::actionPressed(std::string_view action) const {
     return std::any_of(list->begin(), list->end(), [&](const InputBinding& b) {
         return (b.kind == InputBinding::Kind::Key && m_keys[idx(b.key)].pressed) ||
                (b.kind == InputBinding::Kind::Button && m_buttons[idx(b.button)].pressed) ||
-               (b.kind == InputBinding::Kind::Mouse && m_mouse[idx(b.mouse)].pressed);
+               (b.kind == InputBinding::Kind::Mouse && m_mouse[idx(b.mouse)].pressed) ||
+               (b.kind == InputBinding::Kind::Axis && axisSide(b).pressed);
     });
 }
 
@@ -497,7 +441,8 @@ bool Input::actionReleased(std::string_view action) const {
     return std::any_of(list->begin(), list->end(), [&](const InputBinding& b) {
         return (b.kind == InputBinding::Kind::Key && m_keys[idx(b.key)].released) ||
                (b.kind == InputBinding::Kind::Button && m_buttons[idx(b.button)].released) ||
-               (b.kind == InputBinding::Kind::Mouse && m_mouse[idx(b.mouse)].released);
+               (b.kind == InputBinding::Kind::Mouse && m_mouse[idx(b.mouse)].released) ||
+               (b.kind == InputBinding::Kind::Axis && axisSide(b).released);
     });
 }
 

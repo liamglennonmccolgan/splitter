@@ -30,6 +30,7 @@ add_executable(splitter_tests
     runtime/test_game_nav.cpp
     runtime/test_game_tools.cpp
     runtime/test_save_games.cpp
+    runtime/test_rebinding.cpp
     runtime/test_hierarchy_game.cpp
     runtime/test_animation_game.cpp
     runtime/test_animation_graph_game.cpp
@@ -47,6 +48,7 @@ add_executable(splitter_tests
     apps/test_crpg_sample.cpp
     apps/test_rts_sample.cpp
 )
+
 target_link_libraries(splitter_tests PRIVATE Splitter::Engine doctest::doctest nlohmann_json::nlohmann_json)
 # Tests may use the engine's private helpers (engine/src) and the sample game.
 target_include_directories(splitter_tests PRIVATE
@@ -75,6 +77,16 @@ if(TARGET splitter_editor)
         editor/test_editor_ui.cpp)
     target_link_libraries(splitter_tests PRIVATE Splitter::Editor splitter_imgui)
 endif()
+
+# CTest gets test names through CMake lists, where a semicolon splits one test
+# into two filters that match nothing and "pass".
+get_target_property(test_sources splitter_tests SOURCES)
+foreach(source IN LISTS test_sources)
+    file(STRINGS ${source} bad_names REGEX "TEST_CASE\\(\"[^\"]*;")
+    if(bad_names)
+        message(FATAL_ERROR "${source}: test names cannot contain ';': ${bad_names}")
+    endif()
+endforeach()
 
 # Register every doctest case as its own CTest test, so a crash names the case
 # that caused it and the others still run.
