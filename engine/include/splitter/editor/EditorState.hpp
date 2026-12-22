@@ -59,6 +59,19 @@ public:
     /// Copies the entity, its registered components, and its children (copied
     /// the same way) under the same parent, with a unique name.
     Entity duplicate(Entity entity);
+    /// A new instance of a prefab file (named after the prefab, made unique)
+    /// at `position`, with everything the prefab makes, children included.
+    /// Selects it and commits. kNullEntity, with `error` filled, if the
+    /// prefab cannot be used.
+    Entity placePrefab(std::string_view prefabPath, Vec3 position = {},
+                       std::string* error = nullptr);
+    /// Makes `entity` an instance of the prefab at `prefabPath` (empty: of
+    /// none), as setting its Prefab component's path should: the children the
+    /// old prefab made go, the new prefab's children arrive, and components
+    /// the prefab has and the entity lacks are added. What the entity already
+    /// has is kept, as its own changes to the prefab. Commits. False, with
+    /// `error` filled and nothing changed, if the prefab cannot be used.
+    bool setPrefab(Entity entity, std::string_view prefabPath, std::string* error = nullptr);
     /// Destroys the entity and its children.
     void destroy(Entity entity);
     /// Moves `child` under `parent` (kNullEntity: to the top level), keeping

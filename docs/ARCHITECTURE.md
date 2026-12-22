@@ -241,6 +241,10 @@ instance that did not override that field, and the editor keeps the link
 when it saves. Prefab files hot-reload: editing one reloads the scene.
 Scripts spawn instances with `world.spawnPrefab(path [, position])`, C++ with
 `Game::spawnPrefab`.
+In the editor, drop a prefab file from the Assets panel onto the scene view
+(or use its "Place in Scene" menu item), or set the path of an entity's
+`Prefab` component in the Inspector; either way the instance gets the
+prefab's children at once (`EditorState::placePrefab` and `setPrefab`).
 
 A prefab can have children (a house with its walls, roof, and door in
 `apps/crpg/assets/prefabs/house.json`), and so every instance gets them. An
@@ -575,6 +579,13 @@ to float only where it meets the 3D world.
   nothing else. Crossing follows the path a body took since the last step
   (`move(cell, from, to)`), so cutting a corner where cells meet enters the
   cell the body really passed into.
+  Keep every body, ground slabs included, inside its own cell: a part that
+  sticks out through a face is drawn and collides in the neighbor's space.
+  In a tesseract the cells above and below the side cells have no global y
+  of their own, so each side cell's floor is the floor of the cell below
+  too: things standing in that cell hang upside down under the side cell's
+  floor, and a slab whose top is the floor face itself fights with
+  whatever stands on the other side of it.
 - **Drawing a hyperspace.** With `rendering: "portals"` (the default), every
   cell is drawn as seen through the faces, the way light would reach the eye
   in the curved space, so nothing is missing where cells meet. `portalViews`

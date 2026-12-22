@@ -97,6 +97,10 @@ struct Context {
     std::string hierarchyFilter;
     std::string assetFilter;
     std::string componentFilter;
+    /// The selected entity's Prefab path before the field being typed in
+    /// changed it, so finishing the edit can swap the prefab's children.
+    Entity prefabEntity = kNullEntity;
+    std::string prefabPath;
     AssetEntry assets;
     double assetRescanTimer = 0.0;
     std::string selectedAsset;
@@ -138,6 +142,10 @@ void drawAssetsPanel(Context& ctx);
 void drawConsolePanel(Context& ctx);
 void drawPopups(Context& ctx);
 void handleShortcuts(Context& ctx);
+
+/// Whether an asset is a scene file (a JSON document with an "entities"
+/// list). Other JSON assets are entities: prefabs.
+bool isSceneFile(Context& ctx, const std::string& path);
 
 /// Editors for one reflected field. Returns true while the value changes;
 /// sets `committed` when an edit finishes (the moment to record undo).
