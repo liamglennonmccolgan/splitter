@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <thread>
 
 using namespace splitter;
 
@@ -212,12 +213,18 @@ TEST_CASE("RTS lockstep keeps 240 units aligned around the ridge despite unequal
     REQUIRE(blue.scripts.run("assert(c.team=='blue')"));
     REQUIRE(green.scripts.run("assert(c.team=='green')"));
     constexpr std::uint64_t turns = 70;
-    for (int i = 0; i < 3000 && (blue.session.turn() < turns || green.session.turn() < turns);
+    // Bounded by time, not by tries: a busy machine may take a while to deliver a packet.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    for (int i = 0; (blue.session.turn() < turns || green.session.turn() < turns) &&
+                    std::chrono::steady_clock::now() < deadline;
          ++i) {
+        const std::uint64_t before = blue.session.turn() + green.session.turn();
         if (blue.session.turn() < turns)
             blue.tick();
         if (i % 2 == 0 && green.session.turn() < turns)
             green.tick();
+        if (i % 2 == 0 && blue.session.turn() + green.session.turn() == before)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1)); // waiting for the other
     }
     REQUIRE(blue.session.turn() == turns);
     REQUIRE(green.session.turn() == turns);

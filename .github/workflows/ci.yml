@@ -113,6 +113,7 @@ jobs:
       # Proves a real window and renderer open on every OS, not just the headless
       # path. Linux runners have no display, so they use a virtual X server.
       - name: Windowed smoke test
+        if: success() || failure()
         # Each app gets a few minutes at most, so one that hangs is named here.
         shell: bash
         timeout-minutes: 30
