@@ -6,6 +6,7 @@
 #include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
+#include "splitter/fluid/FluidSystem.hpp"
 #include "splitter/nav/GridNav.hpp"
 #include "splitter/nav/Navigation.hpp"
 #include "splitter/ndim/Components.hpp"
@@ -17,6 +18,7 @@
 #include "splitter/render/AnimationGraph.hpp"
 #include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
+#include "splitter/render/FluidScene.hpp"
 #include "splitter/render/Model.hpp"
 #include "splitter/render/Particles.hpp"
 #include "splitter/render/RenderSystem.hpp"
@@ -145,7 +147,8 @@ Game::Game(AppConfig config, GameSettings settings)
       m_particles(std::make_unique<ParticleSystem>(m_assets)),
       m_splines(std::make_unique<SplineSystem>()),
       m_splineShapes(std::make_unique<SplineShapes2D>()),
-      m_terrains(std::make_unique<TerrainSystem>(m_assets, m_settings.hotReload)) {
+      m_terrains(std::make_unique<TerrainSystem>(m_assets, m_settings.hotReload)),
+      m_fluids(std::make_unique<FluidSystem>()), m_fluidScene(std::make_unique<FluidScene>()) {
     m_textures = std::make_unique<AssetCache<Texture>>(
         m_assets, [this](const std::string& path) -> std::optional<Texture> {
             const auto bytes = m_assets.readImage(path);
@@ -178,6 +181,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerSplineComponents(registry);
     registerSplineRenderComponents(registry);
     registerTerrainComponents(registry);
+    registerFluidComponents(registry);
     registerNetworkComponents(registry);
     registerComponents(registry);
 }
@@ -343,6 +347,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     m_hyper->reset();
     m_particles->reset();
     m_splines->reset();
+    m_fluids->reset();
     scene::LoadOptions options;
     options.prefabs = prefabReader();
     std::vector<std::string> prefabsUsed;
@@ -352,6 +357,7 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
     scene::load(m_world, json, nullptr, options);
     updateTransforms(m_world);
     m_terrains->update(m_world); // the ground is there when scripts start
+    m_fluids->sync(m_world);     // and the liquids
     m_hyper->sync(m_world); // the hyperspace exists, and bodies are placed, before scripts start
     if (m_ui) {
         m_ui->sync(m_world); // documents exist before scripts start
@@ -423,6 +429,15 @@ bool Game::saveGame(std::string_view slot) {
     if (!terrains.empty()) {
         doc["terrains"] = std::move(terrains);
     }
+    json::Value fluids = json::Value::object();
+    for (std::size_t i = 0; i < written.size(); ++i) {
+        if (const std::string state = m_fluids->save(written[i]); !state.empty()) {
+            fluids[std::to_string(i)] = *json::parse(state);
+        }
+    }
+    if (!fluids.empty()) {
+        doc["fluids"] = std::move(fluids);
+    }
     if (!saves().write(slot, json::write(doc))) {
         return false;
     }
@@ -477,6 +492,16 @@ void Game::applyPendingSave() {
             }
         }
         m_terrains->update(m_world);
+    }
+    if (const auto it = doc->find("fluids"); it != doc->end() && it->is_object()) {
+        for (const auto& [key, state] : it->items()) {
+            const std::size_t index = std::strtoul(key.c_str(), nullptr, 10);
+            if (index < m_loadedEntities.size() &&
+                !m_fluids->restore(m_world, m_loadedEntities[index], state.dump())) {
+                log::warn("The saved liquid of '{}' does not fit it any more; it starts over",
+                          m_world.nameOf(m_loadedEntities[index]));
+            }
+        }
     }
     log::info("Loaded saved game");
 }
@@ -618,6 +643,7 @@ void Game::bindEngineScripts() {
     bindParticleScripts();
     bindSplineScripts();
     bindTerrainScripts();
+    bindFluidScripts();
     m_network.bind(*m_scripts);
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
         const Vec2 size = m_renderer.outputSize();
@@ -1200,6 +1226,7 @@ void Game::onFixedUpdate(double step) {
             m_physics2D->step(m_world, gameDt);
             dispatchContacts(m_physics2D->contacts());
         }
+        stepFluids(gameDt); // around where bodies are now; they feel it in the next step
     }
     // ...and what physics and navigation moved before cameras and rendering do.
     updateTransforms(m_world);
@@ -1278,6 +1305,7 @@ void Game::onUpdate(double delta) {
         syncSplineCopies(m_world, prefabReader());
         m_splines->preview(m_world);
         m_terrains->update(m_world);
+        m_fluids->sync(m_world);
         snapshotTransforms(m_world);
         snapshotTransforms3D(m_world);
         // Effects keep playing while paused in the editor, as a live preview;
@@ -1292,15 +1320,19 @@ void Game::onUpdate(double delta) {
     m_wallTime += delta;
     if (m_renderAssets3D) {
         m_renderAssets3D->setTime(m_wallTime);
-        renderWorld3D(
-            m_world, m_renderer3D, *m_renderAssets3D, alpha,
-            m_viewOverride3D ? &*m_viewOverride3D : nullptr, m_hyper.get(),
-            [this](Renderer3D& renderer) { m_particles->draw3D(renderer, *m_renderAssets3D); });
+        renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha,
+                      m_viewOverride3D ? &*m_viewOverride3D : nullptr, m_hyper.get(),
+                      [this, alpha](Renderer3D& renderer) {
+                          m_fluidScene->draw3D(m_world, *m_fluids, renderer,
+                                               m_simulating ? alpha : 1.0f, m_wallTime);
+                          m_particles->draw3D(renderer, *m_renderAssets3D);
+                      });
     }
     renderWorld(
         m_world, m_renderer, *m_textures, alpha,
         [this, alpha](Renderer2D& renderer) {
             m_splineShapes->draw(m_world, renderer, *m_textures, alpha);
+            m_fluidScene->draw2D(m_world, *m_fluids, renderer, m_simulating ? alpha : 1.0f);
             m_particles->draw2D(renderer, *m_textures);
             for (const UiRect& rect : m_uiRects) {
                 renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);
@@ -1335,9 +1367,11 @@ void Game::releaseDevices() {
     m_ui.reset(); // before textures and the renderer: it owns UI textures
     m_particles->reset();
     m_particles->releaseTextures();
+    m_fluidScene->releaseMeshes();
     m_textures.reset();
     m_text.reset();
     m_renderAssets3D.reset();
+    m_fluids->reset(); // before the physics worlds whose bodies it refers to
     m_physics.reset();
     m_physics2D.reset();
     m_nav.reset();

@@ -467,6 +467,223 @@
         "intensity": 2.5,
         "range": 6.0
       }
+    },
+    {
+      "name": "basin",
+      "Transform3D": {
+        "position": {"x": -9.6, "y": 0.45, "z": 4.2},
+        "scale": {"x": 4.8, "y": 0.9, "z": 0.4}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.54, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "basin",
+      "Transform3D": {
+        "position": {"x": -9.6, "y": 0.45, "z": 7.8},
+        "scale": {"x": 4.8, "y": 0.9, "z": 0.4}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.54, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "basin",
+      "Transform3D": {
+        "position": {"x": -7.4, "y": 0.45, "z": 6.0},
+        "scale": {"x": 0.4, "y": 0.9, "z": 3.2}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.54, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "basin",
+      "Transform3D": {
+        "position": {"x": -11.8, "y": 0.45, "z": 6.0},
+        "scale": {"x": 0.4, "y": 0.9, "z": 3.2}
+      },
+      "MeshRenderer": {"color": {"r": 0.55, "g": 0.54, "b": 0.52, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "basin water",
+      "Transform3D": {"position": {"x": -9.6, "y": 0.7, "z": 6.0}},
+      "Water": {
+        "size": {"x": 4.0, "y": 3.2},
+        "depth": 0.7,
+        "rise": 0.2,
+        "cellSize": 0.1
+      },
+      "LiquidSurface": {
+        "color": {"r": 0.04, "g": 0.22, "b": 0.24, "a": 1.0},
+        "clarity": 2.5
+      },
+      "children": [
+        {
+          "name": "overflow",
+          "Transform3D": {"position": {"x": 0.0, "y": 0.22, "z": 0.0}},
+          "FluidDrain": {
+            "fluid": "basin water",
+            "size": {"x": 4.0, "y": 0.4, "z": 3.2}
+          }
+        }
+      ]
+    },
+    {
+      "name": "spout",
+      "Transform3D": {
+        "position": {"x": -11.75, "y": 1.9, "z": 6.0},
+        "rotation": {"x": 0.0, "y": 0.0, "z": 90.0},
+        "scale": {"x": 0.24, "y": 0.6, "z": 0.24}
+      },
+      "MeshRenderer": {
+        "mesh": "cylinder",
+        "color": {"r": 0.6, "g": 0.58, "b": 0.55, "a": 1.0},
+        "metallic": 1.0,
+        "roughness": 0.3
+      },
+      "Collider": {"shape": "cylinder", "height": 1.0}
+    },
+    {
+      "name": "spring",
+      "Transform3D": {"position": {"x": -11.38, "y": 1.9, "z": 6.0}},
+      "Fluid": {"spacing": 0.05, "maxParticles": 1000},
+      "FluidSource": {"velocity": {"x": 1.8, "y": 0.0, "z": 0.0}},
+      "LiquidSurface": {
+        "color": {"r": 0.04, "g": 0.22, "b": 0.24, "a": 1.0},
+        "clarity": 2.5
+      }
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": -9.2, "y": 0.9, "z": 5.4},
+        "rotation": {"x": 0.0, "y": 20.0, "z": 0.0},
+        "scale": {"x": 0.5, "y": 0.5, "z": 0.5}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 50.0}
+    },
+    {
+      "name": "crate",
+      "Transform3D": {
+        "position": {"x": -8.6, "y": 0.9, "z": 6.6},
+        "rotation": {"x": 0.0, "y": 20.0, "z": 0.0},
+        "scale": {"x": 0.5, "y": 0.5, "z": 0.5}
+      },
+      "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+      "Collider": {},
+      "RigidBody": {"mass": 50.0}
+    },
+    {
+      "name": "ball",
+      "Transform3D": {
+        "position": {"x": -10.0, "y": 1.0, "z": 7.0},
+        "scale": {"x": 0.4, "y": 0.4, "z": 0.4}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.95, "g": 0.75, "b": 0.15, "a": 1.0},
+        "roughness": 0.3
+      },
+      "Collider": {"shape": "sphere"},
+      "RigidBody": {"mass": 4.0}
+    },
+    {
+      "name": "slime tank",
+      "Transform3D": {
+        "position": {"x": 10.4, "y": 0.3, "z": 3.0},
+        "scale": {"x": 1.6, "y": 0.6, "z": 1.6}
+      },
+      "MeshRenderer": {
+        "color": {"r": 0.3, "g": 0.31, "b": 0.34, "a": 1.0},
+        "metallic": 1.0,
+        "roughness": 0.4
+      },
+      "Collider": {}
+    },
+    {
+      "name": "slime tank",
+      "Transform3D": {
+        "position": {"x": 10.4, "y": 1.05, "z": 3.77},
+        "scale": {"x": 1.6, "y": 0.9, "z": 0.06}
+      },
+      "MeshRenderer": {
+        "color": {"r": 0.75, "g": 0.9, "b": 0.95, "a": 0.18},
+        "castShadows": false,
+        "roughness": 0.05
+      },
+      "Collider": {}
+    },
+    {
+      "name": "slime tank",
+      "Transform3D": {
+        "position": {"x": 10.4, "y": 1.05, "z": 2.23},
+        "scale": {"x": 1.6, "y": 0.9, "z": 0.06}
+      },
+      "MeshRenderer": {
+        "color": {"r": 0.75, "g": 0.9, "b": 0.95, "a": 0.18},
+        "castShadows": false,
+        "roughness": 0.05
+      },
+      "Collider": {}
+    },
+    {
+      "name": "slime tank",
+      "Transform3D": {
+        "position": {"x": 11.17, "y": 1.05, "z": 3.0},
+        "scale": {"x": 0.06, "y": 0.9, "z": 1.48}
+      },
+      "MeshRenderer": {
+        "color": {"r": 0.75, "g": 0.9, "b": 0.95, "a": 0.18},
+        "castShadows": false,
+        "roughness": 0.05
+      },
+      "Collider": {}
+    },
+    {
+      "name": "slime tank",
+      "Transform3D": {
+        "position": {"x": 9.63, "y": 1.05, "z": 3.0},
+        "scale": {"x": 0.06, "y": 0.9, "z": 1.48}
+      },
+      "MeshRenderer": {
+        "color": {"r": 0.75, "g": 0.9, "b": 0.95, "a": 0.18},
+        "castShadows": false,
+        "roughness": 0.05
+      },
+      "Collider": {}
+    },
+    {
+      "name": "slime",
+      "Transform3D": {"position": {"x": 10.4, "y": 1.0, "z": 3.0}},
+      "Fluid": {
+        "size": {"x": 1.4, "y": 0.6, "z": 1.4},
+        "density": 1.2,
+        "viscosity": 0.6,
+        "cohesion": 0.1
+      },
+      "LiquidSurface": {
+        "color": {"r": 0.12, "g": 0.5, "b": 0.06, "a": 1.0},
+        "clarity": 0.3,
+        "roughness": 0.15,
+        "foam": 0.0,
+        "emissive": {"r": 0.01, "g": 0.1, "b": 0.005, "a": 1.0}
+      }
+    },
+    {
+      "name": "ball",
+      "Transform3D": {
+        "position": {"x": 10.4, "y": 1.9, "z": 3.0},
+        "scale": {"x": 0.45, "y": 0.45, "z": 0.45}
+      },
+      "MeshRenderer": {
+        "mesh": "sphere",
+        "color": {"r": 0.9, "g": 0.9, "b": 0.92, "a": 1.0},
+        "roughness": 0.2
+      },
+      "Collider": {"shape": "sphere"},
+      "RigidBody": {"mass": 8.0}
     }
   ]
 }

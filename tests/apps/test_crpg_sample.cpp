@@ -4,6 +4,7 @@
 
 #include <splitter/camera/CameraRigs.hpp>
 #include <splitter/ecs/Transform.hpp>
+#include <splitter/fluid/Fluid.hpp>
 #include <splitter/nav/Navigation.hpp>
 #include <splitter/physics/Physics.hpp>
 #include <splitter/platform/FileSystem.hpp>
@@ -123,6 +124,7 @@ TEST_CASE("the isometric RPG sample village is saved in canonical form") {
     registerSplineRenderComponents(world.registry());
     registerTerrainComponents(world.registry());
     registerParticleComponents(world.registry());
+    registerFluidComponents(world.registry());
     registerCameraComponents(world.registry());
     registerPhysicsComponents(world.registry());
     registerNavComponents(world.registry());

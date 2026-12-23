@@ -38,6 +38,8 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
+#include "physics/JoltFluidSolids.hpp"
+
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -1063,6 +1065,19 @@ struct PhysicsWorld::Impl {
         }
     }
 
+    JoltFluidSolids::Hooks fluidHooks() {
+        return {[this](Entity e) -> std::optional<Vec3> {
+                    const auto it = characters.find(e.toBits());
+                    return it == characters.end()
+                               ? std::nullopt
+                               : std::optional(fromJolt(it->second.character->GetLinearVelocity()));
+                },
+                [this](Vec3 point, float distance) -> std::optional<float> {
+                    const auto hit = raycastGround(point, {0.0f, -1.0f, 0.0f}, distance, {});
+                    return hit ? std::optional(hit->point.y) : std::nullopt;
+                }};
+    }
+
     BroadPhaseLayers broadPhaseLayers;
     ObjectVsBroadPhase objectVsBroadPhase;
     ObjectPairs objectPairs;
@@ -1076,6 +1091,7 @@ struct PhysicsWorld::Impl {
     std::unordered_map<std::uint64_t, CharacterRecord> characters;
     std::vector<std::tuple<JPH::BodyID, Vec3, Quat>> pendingKinematic;
     std::vector<ContactEvent> contacts;
+    JoltFluidSolids fluidSolids{system, fluidHooks()};
 };
 
 PhysicsWorld::PhysicsWorld() : m_impl(std::make_unique<Impl>()) {}
@@ -1193,6 +1209,10 @@ void PhysicsWorld::addImpulse(Entity entity, Vec3 impulse, std::optional<Vec3> a
 
 const std::vector<ContactEvent>& PhysicsWorld::contacts() const {
     return m_impl->contacts;
+}
+
+FluidSolids& PhysicsWorld::fluidSolids() {
+    return m_impl->fluidSolids;
 }
 
 std::size_t PhysicsWorld::bodyCount() const {

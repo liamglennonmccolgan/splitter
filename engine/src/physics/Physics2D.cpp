@@ -1,5 +1,6 @@
 #include "splitter/physics/Physics2D.hpp"
 
+#include "physics/Box2DFluidSolids.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
@@ -215,6 +216,7 @@ struct CharacterRecord : Owner {
     /// radius, height, and stepHeight as set on the component, to notice edits.
     float source[3] = {};
     Vec2 position;
+    Vec2 velocity;
     bool seen = false;
 };
 
@@ -282,6 +284,7 @@ struct PhysicsWorld2D::Impl {
         def.gravity = {0.0f, -9.81f};
         handle = b2CreateWorld(&def);
         b2World_SetPreSolveCallback(handle, ignoreSeams, ignoreSeamHits, nullptr);
+        fluidSolids = std::make_unique<Box2DFluidSolids>(fluidHooks());
     }
     ~Impl() { b2DestroyWorld(handle); }
     Impl(const Impl&) = delete;
@@ -732,6 +735,7 @@ struct PhysicsWorld2D::Impl {
             t.position = fromB2(position);
             cc.velocity = fromB2(velocity);
             record.position = t.position;
+            record.velocity = cc.velocity;
             b2Body_SetTransform(record.id, position, b2Rot_identity);
         });
         for (auto it = characters.begin(); it != characters.end();) {
@@ -794,10 +798,23 @@ struct PhysicsWorld2D::Impl {
         }
     }
 
+    Box2DFluidSolids::Hooks fluidHooks() {
+        return {handle,
+                {kQueryBits, kSolidBits | kCharacterBits},
+                entityOf,
+                [this](Entity e) -> std::optional<Vec2> {
+                    const auto it = characters.find(e.toBits());
+                    return it == characters.end() ? std::nullopt
+                                                  : std::optional(it->second.velocity);
+                },
+                onSurface};
+    }
+
     b2WorldId handle{};
     std::unordered_map<std::uint64_t, BodyRecord> bodies;
     std::unordered_map<std::uint64_t, CharacterRecord> characters;
     std::vector<ContactEvent> contacts;
+    std::unique_ptr<Box2DFluidSolids> fluidSolids;
 };
 
 PhysicsWorld2D::PhysicsWorld2D() : m_impl(std::make_unique<Impl>()) {}
@@ -919,6 +936,10 @@ void PhysicsWorld2D::addImpulse(Entity entity, Vec2 impulse, std::optional<Vec2>
 
 const std::vector<ContactEvent>& PhysicsWorld2D::contacts() const {
     return m_impl->contacts;
+}
+
+FluidSolids& PhysicsWorld2D::fluidSolids() {
+    return *m_impl->fluidSolids;
 }
 
 std::size_t PhysicsWorld2D::bodyCount() const {

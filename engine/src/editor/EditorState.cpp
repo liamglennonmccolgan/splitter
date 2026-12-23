@@ -4,6 +4,7 @@
 #include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
+#include "splitter/fluid/Fluid.hpp"
 #include "splitter/runtime/Game.hpp"
 #include "splitter/scene/Scene.hpp"
 #include "splitter/spline/SplineSystem.hpp"
@@ -444,6 +445,13 @@ bool EditorState::addComponent(Entity entity, std::string_view component) {
     if (auto* s = world().get<Spline>(entity);
         s != nullptr && info->name == "Spline" && s->points.empty()) {
         s->points = {Vec3{}, Vec3{4.0f, 0.0f, 0.0f}};
+    }
+    if ((info->name == "Fluid" || info->name == "Water") && !world().has<LiquidSurface>(entity)) {
+        world().add<LiquidSurface>(entity); // or there would be nothing to see
+    }
+    if (auto* fluid = world().get<Fluid>(entity);
+        fluid != nullptr && info->name == "Fluid" && fluid->size == Vec3{}) {
+        fluid->size = {1.0f, 1.0f, 1.0f};
     }
     commit();
     return true;

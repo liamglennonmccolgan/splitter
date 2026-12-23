@@ -5,6 +5,7 @@
 
 #include <splitter/camera/CameraRigs.hpp>
 #include <splitter/ecs/Transform.hpp>
+#include <splitter/fluid/Fluid.hpp>
 #include <splitter/kits/fps/Fps.hpp>
 #include <splitter/net/Components.hpp>
 #include <splitter/physics/Physics.hpp>
@@ -112,6 +113,7 @@ TEST_CASE("the FPS sample room is saved in canonical form") {
     World world;
     registerRender3DComponents(world.registry());
     registerParticleComponents(world.registry());
+    registerFluidComponents(world.registry());
     registerCameraComponents(world.registry());
     registerPhysicsComponents(world.registry());
     registerScriptComponents(world.registry());

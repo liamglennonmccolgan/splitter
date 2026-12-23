@@ -84,6 +84,11 @@ when they pass locally. Nothing reruns on main after a merge.
   stones, and forests; roads and riverbeds shape it with `SplineTerrain`. Don't
   model ground as a mesh, paint paths into textures, or place grass as entities.
   Ask about it with `terrain.at` in Lua or `terrainAt` in C++.
+- Liquids are a `Water` (pools, rivers, seas: one surface with waves and currents) or
+  a `Fluid` (particles that pour and splash), with a `LiquidSurface` for the look,
+  `FluidSource`s and `FluidDrain`s to fill and empty them. Floating comes from a
+  body's mass. React in `onFluidEnter`/`onFluidExit`, ask with `fluid.at`. Don't fake
+  water with see-through planes, triggers, or upward forces.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

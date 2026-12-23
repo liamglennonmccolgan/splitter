@@ -115,10 +115,8 @@ that the mixer sliders muted and restored the expected signals.
 
 ## Wishlist
 
-Liam requested **dynamic fluid physics support**. It is unscheduled.
-The dimensionality, interaction with rigid bodies, performance budget,
-platform coverage and solver are open decisions. Keep this separate from
-the reverb PR. See the [full wishlist](HANDOFF.md#wishlist-unscheduled).
+Liam requested **dynamic fluid physics support**, which is now in the engine
+(see "Fluids" in `ARCHITECTURE.md`). See the [full wishlist](HANDOFF.md#wishlist-unscheduled).
 
 Leave the deferred Android and 4D branches alone unless Liam reopens
 them. Follow the existing conventions for future engine features. Expose

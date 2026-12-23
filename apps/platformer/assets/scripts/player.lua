@@ -20,6 +20,20 @@ function Player:dust(pos)
   particles.spawn("effects/dust.particles.json", {x = pos.x, y = pos.y - 0.42})
 end
 
+-- Into the pool with a splash, and slower while in it.
+function Player:onFluidEnter(event)
+  fluid.burst(event.point, 1, math.min(event.speed * 0.4, 5))
+  local controller = world.get(self.entity, "PlatformerController")
+  self.drySpeed = self.drySpeed or controller.moveSpeed
+  world.set(self.entity, "PlatformerController", {moveSpeed = self.drySpeed * 0.6})
+end
+
+function Player:onFluidExit(event)
+  if self.drySpeed then
+    world.set(self.entity, "PlatformerController", {moveSpeed = self.drySpeed})
+  end
+end
+
 function Player:update(dt)
   local pos = world.get(self.entity, "Transform2D").position
   if world.get(self.entity, "PlatformerController").jumped then

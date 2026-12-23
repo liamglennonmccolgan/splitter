@@ -17,6 +17,7 @@
 #include "splitter/render/Model.hpp"
 #include "splitter/render/Sky.hpp"
 
+#include <compare>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -256,6 +257,24 @@ struct LocalLight3D {
     [[nodiscard]] bool spot() const { return outerAngle > 0.0f; }
 };
 
+/// The surface of a liquid: what is behind it shows through, bent, tinted, and dimmer
+/// with depth. Its mesh's texture coordinates are how it flows along the world's X and Z.
+/// The software backend blends it evenly instead.
+struct Liquid3D {
+    /// How many meters one can see into it. 0 hides all behind the surface.
+    float clarity = 2.0f;
+    /// How much it bends light: 1 as water does, 0 not at all.
+    float refraction = 1.0f;
+    float ripples = 0.5f;
+    /// White edges where it is shallow, and white water where it is fast (0 to 1).
+    float shoreFoam = 0.0f;
+    float foam = 0.0f;
+    /// Seconds, to move the ripples along. Keep it below 10000, where they start over.
+    float time = 0.0f;
+
+    friend auto operator<=>(const Liquid3D&, const Liquid3D&) = default;
+};
+
 /// How one draw looks.
 struct Material3D {
     /// Multiplies the mesh or model color. Alpha below 1 draws the object
@@ -286,6 +305,9 @@ struct Material3D {
     /// whose u is the layer's opacity. Layer 0 is opaque; higher ones blend over
     /// lower ones drawn with the same vertices. -1 for everything else.
     int groundLayer = -1;
+    /// Set for liquids, which use `color` (deep liquid's), `emissive`, `roughness`, and
+    /// `specular` besides, and no textures. Drawn after everything opaque.
+    std::optional<Liquid3D> liquid;
     /// Models: keep each part's own metallic, roughness, emissive, and map
     /// strengths from its file. False uses the values above for every part.
     bool useModelFactors = true;
@@ -308,6 +330,7 @@ struct Surface3D {
     PbrFactors pbr;
     Vec2 uvScale{1.0f, 1.0f};
     int groundLayer = -1;
+    std::optional<Liquid3D> liquid;
 
     [[nodiscard]] bool operator<(const Surface3D& other) const;
 };
@@ -361,6 +384,7 @@ struct Batch3D {
     /// empty), or -1.
     int scatter = -1;
 
+    [[nodiscard]] bool liquid() const { return surface.liquid.has_value(); }
     [[nodiscard]] bool blended() const { return transparent || surface.groundLayer > 0; }
 };
 
@@ -415,7 +439,7 @@ struct Frame3D {
     std::vector<LocalLight3D> lights;
     std::vector<ShadowView3D> localShadows;
     std::vector<ParticleBatch3D> particles;
-    std::vector<Batch3D> batches;       ///< visible, opaque first
+    std::vector<Batch3D> batches;       ///< visible: opaque, then liquids, then transparent
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
     /// Joint matrices (model space) of each skinned draw.
     std::vector<std::vector<Mat4>> palettes;
@@ -466,6 +490,8 @@ public:
     /// Starts collecting a frame.
     void beginFrame(const View3D& view);
     void setSun(const SunLight& sun);
+    /// Replaces the view's fog for this frame (a camera under water).
+    void setFog(Color color, float density);
     void addLight(const LocalLight3D& light);
     /// Adds particles to this frame (see render/Particles.hpp).
     void drawParticles(ParticleBatch3D batch);

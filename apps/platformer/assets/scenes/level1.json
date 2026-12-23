@@ -92,6 +92,67 @@
       "Transform2D": {"position": {"x": 55.5, "y": 5.0}}
     },
     {
+      "name": "pool",
+      "Transform2D": {"position": {"x": 28.5, "y": 3.2}},
+      "Water": {
+        "size": {"x": 7.0, "y": 1.0},
+        "depth": 1.2,
+        "rise": 0.7,
+        "cellSize": 0.125
+      },
+      "LiquidSurface": {
+        "color": {"r": 0.03, "g": 0.2, "b": 0.4, "a": 1.0},
+        "layer": 12
+      },
+      "children": [
+        {
+          "name": "overflow",
+          "Transform2D": {"position": {"x": 0.0, "y": 0.55}},
+          "FluidDrain": {
+            "fluid": "pool",
+            "size": {"x": 7.0, "y": 1.0, "z": 1.0}
+          }
+        }
+      ]
+    },
+    {
+      "name": "waterfall",
+      "Transform2D": {"position": {"x": 25.3, "y": 4.8}},
+      "Fluid": {"maxParticles": 800},
+      "FluidSource": {
+        "radius": 0.2,
+        "velocity": {"x": 3.0, "y": 0.0, "z": 0.0}
+      },
+      "LiquidSurface": {
+        "color": {"r": 0.03, "g": 0.2, "b": 0.4, "a": 1.0},
+        "layer": 12
+      }
+    },
+    {
+      "name": "crate",
+      "Transform2D": {"position": {"x": 28.0, "y": 3.4}},
+      "Sprite": {
+        "texture": "textures/tiles.png",
+        "region": {"x": 32.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.8, "y": 0.8},
+        "layer": 4
+      },
+      "Collider2D": {"size": {"x": 0.8, "y": 0.8}},
+      "RigidBody2D": {"mass": 0.25}
+    },
+    {
+      "name": "crate",
+      "Transform2D": {"position": {"x": 29.4, "y": 3.4}},
+      "Sprite": {
+        "texture": "textures/tiles.png",
+        "region": {"x": 32.0, "y": 0.0, "w": 16.0, "h": 16.0},
+        "size": {"x": 0.8, "y": 0.8},
+        "layer": 4
+      },
+      "Collider2D": {"size": {"x": 0.8, "y": 0.8}},
+      "RigidBody2D": {"mass": 0.25}
+    },
+    {
       "name": "ferry line",
       "Transform2D": {"position": {"x": 48.5, "y": 1.7}},
       "Spline": {

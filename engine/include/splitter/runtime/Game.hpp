@@ -100,6 +100,14 @@ struct GameSettings {
 ///   terrain.height(point), terrain.mask(point, name)
 ///   terrain.raise, level, smooth, roughen, paint (see "Terrain and foliage" in
 ///   docs/ARCHITECTURE.md)
+/// and in every game again:
+///   fluid.at(point) -> {fluid, depth, surface, velocity}   (the liquid there, or nil)
+///   fluid.volume([entity [, center, size]])     (how much there is, or how much in a box)
+///   fluid.add(entity, point, volume [, velocity]), fluid.remove(entity, point, radius),
+///   fluid.push(point, radius, velocity), fluid.burst(point, radius, speed),
+///   fluid.clear(entity)                       (see "Fluids" in docs/ARCHITECTURE.md)
+/// Scripts on bodies get `self:onFluidEnter(event)` and `self:onFluidExit(event)`
+/// when they go into a liquid and come out.
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;
@@ -117,6 +125,8 @@ class ParticleSystem;
 class SplineSystem;
 class SplineShapes2D;
 class TerrainSystem;
+class FluidSystem;
+class FluidScene;
 struct HyperStepResult;
 
 /// An add-on that watches and steers a running Game without the game's code
@@ -179,6 +189,8 @@ public:
     [[nodiscard]] SplineSystem& splines() { return *m_splines; }
     /// The heights and masks behind Terrain components.
     [[nodiscard]] TerrainSystem& terrains() { return *m_terrains; }
+    /// The liquid behind Fluid and Water components.
+    [[nodiscard]] FluidSystem& fluids() { return *m_fluids; }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -293,6 +305,9 @@ private:
     /// What was done to a terrain since its file was read, for saved games ("" for nothing).
     std::string terrainChanges(Entity entity);
     void restoreTerrain(Entity entity, const std::string& changes);
+    void bindFluidScripts();
+    /// Moves liquids and tells scripts about what went in and out of them.
+    void stepFluids(float dt);
     /// Moves SplineFollowers and tells their scripts about ends reached.
     void stepSplines(float dt);
     /// Carries velocities and cameras along when bodies cross cells.
@@ -323,6 +338,8 @@ private:
     std::unique_ptr<SplineSystem> m_splines;
     std::unique_ptr<SplineShapes2D> m_splineShapes;
     std::unique_ptr<TerrainSystem> m_terrains;
+    std::unique_ptr<FluidSystem> m_fluids;
+    std::unique_ptr<FluidScene> m_fluidScene;
     double m_wallTime = 0.0; ///< seconds since the start, paused or not
     struct TrackedSound {
         Mixer::VoiceId id = 0;

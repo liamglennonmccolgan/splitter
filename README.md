@@ -78,6 +78,8 @@ samples) opens its editor with `--editor`.
   Mac) for the opposite, Shift+drag to smooth, `[` and `]` for the size, Esc to put the brush
   away. Height maps and masks can be imported from images. The Scatter brush
   (also Edit > Scatter Prefabs) places copies of a prefab on terrain and models.
+- **Liquids**: Edit > New Water makes a pool to size and place; New Liquid makes a
+  block of free liquid. Both show at once and start to flow when the game plays.
 - **Hierarchy**: every entity, filterable by name or component.
 - **Inspector**: every registered component and field of the selection,
   including a game's own; Add Component, and the x on a header removes one.

@@ -677,6 +677,18 @@ void ScriptEngine::send(Entity target, std::string_view method,
     }
 }
 
+void ScriptEngine::sendJson(Entity target, std::string_view method, std::string_view json) {
+    std::string where;
+    const auto event = json::parse(json);
+    if (!event || !pushEventMethod(*m_impl, target, std::string(method), where)) {
+        return;
+    }
+    pushJsonValue(m_impl->L, *event);
+    if (!m_impl->call(2, 0, where)) {
+        markFailed(*m_impl, target);
+    }
+}
+
 std::optional<std::string> ScriptEngine::saveState(Entity entity) {
     std::string where;
     if (!pushEventMethod(*m_impl, entity, "onSave", where)) {

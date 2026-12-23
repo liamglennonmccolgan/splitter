@@ -8,6 +8,10 @@ name: CI
 # - nothing runs again on main after a merge (the pull request was tested);
 # - a new push cancels the run still going for the same pull request;
 # - changes to Markdown and docs/ alone run nothing.
+#
+# When GitHub has no free Apple Silicon machine it cancels the macOS job after
+# 15 minutes: re-run it later. Its Intel machines are no way out. They have no
+# usable GPU, and opening windows on one hung it (December 2026).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
@@ -22,6 +26,7 @@ jobs:
   build:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     # A "labeled" event for any other label changes nothing: skip it.
     if: >-
       github.event.action != 'labeled' || github.event.label.name == 'full-ci'
@@ -53,7 +58,20 @@ jobs:
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
-        run: brew install ninja ccache
+        # Pinned downloads, which take a second and also run on Intel. Homebrew
+        # compiles both from source there.
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          curl -fsSLO --retry 3 https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-mac.zip
+          curl -fsSLO --retry 3 https://github.com/ccache/ccache/releases/download/v4.12.1/ccache-4.12.1-darwin.tar.gz
+          shasum -a 256 -c - <<'EOF'
+          da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9  ninja-mac.zip
+          4cc7353ecfb53102512c1affc09fd52600421c66b8abaeb071a3babd3bf8f530  ccache-4.12.1-darwin.tar.gz
+          EOF
+          unzip -q ninja-mac.zip
+          tar xzf ccache-4.12.1-darwin.tar.gz --strip-components 1
+          echo "$PWD" >> "$GITHUB_PATH"
+          ./ninja --version && ./ccache --version
 
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
@@ -63,7 +81,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/ci/_deps
-          key: deps-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake') }}
 
       # Compiled objects (mostly the dependencies) are reused between runs.
       # Each run saves a new cache; the newest one for the OS is restored.
@@ -72,8 +90,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ runner.os }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Configure
         shell: bash
@@ -94,23 +112,30 @@ jobs:
         run: ctest --preset ci
 
       # Proves a real window and renderer open on every OS, not just the headless
-      # path. Linux runners have no display, so they use a virtual X server.
-      - name: Windowed smoke test
+      # path. In separate steps, so that GitHub shows where one hangs even when
+      # the machine is too stuck to send its log.
+      - name: Windowed smoke test (2D)
+        if: success() || failure()
         shell: bash
-        run: |
-          run() {
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              xvfb-run -a "$@"
-            else
-              "$@"
-            fi
-          }
-          for app in build/ci/apps/sandbox/splitter_sandbox build/ci/apps/platformer/splitter_platformer build/ci/apps/fps/splitter_fps build/ci/apps/crpg/splitter_crpg build/ci/apps/rts/splitter_rts; do
-            run "$app" --frames 120
-          done
-          # The editor UI on a real window, in edit and in play mode.
-          run build/ci/apps/editor/splitter_editor --frames 120 --select hero
-          run build/ci/apps/fps/splitter_fps --editor --play --frames 120
+        timeout-minutes: 15
+        run: tools/windowed_smoke.sh sandbox --frames 120 -- platformer --frames 120
+
+      - name: Windowed smoke test (3D)
+        if: success() || failure()
+        shell: bash
+        timeout-minutes: 15
+        run: >-
+          tools/windowed_smoke.sh rts --frames 120 -- fps --frames 120
+          -- crpg --frames 120
+
+      # The editor UI on a real window, in edit and in play mode.
+      - name: Windowed smoke test (editor)
+        if: success() || failure()
+        shell: bash
+        timeout-minutes: 15
+        run: >-
+          tools/windowed_smoke.sh editor --frames 120 --select hero
+          -- fps --editor --play --frames 120
 
   # The web build: compiled with Emscripten, unit tests run under Node, then
   # every sample is opened in headless Chromium (tools/web_smoke.js). The
