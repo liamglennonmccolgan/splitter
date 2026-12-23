@@ -14,7 +14,7 @@ layout(local_size_x = 256) in;
 // The bits of what to sort by, then the particle's place.
 WRITE_BUFFER(0) buffer Pairs { uvec2 pairs[]; };
 
-UNIFORM_BUFFER uniform Pass {
+UNIFORM_BUFFER uniform SortPass { // "Pass" is a keyword in HLSL
     uvec4 params; // kind (below), size of the blocks compared, pairs in all
 } pass_;
 const uint SORT_BLOCKS = 0u; // sort every block of BLOCK pairs
