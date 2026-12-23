@@ -10,7 +10,7 @@ layout(location = 3) in vec4 inFrame;            // texture rectangle: x, y, wid
 layout(set = 1, binding = 0, std140) uniform Particles {
     mat4 viewProjection;
     vec4 cameraRight;
-    vec4 cameraUp;
+    vec4 cameraUp;       // w: 1 if streaks run along the image's width (2D), not its height
     vec4 cameraPosition;
 } frame;
 
@@ -34,7 +34,8 @@ void main() {
         vec3 side = cross(along, frame.cameraPosition.xyz - center);
         float sideLength = length(side);
         side = sideLength > 1e-5 ? side / sideLength : frame.cameraRight.xyz;
-        world = center + along * (c.y * len * 0.5) + side * (c.x * half_size);
+        vec2 r = frame.cameraUp.w > 0.5 ? vec2(-c.y, c.x) : c;
+        world = center + along * (r.y * len * 0.5) + side * (r.x * half_size);
     } else {
         float s = sin(inStretchRotation.w);
         float co = cos(inStretchRotation.w);

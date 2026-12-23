@@ -1,5 +1,6 @@
 #include "splitter/render/Renderer2D.hpp"
 
+#include "render/ParticleLayers2D.hpp"
 #include "render/TextureData.hpp"
 #include "splitter/core/Log.hpp"
 
@@ -11,6 +12,8 @@
 #include <utility>
 
 namespace splitter {
+
+Renderer2D::Renderer2D() = default;
 
 Renderer2D::~Renderer2D() {
     shutdown();
@@ -57,6 +60,8 @@ bool Renderer2D::init(SDL_Window* window, bool vsync, bool useGpu) {
 }
 
 void Renderer2D::shutdown() {
+    m_particles.reset();
+    m_particlesTried = false;
     if (m_renderer != nullptr) {
         SDL_DestroyRenderer(m_renderer);
         m_renderer = nullptr;
@@ -258,6 +263,28 @@ void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vert
     m_frame.push_back(cmd);
 }
 
+bool Renderer2D::simulatesParticles() {
+    if (!m_particlesTried && m_device != nullptr) {
+        m_particlesTried = true;
+        m_particles = detail::ParticleLayers2D::create(m_device, m_renderer);
+    }
+    return m_particles != nullptr;
+}
+
+void Renderer2D::drawParticles(const Texture* texture, ParticleBatch3D batch, int layer) {
+    DrawCommand cmd;
+    cmd.texture = texture;
+    cmd.layer = layer;
+    cmd.additive = batch.additive;
+    cmd.particles = static_cast<int>(m_particleBatches.size());
+    m_particleBatches.push_back(std::move(batch));
+    m_frame.push_back(cmd);
+}
+
+std::vector<ParticleInstance> Renderer2D::readParticles(const ParticleStorage& storage) {
+    return m_particles ? m_particles->read(storage) : std::vector<ParticleInstance>{};
+}
+
 void Renderer2D::endFrame() {
     std::stable_sort(m_frame.begin(), m_frame.end(),
                      [](const DrawCommand& l, const DrawCommand& r) { return l.layer < r.layer; });
@@ -266,6 +293,7 @@ void Renderer2D::endFrame() {
     m_frame.clear();
     m_lastGeometry.swap(m_geometry);
     m_geometry.clear();
+    m_particleBatches.clear();
 }
 
 namespace {
@@ -322,8 +350,19 @@ void Renderer2D::submit() {
         m_underlay();
     }
 
+    if (m_particles) {
+        m_particles->beginFrame();
+    }
     std::vector<SDL_Vertex> vertices;
     for (const DrawCommand& cmd : m_frame) {
+        if (cmd.particles >= 0) {
+            if (m_particles) {
+                m_particles->draw(m_particleBatches[static_cast<std::size_t>(cmd.particles)],
+                                  cmd.texture != nullptr ? cmd.texture->gpu() : nullptr, m_camera,
+                                  m_output);
+            }
+            continue;
+        }
         if (cmd.geometry >= 0) {
             drawGeometry(m_renderer, cmd, m_geometry[static_cast<std::size_t>(cmd.geometry)],
                          vertices);

@@ -1,0 +1,131 @@
+// Adds new particles after the live ones, as ParticleSystem's emit() does on the CPU.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define SAMPLERS 0
+#define READ_BUFFERS 0
+#define UNIFORMS 1
+#include "particles.glsl"
+
+layout(local_size_x = 64) in;
+
+WRITE_BUFFER(0) buffer State { vec4 state[]; };
+WRITE_BUFFER(1) buffer Count { uint count; };
+
+UNIFORM_BUFFER uniform Spawn {
+    mat4 transform;
+    vec4 velocity;      // xyz: added to every particle; w: random direction 0..1
+    vec4 box;           // xyz: size; w: radius
+    vec4 lifetimeSpeed; // min and max of each
+    vec4 sizeRotation;  // rotations in radians
+    vec4 spin;          // xy: min, max; z: cosine of the cone's angle
+    uvec4 batch;        // particles to add, number of the first one, seed, capacity
+    uvec4 modes;        // shape, flags
+} spawn;
+
+const float TAU = 6.28318530718;
+
+uint g_random;
+
+float random() {
+    g_random = hash(g_random);
+    return float(g_random >> 8u) / 16777216.0;
+}
+
+float pick(vec2 range) {
+    return mix(range.x, range.y, random());
+}
+
+vec3 randomUnit() {
+    float z = random() * 2.0 - 1.0;
+    float a = random() * TAU;
+    float s = sqrt(max(0.0, 1.0 - z * z));
+    return vec3(s * cos(a), s * sin(a), z);
+}
+
+vec3 normalizeOr(vec3 v, vec3 fallback) {
+    float l = dot(v, v);
+    return l > 1e-12 ? v / sqrt(l) : fallback;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= spawn.batch.x) {
+        return;
+    }
+    uint slot = atomicAdd(count, 1u);
+    if (slot >= spawn.batch.w) {
+        return; // full; readers clamp the count
+    }
+    g_random = hash(spawn.batch.y + i) ^ spawn.batch.z;
+    uint flags = spawn.modes.y;
+    bool surface = (flags & FLAG_SURFACE) != 0u;
+    bool twoD = (flags & FLAG_TWO_D) != 0u;
+    float radius = spawn.box.w;
+    vec3 p = vec3(0.0);
+    vec3 d = vec3(0.0, 1.0, 0.0);
+    // In the order of ParticleEffect::Shape.
+    switch (spawn.modes.x) {
+    case 0u: // point
+        d = randomUnit();
+        break;
+    case 1u: // sphere
+    case 2u: // hemisphere
+        d = randomUnit();
+        if (spawn.modes.x == 2u) {
+            d.y = abs(d.y);
+        }
+        p = d * radius * (surface ? 1.0 : pow(random(), 1.0 / 3.0));
+        break;
+    case 3u: { // cone
+        float c = mix(1.0, spawn.spin.z, random());
+        float s = sqrt(max(0.0, 1.0 - c * c));
+        float phi = random() * TAU;
+        d = vec3(s * cos(phi), c, s * sin(phi));
+        p = vec3(cos(phi), 0.0, sin(phi)) * radius * (surface ? 1.0 : sqrt(random()));
+        break;
+    }
+    case 4u: { // box
+        vec3 q = vec3(random(), random(), random()) - 0.5;
+        if (surface) {
+            uint axis = min(uint(random() * 3.0), 2u);
+            float side = random() < 0.5 ? -0.5 : 0.5;
+            q = vec3(axis == 0u ? side : q.x, axis == 1u ? side : q.y, axis == 2u ? side : q.z);
+        }
+        p = q * spawn.box.xyz;
+        break;
+    }
+    case 5u: { // circle
+        float a = random() * TAU;
+        d = vec3(cos(a), sin(a), 0.0);
+        p = d * radius * (surface ? 1.0 : sqrt(random()));
+        break;
+    }
+    default: // line
+        p = vec3((random() - 0.5) * radius * 2.0, 0.0, 0.0);
+        break;
+    }
+    if (spawn.velocity.w > 0.0) {
+        d = normalizeOr(mix(d, randomUnit(), spawn.velocity.w), d);
+    }
+    if (twoD) {
+        p.z = 0.0;
+        d = normalizeOr(vec3(d.xy, 0.0), vec3(0.0, 1.0, 0.0));
+    }
+    float lifetime = max(pick(spawn.lifetimeSpeed.xy), 0.001);
+    float speed = pick(spawn.lifetimeSpeed.zw);
+    float size = max(pick(spawn.sizeRotation.xy), 0.0);
+    float rotation = pick(spawn.sizeRotation.zw);
+    float spin = pick(spawn.spin.xy);
+    vec3 v = d * speed;
+    if ((flags & FLAG_LOCAL) == 0u) {
+        p = (spawn.transform * vec4(p, 1.0)).xyz;
+        v = normalizeOr(mat3(spawn.transform) * d, d) * speed + spawn.velocity.xyz;
+        if (twoD) {
+            p.z = 0.0;
+            v.z = 0.0;
+        }
+    }
+    state[slot * 3u] = vec4(p, 0.0);
+    state[slot * 3u + 1u] = vec4(v, lifetime);
+    state[slot * 3u + 2u] = vec4(size, rotation, spin, float((spawn.batch.y + i) % NUMBERS));
+}

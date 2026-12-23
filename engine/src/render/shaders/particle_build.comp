@@ -1,0 +1,102 @@
+// Turns particles into the instances particle.vert draws (color and size over
+// life, flipbook frame, streaks), in sorted order, and says how many to draw.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define SAMPLERS 0
+#define READ_BUFFERS 4
+#define UNIFORMS 1
+#include "particles.glsl"
+
+layout(local_size_x = 64) in;
+
+READ_BUFFER(0) readonly buffer State { vec4 state[]; };
+READ_BUFFER(1) readonly buffer Count { uint count; };
+READ_BUFFER(2) readonly buffer Keys { vec4 keys[]; };
+READ_BUFFER(3) readonly buffer Pairs { uvec2 pairs[]; };
+WRITE_BUFFER(0) buffer Instances { vec4 instances[]; }; // ParticleInstance: 4 vec4s
+WRITE_BUFFER(1) buffer DrawCall { uint drawCall[4]; };
+
+UNIFORM_BUFFER uniform Build {
+    mat4 transform;
+    vec4 tint;
+    vec4 params;  // flipbook frames per second, stretch
+    uvec4 modes;  // flags, columns, rows, capacity
+    uvec4 curves; // color: first key, how many; size: the same
+} build;
+
+// Where life is in a curve: the keys around `t` and how far between them.
+// Scalar curves keep a value in y; color keys take two vec4s, time then color.
+void find(float t, uint first, uint n, uint stride, out uint a, out uint b, out float f) {
+    a = first;
+    b = first;
+    f = 0.0;
+    for (uint i = 1u; i < n && t > keys[a].x; ++i) {
+        b = first + i * stride;
+        if (t <= keys[b].x) {
+            float span = keys[b].x - keys[a].x;
+            f = span > 0.0 ? (t - keys[a].x) / span : 1.0;
+            return;
+        }
+        a = b;
+    }
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    uint n = min(count, build.modes.w);
+    if (i == 0u) {
+        drawCall[0] = 6u;
+        drawCall[1] = n;
+        drawCall[2] = 0u;
+        drawCall[3] = 0u;
+    }
+    if (i >= n) {
+        return;
+    }
+    uint flags = build.modes.x;
+    uint from = (flags & FLAG_SORTED) != 0u ? pairs[i].y : i;
+    vec4 p = state[from * 3u];
+    vec4 v = state[from * 3u + 1u];
+    vec4 look = state[from * 3u + 2u];
+    float t = p.w / v.w;
+    uint a;
+    uint b;
+    float f;
+    float size = look.x;
+    if (build.curves.w > 0u) {
+        find(t, build.curves.z, build.curves.w, 1u, a, b, f);
+        size *= mix(keys[a].y, keys[b].y, f);
+    }
+    vec4 color = build.tint;
+    if (build.curves.y > 0u) {
+        find(t, build.curves.x, build.curves.y, 2u, a, b, f);
+        color *= mix(keys[a + 1u], keys[b + 1u], f);
+    }
+    vec3 position = p.xyz;
+    vec3 velocity = v.xyz;
+    if ((flags & FLAG_LOCAL) != 0u) {
+        position = (build.transform * vec4(position, 1.0)).xyz;
+        velocity = mat3(build.transform) * velocity;
+    }
+    vec3 stretch = vec3(0.0);
+    float speed = length(velocity);
+    if ((flags & FLAG_STREAK) != 0u && speed > 1e-4) {
+        stretch = velocity / speed * (size + speed * build.params.y);
+    }
+    vec4 rectangle = vec4(0.0, 0.0, 1.0, 1.0);
+    uint columns = build.modes.y;
+    uint rows = build.modes.z;
+    uint frames = columns * rows;
+    if (frames > 1u) {
+        uint first = (flags & FLAG_RANDOM_FRAME) != 0u ? hash(uint(look.w)) % frames : 0u;
+        uint frame = first +
+                     uint(build.params.x > 0.0 ? p.w * build.params.x : t * float(frames));
+        frame %= frames;
+        vec2 cell = vec2(1.0 / float(columns), 1.0 / float(rows));
+        rectangle = vec4(vec2(float(frame % columns), float(frame / columns)) * cell, cell);
+    }
+    instances[i * 4u] = vec4(position, size);
+    instances[i * 4u + 1u] = color;
+    instances[i * 4u + 2u] = vec4(stretch, look.y);
+    instances[i * 4u + 3u] = rectangle;
+}

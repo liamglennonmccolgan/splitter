@@ -1,0 +1,43 @@
+// Pairs every particle's place with what to sort it by, for particle_sort.comp: its
+// distance from the camera or, in 2D, its age. Empty places get -1, which sorts last.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define SAMPLERS 0
+#define READ_BUFFERS 2
+#define UNIFORMS 1
+#include "particles.glsl"
+
+layout(local_size_x = 64) in;
+
+READ_BUFFER(0) readonly buffer State { vec4 state[]; };
+READ_BUFFER(1) readonly buffer Count { uint count; };
+WRITE_BUFFER(0) buffer Pairs { uvec2 pairs[]; };
+
+UNIFORM_BUFFER uniform Sort {
+    mat4 transform; // of the emitter, for effects in local space
+    vec4 eye;
+    uvec4 modes;    // flags, places to fill, capacity, number of the next particle
+} sort_;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= sort_.modes.y) {
+        return;
+    }
+    if (i >= min(count, sort_.modes.z)) {
+        pairs[i] = uvec2(floatBitsToUint(-1.0), 0u);
+        return;
+    }
+    if ((sort_.modes.x & FLAG_BY_AGE) != 0u) {
+        uint number = uint(state[i * 3u + 2u].w);
+        uint age = (sort_.modes.w - number) % NUMBERS;
+        pairs[i] = uvec2(floatBitsToUint(float(age)), i);
+        return;
+    }
+    vec3 p = state[i * 3u].xyz;
+    if ((sort_.modes.x & FLAG_LOCAL) != 0u) {
+        p = (sort_.transform * vec4(p, 1.0)).xyz;
+    }
+    vec3 d = p - sort_.eye.xyz;
+    pairs[i] = uvec2(floatBitsToUint(dot(d, d)), i);
+}

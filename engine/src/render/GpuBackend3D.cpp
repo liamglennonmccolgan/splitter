@@ -9,9 +9,11 @@
 // wrapped as an SDL_Texture and drawn by the 2D renderer underneath sprites
 // and UI.
 #include "render/Backend3D.hpp"
-#include "render/ShaderCompilerD3D.hpp"
+#include "render/GpuParticles.hpp"
+#include "render/ShaderSource.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/render/Animation.hpp"
+#include "splitter/render/Particles.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -37,8 +39,6 @@ namespace {
 #include "render/shaders/generated/mesh_frag.inl"
 #include "render/shaders/generated/mesh_skinned_vert.inl"
 #include "render/shaders/generated/mesh_vert.inl"
-#include "render/shaders/generated/particle_frag.inl"
-#include "render/shaders/generated/particle_vert.inl"
 #include "render/shaders/generated/post_frag.inl"
 #include "render/shaders/generated/scatter_vert.inl"
 #include "render/shaders/generated/scene_depth_frag.inl"
@@ -53,7 +53,6 @@ namespace {
 static_assert(sizeof(Vertex3D) == 32, "vertex layout must match mesh.vert");
 static_assert(sizeof(Instance3D) == 80, "instance layout must match mesh.vert");
 static_assert(sizeof(SkinWeights) == 24, "skin layout must match mesh_skinned.vert");
-static_assert(sizeof(ParticleInstance) == 64, "particle layout must match particle.vert");
 
 constexpr std::size_t kMaxShadowViews =
     static_cast<std::size_t>(Renderer3D::kShadowAtlasTiles * Renderer3D::kShadowAtlasTiles);
@@ -130,18 +129,6 @@ struct SceneDepthUniforms {
     Mat4 inverseProjection;
     Vec4 params;
 };
-/// Vertex and fragment uniforms of particle.vert and particle.frag (std140).
-struct ParticleFrameUniforms {
-    Mat4 viewProjection;
-    Vec4 cameraRight;
-    Vec4 cameraUp;
-    Vec4 cameraPosition;
-};
-struct ParticleLookUniforms {
-    Vec4 fog;
-    Vec4 params;
-    Vec4 cameraPosition;
-};
 
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 /// The scene is lit into this, then tone mapped into kColorFormat.
@@ -172,19 +159,6 @@ std::uint16_t toHalf(float value) {
     return static_cast<std::uint16_t>(sign | (exponent << 10) | mantissa);
 }
 
-struct ShaderSource {
-    const unsigned char* spirv;
-    std::size_t spirvSize;
-    const unsigned char* msl;
-    const unsigned char* hlsl;
-    std::size_t hlslSize;
-};
-
-#define SPLITTER_SHADER(name)                                                                      \
-    ShaderSource {                                                                                 \
-        name##Spirv, sizeof(name##Spirv), name##Msl, name##Hlsl, sizeof(name##Hlsl) - 1            \
-    }
-
 struct GpuEnvironment {
     SDL_GPUTexture* texture = nullptr;
     std::uint32_t levels = 0;
@@ -209,6 +183,8 @@ public:
 
     ~GpuBackend() override {
         SDL_WaitForGPUIdle(m_device);
+        m_simulator.reset();
+        m_particlePipelines.release(m_device);
         for (auto& [id, mesh] : m_meshes) {
             SDL_ReleaseGPUBuffer(m_device, mesh.vertices);
             SDL_ReleaseGPUBuffer(m_device, mesh.indices);
@@ -243,9 +219,9 @@ public:
         for (auto& [id, set] : m_instanceSets) {
             SDL_ReleaseGPUBuffer(m_device, set.buffer);
         }
-        std::vector<SDL_GPUGraphicsPipeline*> pipelines{
-            m_sky,  m_ssao,          m_aoBlur,           m_bloomDown, m_bloomUp,   m_post,
-            m_fxaa, m_particleAlpha, m_particleAdditive, m_liquid,    m_sceneDepth};
+        std::vector<SDL_GPUGraphicsPipeline*> pipelines{m_sky,       m_ssao,    m_aoBlur,
+                                                        m_bloomDown, m_bloomUp, m_post,
+                                                        m_fxaa,      m_liquid,  m_sceneDepth};
         for (const PipelineSet* set : {&m_rigid, &m_skinned, &m_scattered, &m_ground}) {
             pipelines.insert(pipelines.end(),
                              {set->opaque, set->blended, set->shadow, set->depthOnly});
@@ -476,6 +452,7 @@ public:
         }
         const std::vector<std::size_t> offsets = uploadInstances(cmd, frame);
         uploadParticles(cmd, frame);
+        simulateParticles(cmd, frame);
         const Mat4 viewProjection = frame.view.projection * frame.view.view;
 
         FrameUniforms uniforms{viewProjection, frame.lightViewProjection};
@@ -505,6 +482,19 @@ public:
         if (m_present != nullptr && m_presentTexture != nullptr) {
             SDL_RenderTexture(m_present, m_presentTexture, nullptr, nullptr);
         }
+    }
+
+    [[nodiscard]] bool simulatesParticles() override {
+        if (!m_simulatorTried) {
+            m_simulatorTried = true;
+            m_simulator = GpuParticles::create(m_device);
+        }
+        return m_simulator != nullptr;
+    }
+
+    [[nodiscard]] std::vector<ParticleInstance>
+    readParticles(const ParticleStorage& storage) override {
+        return m_simulator ? m_simulator->read(storage) : std::vector<ParticleInstance>{};
     }
 
     std::optional<ImageData> readPixels() override {
@@ -561,46 +551,9 @@ private:
         return SDL_GPU_TEXTUREFORMAT_INVALID;
     }
 
-    SDL_GPUShader* makeShader(const ShaderSource& src, SDL_GPUShaderStage stage,
+    SDL_GPUShader* makeShader(const ShaderSource& source, SDL_GPUShaderStage stage,
                               std::uint32_t samplers, std::uint32_t uniforms) {
-        SDL_GPUShaderCreateInfo info{};
-        info.stage = stage;
-        info.num_samplers = samplers;
-        info.num_uniform_buffers = uniforms;
-        const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(m_device);
-        std::vector<std::uint8_t> dxbc;
-        if ((formats & SDL_GPU_SHADERFORMAT_SPIRV) != 0) {
-            info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-            info.code = src.spirv;
-            info.code_size = src.spirvSize;
-            info.entrypoint = "main";
-        } else if ((formats & SDL_GPU_SHADERFORMAT_MSL) != 0) {
-            info.format = SDL_GPU_SHADERFORMAT_MSL;
-            info.code = src.msl;
-            info.code_size = std::strlen(reinterpret_cast<const char*>(src.msl));
-            info.entrypoint = "main0";
-        } else if ((formats & SDL_GPU_SHADERFORMAT_DXBC) != 0) {
-            const char* target = stage == SDL_GPU_SHADERSTAGE_VERTEX ? "vs_5_1" : "ps_5_1";
-            auto compiled =
-                compileHlslToDxbc({reinterpret_cast<const char*>(src.hlsl), src.hlslSize}, target);
-            if (!compiled) {
-                return nullptr;
-            }
-            dxbc = std::move(*compiled);
-            info.format = SDL_GPU_SHADERFORMAT_DXBC;
-            info.code = dxbc.data();
-            info.code_size = dxbc.size();
-            info.entrypoint = "main";
-        } else {
-            log::error("GPU driver '{}' accepts no shader format we ship",
-                       SDL_GetGPUDeviceDriver(m_device));
-            return nullptr;
-        }
-        SDL_GPUShader* shader = SDL_CreateGPUShader(m_device, &info);
-        if (shader == nullptr) {
-            log::error("SDL_CreateGPUShader failed: {}", SDL_GetError());
-        }
-        return shader;
+        return detail::makeShader(m_device, source, stage, samplers, uniforms);
     }
 
     /// The pipelines for one pair of vertex shaders.
@@ -797,7 +750,8 @@ private:
                 SDL_ReleaseGPUShader(m_device, sh);
             }
         }
-        return ok && m_liquid != nullptr && createPostPipelines() && createParticlePipelines();
+        return ok && m_liquid != nullptr && createPostPipelines() &&
+               m_particlePipelines.create(m_device, kHdrFormat, m_depthFormat);
     }
 
     /// Rigid meshes seen from both sides, over a copy of the scene.
@@ -839,62 +793,6 @@ private:
             log::error("SDL_CreateGPUGraphicsPipeline (liquid) failed: {}", SDL_GetError());
         }
         return pipeline;
-    }
-
-    /// Camera-facing quads from per-instance data, blended over the scene
-    /// (alpha or additive), tested against depth without writing it.
-    bool createParticlePipelines() {
-        SDL_GPUShader* vertex =
-            makeShader(SPLITTER_SHADER(kParticleVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-        SDL_GPUShader* fragment =
-            makeShader(SPLITTER_SHADER(kParticleFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
-        if (vertex != nullptr && fragment != nullptr) {
-            const SDL_GPUVertexBufferDescription buffer{0, sizeof(ParticleInstance),
-                                                        SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0};
-            const SDL_GPUVertexAttribute attributes[4] = {
-                {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0},
-                {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 16},
-                {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 32},
-                {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 48},
-            };
-            SDL_GPUColorTargetDescription color{};
-            color.format = kHdrFormat;
-            color.blend_state.enable_blend = true;
-            color.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-            color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-            color.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-            color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-            color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-            color.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-            SDL_GPUGraphicsPipelineCreateInfo info{};
-            info.vertex_shader = vertex;
-            info.fragment_shader = fragment;
-            info.vertex_input_state = {&buffer, 1, attributes, 4};
-            info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-            info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
-            info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
-            info.depth_stencil_state.enable_depth_test = true;
-            info.depth_stencil_state.enable_depth_write = false;
-            info.target_info.color_target_descriptions = &color;
-            info.target_info.num_color_targets = 1;
-            info.target_info.depth_stencil_format = m_depthFormat;
-            info.target_info.has_depth_stencil_target = true;
-            m_particleAlpha = SDL_CreateGPUGraphicsPipeline(m_device, &info);
-            color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-            color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
-            color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-            m_particleAdditive = SDL_CreateGPUGraphicsPipeline(m_device, &info);
-        }
-        for (SDL_GPUShader* sh : {vertex, fragment}) {
-            if (sh != nullptr) {
-                SDL_ReleaseGPUShader(m_device, sh);
-            }
-        }
-        if (m_particleAlpha == nullptr || m_particleAdditive == nullptr) {
-            log::error("SDL_CreateGPUGraphicsPipeline (particles) failed: {}", SDL_GetError());
-            return false;
-        }
-        return true;
     }
 
     bool createPostPipelines() {
@@ -1102,6 +1000,7 @@ private:
             SDL_DestroyTexture(m_presentTexture);
             m_presentTexture = nullptr;
         }
+        m_lastDepth = {};
         releaseIf(m_color);
         releaseIf(m_depth);
         releaseIf(m_hdr);
@@ -1264,6 +1163,9 @@ private:
             SDL_MapGPUTransferBuffer(m_device, m_particleTransfer, true));
         std::size_t at = 0;
         for (const ParticleBatch3D& b : frame.particles) {
+            if (b.particles.empty()) {
+                continue;
+            }
             std::memcpy(mapped + at, b.particles.data(),
                         b.particles.size() * sizeof(ParticleInstance));
             at += b.particles.size();
@@ -1276,9 +1178,33 @@ private:
         SDL_EndGPUCopyPass(copy);
     }
 
+    /// Moves the particles that live on the GPU. They collide with what the
+    /// camera saw last frame, whose depth is still in m_depth.
+    void simulateParticles(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
+        if (m_simulator) {
+            m_simulator->collect();
+            for (const ParticleBatch3D& batch : frame.particles) {
+                if (batch.simulation) {
+                    m_simulator->simulate(
+                        cmd, *batch.simulation,
+                        batch.additive ? ParticleOrder::Any : ParticleOrder::Distance,
+                        frame.view.eye, m_lastDepth.texture != nullptr ? &m_lastDepth : nullptr);
+                }
+            }
+        }
+        m_lastDepth = {};
+    }
+
+    [[nodiscard]] static bool needsDepth(const Frame3D& frame) {
+        return std::ranges::any_of(frame.particles, [](const ParticleBatch3D& batch) {
+            return batch.simulation &&
+                   batch.simulation->effect->collision == ParticleEffect::Collision::World;
+        });
+    }
+
     /// Draws the particle batches inside the scene pass, after every mesh.
     void drawParticles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Frame3D& frame) {
-        if (frame.particles.empty() || m_particleBuffer == nullptr) {
+        if (frame.particles.empty()) {
             return;
         }
         const View3D& view = frame.view;
@@ -1294,11 +1220,12 @@ private:
         SDL_GPUGraphicsPipeline* bound = nullptr;
         for (const ParticleBatch3D& batch : frame.particles) {
             const std::size_t count = batch.particles.size();
-            if (count == 0) {
+            if (batch.simulation ? m_simulator == nullptr
+                                 : count == 0 || m_particleBuffer == nullptr) {
                 continue;
             }
             SDL_GPUGraphicsPipeline* pipeline =
-                batch.additive ? m_particleAdditive : m_particleAlpha;
+                batch.additive ? m_particlePipelines.additive : m_particlePipelines.alpha;
             if (pipeline != bound) {
                 SDL_BindGPUGraphicsPipeline(pass, pipeline);
                 bound = pipeline;
@@ -1314,6 +1241,10 @@ private:
                 {batch.emissive, batch.additive ? 1.0f : 0.0f, 0.0f, 0.0f},
                 eye};
             SDL_PushGPUFragmentUniformData(cmd, 0, &look, sizeof(look));
+            if (batch.simulation) {
+                m_simulator->draw(pass, *batch.simulation);
+                continue;
+            }
             const SDL_GPUBufferBinding binding{
                 m_particleBuffer, static_cast<std::uint32_t>(first * sizeof(ParticleInstance))};
             SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
@@ -1627,7 +1558,8 @@ private:
         const bool liquids =
             std::ranges::any_of(frame.batches, [](const Batch3D& b) { return b.liquid(); }) &&
             ensureLiquidTargets();
-        depth.store_op = liquids ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+        const bool keepDepth = needsDepth(frame);
+        depth.store_op = liquids || keepDepth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
         depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         depth.cycle = true;
@@ -1676,7 +1608,7 @@ private:
                 copyScene(cmd, frame);
                 color.load_op = SDL_GPU_LOADOP_LOAD;
                 depth.load_op = SDL_GPU_LOADOP_LOAD;
-                depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
+                depth.store_op = keepDepth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
                 depth.cycle = false;
                 pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
                 bound = nullptr;
@@ -1722,6 +1654,11 @@ private:
         }
         drawParticles(cmd, pass, frame);
         SDL_EndGPURenderPass(pass);
+        if (keepDepth) {
+            const Mat4& view = frame.view.view;
+            m_lastDepth = {m_depth, frame.view.projection * view, frame.view.eye,
+                           -Vec3{view.at(2, 0), view.at(2, 1), view.at(2, 2)}};
+        }
     }
 
     bool ensureLiquidTargets() {
@@ -1836,8 +1773,12 @@ private:
     SDL_GPUGraphicsPipeline* m_fxaa = nullptr;
     SDL_GPUGraphicsPipeline* m_liquid = nullptr;
     SDL_GPUGraphicsPipeline* m_sceneDepth = nullptr;
-    SDL_GPUGraphicsPipeline* m_particleAlpha = nullptr;
-    SDL_GPUGraphicsPipeline* m_particleAdditive = nullptr;
+    ParticlePipelines m_particlePipelines;
+    /// Made when the first effect asks for it.
+    std::unique_ptr<GpuParticles> m_simulator;
+    bool m_simulatorTried = false;
+    /// What m_depth holds from the last frame, for particles; no texture if nothing.
+    ParticleDepth m_lastDepth;
     LightingUniforms m_lighting{};
     /// Scratch for pushing a skinned draw's joints (8 KB, so not on the stack).
     SkinUniforms m_skinUniforms{};

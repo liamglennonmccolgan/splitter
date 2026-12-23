@@ -1,0 +1,162 @@
+// Moves every particle by one step and copies the ones still alive to the other
+// state buffer, as ParticleSystem's advance() does on the CPU. Collisions with the
+// world use the depth buffer of the frame before: what the camera saw.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define SAMPLERS 1
+#define READ_BUFFERS 3
+#define UNIFORMS 1
+#include "particles.glsl"
+
+layout(local_size_x = 64) in;
+
+SAMPLER(0) uniform sampler2D depthMap;
+READ_BUFFER(0) readonly buffer Before { vec4 before[]; };
+READ_BUFFER(1) readonly buffer CountBefore { uint countBefore; };
+READ_BUFFER(2) readonly buffer Keys { vec4 keys[]; };
+WRITE_BUFFER(0) buffer After { vec4 after[]; };
+WRITE_BUFFER(1) buffer CountAfter { uint countAfter; };
+
+UNIFORM_BUFFER uniform Step {
+    mat4 viewProjection;        // of the depth map
+    mat4 inverseViewProjection;
+    vec4 eye;                   // of the depth map
+    vec4 forward;
+    vec4 gravity;               // w: seconds
+    vec4 surface;               // plane height, bounce, friction, velocity kept (drag)
+    uvec4 modes;                // flags, collision (0 none, 1 plane, 2 depth), capacity
+    uvec4 speedCurve;           // first key, how many
+} step_;
+
+float speedScale(float t) {
+    uint n = step_.speedCurve.y;
+    uint first = step_.speedCurve.x;
+    if (n == 0u) {
+        return 1.0;
+    }
+    vec4 a = keys[first];
+    for (uint i = 1u; i < n && t > a.x; ++i) {
+        vec4 b = keys[first + i];
+        if (t <= b.x) {
+            float span = b.x - a.x;
+            return mix(a.y, b.y, span > 0.0 ? (t - a.x) / span : 1.0);
+        }
+        a = b;
+    }
+    return a.y;
+}
+
+vec3 surfaceAt(ivec2 pixel, ivec2 size, out bool sky) {
+    pixel = clamp(pixel, ivec2(0), size - 1);
+    float depth = texelFetch(depthMap, pixel, 0).r;
+    sky = depth >= 1.0;
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    vec4 p = step_.inverseViewProjection * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    return p.xyz / p.w;
+}
+
+// The pixel a point falls on, if it is on the screen.
+bool pixelOf(vec3 p, ivec2 size, out ivec2 pixel) {
+    vec4 c = step_.viewProjection * vec4(p, 1.0);
+    pixel = ivec2(0);
+    if (c.w <= 0.0) {
+        return false;
+    }
+    vec3 ndc = c.xyz / c.w;
+    if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0 || ndc.z <= 0.0) {
+        return false;
+    }
+    pixel = ivec2(vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * vec2(size));
+    return true;
+}
+
+float distanceAlong(vec3 p) {
+    return dot(p - step_.eye.xyz, step_.forward.xyz);
+}
+
+// Whether a move ends just behind something the camera saw, from in front of it.
+bool hitDepth(vec3 from, vec3 to, out vec3 point, out vec3 normal) {
+    point = to;
+    normal = vec3(0.0, 1.0, 0.0);
+    ivec2 size = textureSize(depthMap, 0);
+    ivec2 a;
+    ivec2 b;
+    if (!pixelOf(from, size, a) || !pixelOf(to, size, b)) {
+        return false;
+    }
+    bool sky;
+    vec3 s = surfaceAt(b, size, sky);
+    float behind = distanceAlong(to) - distanceAlong(s);
+    // Far behind it is a miss: the particle passes behind that thing.
+    if (sky || behind < 0.0 || behind > 0.5 + length(to - from)) {
+        return false;
+    }
+    bool skyBefore;
+    vec3 before = surfaceAt(a, size, skyBefore);
+    if (!skyBefore && distanceAlong(from) > distanceAlong(before) + 0.02) {
+        return false;
+    }
+    // The surface's slope, from the nearer neighbor on each axis so that edges stay sharp.
+    bool ignored;
+    vec3 left = s - surfaceAt(b - ivec2(1, 0), size, ignored);
+    vec3 right = surfaceAt(b + ivec2(1, 0), size, ignored) - s;
+    vec3 up = s - surfaceAt(b - ivec2(0, 1), size, ignored);
+    vec3 down = surfaceAt(b + ivec2(0, 1), size, ignored) - s;
+    vec3 x = b.x > 0 && (b.x == size.x - 1 || dot(left, left) < dot(right, right)) ? left : right;
+    vec3 y = b.y > 0 && (b.y == size.y - 1 || dot(up, up) < dot(down, down)) ? up : down;
+    vec3 n = cross(x, y);
+    float l = length(n);
+    normal = l > 1e-12 ? n / l : -step_.forward.xyz;
+    if (dot(normal, step_.forward.xyz) > 0.0) {
+        normal = -normal;
+    }
+    point = s;
+    return true;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= min(countBefore, step_.modes.z)) {
+        return;
+    }
+    vec4 p = before[i * 3u];
+    vec4 v = before[i * 3u + 1u];
+    vec4 look = before[i * 3u + 2u];
+    float dt = step_.gravity.w;
+    p.w += dt;
+    if (p.w >= v.w) {
+        return;
+    }
+    v.xyz = (v.xyz + step_.gravity.xyz * dt) * step_.surface.w;
+    if ((step_.modes.x & FLAG_TWO_D) != 0u) {
+        v.z = 0.0;
+    }
+    look.y += look.z * dt;
+    vec3 move = v.xyz * (speedScale(p.w / v.w) * dt);
+    vec3 next = p.xyz + move;
+    vec3 point = next;
+    vec3 normal = vec3(0.0, 1.0, 0.0);
+    bool hit = false;
+    if (step_.modes.y == 1u) {
+        float height = step_.surface.x;
+        if (p.y >= height && next.y < height) {
+            point = p.xyz + move * ((p.y - height) / (p.y - next.y));
+            hit = true;
+        }
+    } else if (step_.modes.y == 2u) {
+        hit = hitDepth(p.xyz, next, point, normal);
+    }
+    if (hit) {
+        if ((step_.modes.x & FLAG_DIE) != 0u) {
+            return;
+        }
+        vec3 into = normal * dot(v.xyz, normal);
+        v.xyz = (v.xyz - into) * (1.0 - step_.surface.z) - into * step_.surface.y;
+        next = point + normal * (step_.modes.y == 2u ? 0.01 : 0.001);
+    }
+    p.xyz = next;
+    uint slot = atomicAdd(countAfter, 1u);
+    after[slot * 3u] = p;
+    after[slot * 3u + 1u] = v;
+    after[slot * 3u + 2u] = look;
+}

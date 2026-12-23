@@ -33,6 +33,11 @@ public:
     virtual void destroyInstances(std::uint32_t id) = 0;
     [[nodiscard]] virtual Vec2 outputSize() const = 0;
     virtual void render(const Frame3D& frame) = 0;
+    /// Whether ParticleBatch3D::simulation works. May compile shaders on the first call.
+    [[nodiscard]] virtual bool simulatesParticles() { return false; }
+    [[nodiscard]] virtual std::vector<ParticleInstance> readParticles(const ParticleStorage&) {
+        return {};
+    }
     virtual std::optional<ImageData> readPixels() { return std::nullopt; }
 };
 

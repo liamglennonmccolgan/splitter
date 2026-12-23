@@ -392,9 +392,17 @@ void Renderer3D::addLight(const LocalLight3D& light) {
 }
 
 void Renderer3D::drawParticles(ParticleBatch3D batch) {
-    if (!batch.particles.empty()) {
+    if (!batch.particles.empty() || batch.simulation) {
         m_frame.particles.push_back(std::move(batch));
     }
+}
+
+bool Renderer3D::simulatesParticles() {
+    return m_backend && m_backend->simulatesParticles();
+}
+
+std::vector<ParticleInstance> Renderer3D::readParticles(const ParticleStorage& storage) {
+    return m_backend ? m_backend->readParticles(storage) : std::vector<ParticleInstance>{};
 }
 
 bool Surface3D::operator<(const Surface3D& o) const {
@@ -672,7 +680,7 @@ void Renderer3D::endFrame() {
     }
     m_stats.lights = lights.size();
     for (const ParticleBatch3D& batch : m_frame.particles) {
-        m_stats.particles += batch.particles.size();
+        m_stats.particles += batch.simulation ? batch.simulation->expected : batch.particles.size();
     }
 
     // Main pass: visible draws grouped by mesh and material.

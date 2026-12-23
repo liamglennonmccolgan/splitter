@@ -31,7 +31,7 @@ namespace splitter {
 ///       "window": {"width": 1280, "height": 720},
 ///       "startScene": "scenes/level1.json",
 ///       "input": "config/input.json",
-///       "graphics": "3d",
+///       "graphics": "3d",       (or "2d", with "gpu": true for GPU particles)
 ///       "hotReload": true
 ///     }
 struct GameSettings {
@@ -45,6 +45,9 @@ struct GameSettings {
     /// software fallback), camera rigs, and the `camera` script API; 2D still
     /// works on top for sprites and UI.
     bool use3D = false;
+    /// 2D games: draw on the GPU API that 3D games use, which GPU particles and
+    /// compressed textures need. Falls back to the usual renderer without it.
+    bool useGpu = false;
     /// Watch asset files and reload them when they change on disk.
     bool hotReload = true;
     /// Folder for save games. Empty uses the platform's per-user data folder.

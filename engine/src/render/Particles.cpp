@@ -12,7 +12,9 @@
 #include "json/Json.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <limits>
 
 namespace splitter {
 
@@ -39,7 +41,12 @@ public:
         ok = ok && boolean(j, "localSpace", e.localSpace);
         double maxParticles = static_cast<double>(e.maxParticles);
         ok = ok && number(j, "maxParticles", maxParticles);
-        e.maxParticles = static_cast<std::size_t>(std::clamp(maxParticles, 1.0, 100000.0));
+        e.maxParticles = static_cast<std::size_t>(
+            std::clamp(maxParticles, 1.0, static_cast<double>(ParticleEffect::kMaxGpuParticles)));
+        double fallback = static_cast<double>(e.fallbackParticles);
+        ok = ok && number(j, "fallbackParticles", fallback);
+        e.fallbackParticles = static_cast<std::size_t>(
+            std::clamp(fallback, 0.0, static_cast<double>(ParticleEffect::kMaxCpuParticles)));
         ok = ok && number(j, "duration", e.duration);
         ok = ok && boolean(j, "loop", e.loop);
         // An effect made of bursts emits nothing else unless it also names a rate.
@@ -77,6 +84,17 @@ public:
         e.rows = std::max(e.rows, 1);
         e.randomDirection = std::clamp(e.randomDirection, 0.0f, 1.0f);
         e.drag = std::max(e.drag, 0.0f);
+        if (const auto it = j.find("simulation"); it != j.end()) {
+            if (*it == "auto") {
+                e.simulation = ParticleEffect::Simulation::Auto;
+            } else if (*it == "cpu") {
+                e.simulation = ParticleEffect::Simulation::Cpu;
+            } else if (*it == "gpu") {
+                e.simulation = ParticleEffect::Simulation::Gpu;
+            } else {
+                return fail("'simulation' must be \"auto\", \"cpu\", or \"gpu\"");
+            }
+        }
         if (const auto it = j.find("blend"); it != j.end()) {
             if (*it == "alpha") {
                 e.blend = ParticleEffect::Blend::Alpha;
@@ -471,7 +489,94 @@ Color evaluate(const ParticleCurve<Color>& curve, float t) {
     return k.back().value;
 }
 
+/// How many particles of an effect are alive at once when it runs steadily.
+float steadyCount(const ParticleEffect& e, float rateScale) {
+    const float lifetime = std::max({e.lifetime.min, e.lifetime.max, 0.001f});
+    float count = std::max(e.rate * rateScale, 0.0f) * lifetime;
+    for (const ParticleEffect::Burst& b : e.bursts) {
+        const float cycle = e.loop ? std::min(e.duration, lifetime) : lifetime;
+        const float fires = std::min(std::ceil(cycle / b.interval),
+                                     b.cycles == 0 ? std::numeric_limits<float>::infinity()
+                                                   : static_cast<float>(b.cycles));
+        const float cycles = e.loop ? std::ceil(lifetime / e.duration) : 1.0f;
+        count += static_cast<float>(b.count) * std::max(fires, 1.0f) * cycles;
+    }
+    return std::min(count, static_cast<float>(e.maxParticles));
+}
+
+/// Keeps count of particles that only the GPU sees, from when they were born and
+/// how long they may live.
+class GpuCensus {
+public:
+    void add(std::uint32_t count, const ParticleRange& lifetime) {
+        constexpr std::size_t kMaxGroups = 512;
+        if (m_groups.size() >= kMaxGroups) {
+            // Join neighbors, as if both were born with the later one.
+            for (std::size_t i = 0; i + 1 < m_groups.size(); i += 2) {
+                const Group& a = m_groups[i];
+                Group b = m_groups[i + 1];
+                b.count += a.count;
+                b.shortest = std::min(a.shortest, b.shortest);
+                b.longest = std::max(a.longest, b.longest);
+                m_groups[i / 2] = b;
+            }
+            m_groups.resize(m_groups.size() / 2);
+        }
+        const float shortest = std::max(std::min(lifetime.min, lifetime.max), 0.001f);
+        const float longest = std::max({lifetime.min, lifetime.max, 0.001f});
+        m_groups.push_back({m_clock, count, shortest, longest});
+    }
+
+    void advance(float dt) {
+        m_clock += static_cast<double>(dt);
+        std::erase_if(m_groups, [this](const Group& g) { return age(g) >= g.longest + kSlack; });
+    }
+
+    /// The most that can be alive.
+    [[nodiscard]] std::size_t most() const {
+        std::size_t total = 0;
+        for (const Group& g : m_groups) {
+            total += g.count;
+        }
+        return total;
+    }
+
+    /// About how many are alive: lifetimes are spread evenly between two bounds.
+    [[nodiscard]] std::size_t expected() const {
+        double total = 0.0;
+        for (const Group& g : m_groups) {
+            const float left = g.longest - age(g);
+            const float spread = g.longest - g.shortest;
+            const float share = age(g) < g.shortest ? 1.0f
+                                : spread > 0.0f     ? std::clamp(left / spread, 0.0f, 1.0f)
+                                                    : 0.0f;
+            total += static_cast<double>(g.count) * static_cast<double>(share);
+        }
+        return static_cast<std::size_t>(std::llround(total));
+    }
+
+private:
+    /// The GPU adds up ages in floats, so it may disagree by this much.
+    static constexpr float kSlack = 0.01f;
+    struct Group {
+        double born = 0.0;
+        std::uint32_t count = 0;
+        float shortest = 0.0f;
+        float longest = 0.0f;
+    };
+    [[nodiscard]] float age(const Group& g) const { return static_cast<float>(m_clock - g.born); }
+
+    double m_clock = 0.0;
+    std::vector<Group> m_groups;
+};
+
 } // namespace
+
+ParticleStorage::ParticleStorage(std::uint32_t capacity, std::uint32_t seed)
+    : m_capacity(capacity), m_seed(seed) {
+    static std::atomic<std::uint64_t> next{1};
+    m_id = next++;
+}
 
 struct ParticleSystem::Run {
     std::string path;
@@ -492,6 +597,112 @@ struct ParticleSystem::Run {
     int layer = 0;
     std::uint32_t rng = 1;
     Entity entity;
+    /// Fraction of the effect's particles emitted, below 1 when the CPU stands in
+    /// for a GPU, and the part of a particle left over.
+    float share = 1.0f;
+    float shareAccumulator = 0.0f;
+
+    /// On the GPU: `particles` stays empty, and `steps` collects what happens
+    /// until the next frame is drawn.
+    std::shared_ptr<const ParticleStorage> storage;
+    GpuCensus census;
+    std::vector<ParticleStep> steps;
+    std::uint64_t stepCount = 0;
+    std::uint32_t nextSerial = 0;
+
+    [[nodiscard]] std::size_t count() const {
+        return storage ? std::min<std::size_t>(census.expected(), storage->capacity())
+                       : particles.size();
+    }
+    /// No particles are left (for the GPU: none can be).
+    [[nodiscard]] bool empty() const {
+        return storage ? census.most() == 0 && steps.empty() : particles.empty();
+    }
+    [[nodiscard]] std::uint32_t bound() const {
+        return static_cast<std::uint32_t>(
+            std::min<std::size_t>(census.most(), storage->capacity()));
+    }
+
+    void clear() {
+        particles.clear();
+        steps.clear();
+        census = {};
+        if (storage) {
+            storage = std::make_shared<ParticleStorage>(storage->capacity(), storage->seed());
+        }
+    }
+
+    /// Moves to the GPU (`capacity` above 0) or the CPU (0), keeping live
+    /// particles only if nothing changes.
+    void simulateOn(std::uint32_t capacity) {
+        if (capacity == (storage ? storage->capacity() : 0u)) {
+            return;
+        }
+        storage = capacity > 0 ? std::make_shared<ParticleStorage>(capacity, rng) : nullptr;
+        clear();
+    }
+
+    void emitOnGpu(int count) {
+        const std::size_t live = this->count();
+        const std::size_t room = storage->capacity() - live;
+        const auto n = static_cast<std::uint32_t>(std::min(static_cast<std::size_t>(count), room));
+        if (n == 0) {
+            return;
+        }
+        census.add(n, effect->lifetime);
+        ParticleStep& step = addStep();
+        step.spawn = n;
+        step.firstSerial = nextSerial;
+        step.bound = bound();
+        step.transform = transform;
+        step.velocity = emitterVelocity * effect->inheritVelocity;
+        nextSerial += n;
+    }
+
+    void advanceOnGpu(float dt) {
+        if (!empty()) {
+            // The particles just born move too.
+            ParticleStep& step =
+                !steps.empty() && steps.back().dt == 0.0f ? steps.back() : addStep();
+            step.dt = dt;
+            step.bound = bound();
+        }
+        census.advance(dt);
+    }
+
+    /// Everything since the last call, for the renderer.
+    ParticleSimulation takeSimulation() {
+        ParticleSimulation out;
+        out.storage = storage;
+        out.effect = effect;
+        out.transform = transform;
+        out.twoD = twoD;
+        out.expected = static_cast<std::uint32_t>(count());
+        out.bound = bound();
+        out.nextSerial = nextSerial;
+        out.steps = std::move(steps);
+        steps.clear();
+        return out;
+    }
+
+    ParticleStep& addStep() {
+        // Nothing has been drawn for a while (a minimized window): take fewer, larger steps.
+        constexpr std::size_t kMaxSteps = 32;
+        if (steps.size() >= kMaxSteps) {
+            for (std::size_t i = 0; i + 1 < steps.size(); i += 2) {
+                ParticleStep joined = steps[i].spawn > 0 ? steps[i] : steps[i + 1];
+                joined.index = steps[i + 1].index;
+                joined.dt = steps[i].dt + steps[i + 1].dt;
+                joined.spawn = steps[i].spawn + steps[i + 1].spawn;
+                joined.bound = std::max(steps[i].bound, steps[i + 1].bound);
+                steps[i / 2] = joined;
+            }
+            steps.resize(steps.size() / 2);
+        }
+        steps.emplace_back();
+        steps.back().index = ++stepCount;
+        return steps.back();
+    }
 
     float random() {
         // xorshift32: fast and good enough for visuals.
@@ -515,11 +726,21 @@ struct ParticleSystem::Run {
     }
 
     void emit(int count) {
-        if (!effect) {
+        if (!effect || count <= 0) {
             return;
         }
+        if (storage) {
+            emitOnGpu(count);
+            return;
+        }
+        if (share < 1.0f) {
+            shareAccumulator += static_cast<float>(count) * share;
+            count = static_cast<int>(shareAccumulator);
+            shareAccumulator -= static_cast<float>(count);
+        }
         const ParticleEffect& e = *effect;
-        for (int i = 0; i < count && particles.size() < e.maxParticles; ++i) {
+        const std::size_t limit = std::min(e.maxParticles, ParticleEffect::kMaxCpuParticles);
+        for (int i = 0; i < count && particles.size() < limit; ++i) {
             Vec3 p;
             Vec3 d{0.0f, 1.0f, 0.0f};
             const float r = e.fromSurface ? e.radius : e.radius * std::cbrt(random());
@@ -660,6 +881,10 @@ struct ParticleSystem::Run {
         }
         if (playing && emitting) {
             time += dt;
+        }
+        if (storage) {
+            advanceOnGpu(dt);
+            return;
         }
         // Motion.
         const float keep = std::max(0.0f, 1.0f - e.drag * dt);
@@ -810,19 +1035,42 @@ ParticleSystem::Run* ParticleSystem::runFor(World& world, Entity entity,
     if (emitter.effect != run.path) {
         run.path = emitter.effect;
         run.time = 0.0f;
-        run.particles.clear();
+        run.clear();
     }
-    run.effect = current;
     run.twoD = twoD;
+    run.rateScale = emitter.rateScale;
+    setEffect(run, current);
     if (emitter.playing && !run.playing) {
         run.time = 0.0f; // play() restarts a finished one-shot
     }
     run.playing = emitter.playing;
-    run.rateScale = emitter.rateScale;
     run.layer = emitter.layer != 0 || !current ? emitter.layer : current->layer;
     run.destroyWhenDone = emitter.destroyWhenDone;
     run.transform = transform;
     return &run;
+}
+
+void ParticleSystem::setEffect(Run& run, std::shared_ptr<const ParticleEffect> effect) {
+    using Simulation = ParticleEffect::Simulation;
+    run.effect = std::move(effect);
+    std::uint32_t capacity = 0;
+    run.share = 1.0f;
+    if (run.effect) {
+        const ParticleEffect& e = *run.effect;
+        const bool world = e.collision == ParticleEffect::Collision::World;
+        const bool wanted =
+            e.simulation == Simulation::Gpu || (e.simulation == Simulation::Auto && !world &&
+                                                e.maxParticles > ParticleEffect::kAutoGpuParticles);
+        // 2D has no depth buffer to collide with.
+        if (wanted && !(world && run.twoD) && m_gpuSupport && m_gpuSupport(run.twoD)) {
+            capacity = static_cast<std::uint32_t>(e.maxParticles);
+        } else if (e.simulation == Simulation::Gpu) {
+            const float steady = steadyCount(e, run.rateScale);
+            const auto most = static_cast<float>(e.fallbackParticles);
+            run.share = steady > most ? most / steady : 1.0f;
+        }
+    }
+    run.simulateOn(capacity);
 }
 
 std::vector<Entity> ParticleSystem::step(World& world, float dt) {
@@ -846,7 +1094,7 @@ std::vector<Entity> ParticleSystem::step(World& world, float dt) {
         run->lastPosition = position;
         run->hasLast = true;
         run->advance(dt, m_collider);
-        if (run->destroyWhenDone && run->finished() && run->particles.empty()) {
+        if (run->destroyWhenDone && run->finished() && run->empty()) {
             done.push_back(e);
         }
     });
@@ -855,7 +1103,7 @@ std::vector<Entity> ParticleSystem::step(World& world, float dt) {
     for (auto it = m_runs.begin(); it != m_runs.end();) {
         if (std::find(seen.begin(), seen.end(), it->first) == seen.end()) {
             it->second->emitting = false;
-            if (!it->second->particles.empty()) {
+            if (!it->second->empty()) {
                 m_free.push_back(std::move(it->second));
             }
             it = m_runs.erase(it);
@@ -866,9 +1114,8 @@ std::vector<Entity> ParticleSystem::step(World& world, float dt) {
     for (auto& run : m_free) {
         run->advance(dt, m_collider);
     }
-    std::erase_if(m_free, [](const std::unique_ptr<Run>& run) {
-        return run->finished() && run->particles.empty();
-    });
+    std::erase_if(m_free,
+                  [](const std::unique_ptr<Run>& run) { return run->finished() && run->empty(); });
     return done;
 }
 
@@ -889,18 +1136,18 @@ bool ParticleSystem::spawn(std::string_view path, Vec3 position, Quat rotation, 
     }
     auto run = std::make_unique<Run>();
     run->path = std::string(path);
-    run->effect = std::move(loaded);
     run->transform = Mat4::trs(position, rotation, {1.0f, 1.0f, 1.0f});
     run->twoD = twoD;
-    run->layer = run->effect->layer;
+    run->layer = loaded->layer;
     m_seed = m_seed * 1664525u + 1013904223u;
     run->rng = m_seed | 1u;
     // A looping effect spawned this way plays one cycle.
-    if (run->effect->loop) {
-        auto once = std::make_shared<ParticleEffect>(*run->effect);
+    if (loaded->loop) {
+        auto once = std::make_shared<ParticleEffect>(*loaded);
         once->loop = false;
-        run->effect = std::move(once);
+        loaded = std::move(once);
     }
+    setEffect(*run, std::move(loaded));
     run->advance(1e-6f, m_collider); // fires bursts at time 0 now
     m_free.push_back(std::move(run));
     return true;
@@ -908,21 +1155,21 @@ bool ParticleSystem::spawn(std::string_view path, Vec3 position, Quat rotation, 
 
 void ParticleSystem::clear(Entity emitter) {
     if (const auto it = m_runs.find(emitter.toBits()); it != m_runs.end()) {
-        it->second->particles.clear();
+        it->second->clear();
     }
 }
 
 std::size_t ParticleSystem::count(Entity emitter) const {
     if (emitter.valid()) {
         const auto it = m_runs.find(emitter.toBits());
-        return it != m_runs.end() ? it->second->particles.size() : 0;
+        return it != m_runs.end() ? it->second->count() : 0;
     }
     std::size_t total = 0;
     for (const auto& [bits, run] : m_runs) {
-        total += run->particles.size();
+        total += run->count();
     }
     for (const auto& run : m_free) {
-        total += run->particles.size();
+        total += run->count();
     }
     return total;
 }
@@ -951,8 +1198,8 @@ std::vector<ParticleInstance> ParticleSystem::instances(Entity emitter) const {
 
 void ParticleSystem::draw3D(Renderer3D& renderer, RenderAssets3D& assets) {
     const Vec3 eye = renderer.view().eye;
-    auto drawRun = [&](const Run& run) {
-        if (!run.effect || run.particles.empty() || run.twoD) {
+    auto drawRun = [&](Run& run) {
+        if (!run.effect || run.empty() || run.twoD) {
             return;
         }
         const ParticleEffect& e = *run.effect;
@@ -971,6 +1218,11 @@ void ParticleSystem::draw3D(Renderer3D& renderer, RenderAssets3D& assets) {
         }
         batch.additive = e.blend == ParticleEffect::Blend::Additive;
         batch.emissive = e.emissive;
+        if (run.storage) {
+            batch.simulation = run.takeSimulation();
+            renderer.drawParticles(std::move(batch));
+            return;
+        }
         batch.particles.reserve(run.particles.size());
         for (const Particle& q : run.particles) {
             batch.particles.push_back(run.instance(q));
@@ -994,8 +1246,8 @@ void ParticleSystem::draw3D(Renderer3D& renderer, RenderAssets3D& assets) {
 void ParticleSystem::draw2D(Renderer2D& renderer, AssetCache<Texture>& textures) {
     std::vector<Vertex2D> vertices;
     std::vector<int> indices;
-    auto drawRun = [&](const Run& run) {
-        if (!run.effect || run.particles.empty() || !run.twoD) {
+    auto drawRun = [&](Run& run) {
+        if (!run.effect || run.empty() || !run.twoD) {
             return;
         }
         const ParticleEffect& e = *run.effect;
@@ -1008,6 +1260,13 @@ void ParticleSystem::draw2D(Renderer2D& renderer, AssetCache<Texture>& textures)
                 }
             }
             texture = m_dot2D.get();
+        }
+        if (run.storage) {
+            ParticleBatch3D batch;
+            batch.additive = e.blend == ParticleEffect::Blend::Additive;
+            batch.simulation = run.takeSimulation();
+            renderer.drawParticles(texture, std::move(batch), run.layer);
+            return;
         }
         vertices.clear();
         indices.clear();

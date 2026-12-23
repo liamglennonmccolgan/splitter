@@ -77,6 +77,7 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
         return std::nullopt;
     }
     settings.use3D = graphics == "3d";
+    settings.useGpu = d.value("gpu", settings.useGpu);
     settings.hotReload = d.value("hotReload", settings.hotReload);
     if (auto buses = d.find("audioBuses"); buses != d.end()) {
         if (!buses->is_object()) {
@@ -195,7 +196,7 @@ bool Game::onStart() {
     registerAll(m_world.registry());
     bindEngineScripts();
 
-    if (!m_renderer.init(window(), true, m_settings.use3D)) {
+    if (!m_renderer.init(window(), true, m_settings.use3D || m_settings.useGpu)) {
         return false;
     }
     if (m_renderer.hasDevice()) {
@@ -243,6 +244,9 @@ bool Game::onStart() {
             }
         }
         return std::nullopt;
+    });
+    m_particles->setGpuSupport([this](bool twoD) {
+        return twoD ? m_renderer.simulatesParticles() : m_renderer3D.simulatesParticles();
     });
     // Last, so games can override engine functions and use physics() and nav().
     bindScripts(*m_scripts);

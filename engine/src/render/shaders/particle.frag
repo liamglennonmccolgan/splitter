@@ -10,7 +10,8 @@ layout(set = 2, binding = 0) uniform sampler2D particleTexture;
 
 layout(set = 3, binding = 0, std140) uniform Look {
     vec4 fog;     // rgb: color; a: density
-    vec4 params;  // x: emissive; y: 1 for additive blending; zw: unused
+    vec4 params;  // x: emissive; y: 1 for additive blending;
+                  // z: 1 to keep colors as they are (2D) instead of decoding them; w: unused
     vec4 cameraPosition;
 } look;
 
@@ -18,7 +19,7 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     vec4 texel = texture(particleTexture, inUV);
-    vec4 color = inColor * vec4(pow(texel.rgb, vec3(2.2)), texel.a);
+    vec4 color = inColor * vec4(look.params.z > 0.5 ? texel.rgb : pow(texel.rgb, vec3(2.2)), texel.a);
     color.rgb *= look.params.x;
     float density = look.fog.a;
     if (density > 0.0) {
