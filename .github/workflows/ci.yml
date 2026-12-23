@@ -25,6 +25,7 @@ jobs:
   build:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     # A "labeled" event for any other label changes nothing: skip it.
     if: >-
       github.event.action != 'labeled' || github.event.label.name == 'full-ci'
@@ -112,21 +113,34 @@ jobs:
       # Proves a real window and renderer open on every OS, not just the headless
       # path. Linux runners have no display, so they use a virtual X server.
       - name: Windowed smoke test
+        # Each app gets a few minutes at most, so one that hangs is named here.
         shell: bash
+        timeout-minutes: 30
         run: |
           run() {
+            echo "::group::$*"
+            local start=$SECONDS
+            local status=0
             if [ "$RUNNER_OS" = "Linux" ]; then
-              xvfb-run -a "$@"
+              xvfb-run -a "$@" || status=$?
+            elif [ "$RUNNER_OS" = "macOS" ]; then
+              # macOS has no timeout command.
+              perl -e 'alarm shift; exec @ARGV or die' 240 "$@" || status=$?
             else
-              "$@"
+              "$@" || status=$?
             fi
+            echo "::endgroup::"
+            echo "$*: exit $status after $((SECONDS - start)) s"
+            if [ $status -ne 0 ]; then failed=1; fi
           }
+          failed=0
           for app in build/ci/apps/sandbox/splitter_sandbox build/ci/apps/platformer/splitter_platformer build/ci/apps/fps/splitter_fps build/ci/apps/crpg/splitter_crpg build/ci/apps/rts/splitter_rts; do
             run "$app" --frames 120
           done
           # The editor UI on a real window, in edit and in play mode.
           run build/ci/apps/editor/splitter_editor --frames 120 --select hero
           run build/ci/apps/fps/splitter_fps --editor --play --frames 120
+          exit $failed
 
   # The web build: compiled with Emscripten, unit tests run under Node, then
   # every sample is opened in headless Chromium (tools/web_smoke.js). The
