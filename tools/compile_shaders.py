@@ -3,7 +3,7 @@
 
     python3 tools/compile_shaders.py
 
-Reads engine/src/render/shaders/*.vert and *.frag (which may include *.glsl) and writes
+Reads engine/src/render/shaders/*.vert, *.frag, and *.comp (which may include *.glsl) and writes
 engine/src/render/shaders/generated/<name>.inl with three versions of each:
 
   - SPIR-V for Vulkan          (glslangValidator)
@@ -50,7 +50,13 @@ def symbol(path):
 def compile_one(path, tmp):
     spv = pathlib.Path(tmp) / (path.name + ".spv")
     run(["glslangValidator", "-V", "--quiet", f"-I{SOURCE_DIR}", str(path), "-o", str(spv)])
-    msl = run(["spirv-cross", str(spv), "--msl", "--msl-version", "20100",
+    metal_spv = spv
+    if path.suffix == ".comp":
+        # Metal numbers all of a compute shader's buffers in one run (see particles.glsl).
+        metal_spv = pathlib.Path(tmp) / (path.name + ".metal.spv")
+        run(["glslangValidator", "-V", "--quiet", "-DTARGET_METAL", f"-I{SOURCE_DIR}", str(path),
+             "-o", str(metal_spv)])
+    msl = run(["spirv-cross", str(metal_spv), "--msl", "--msl-version", "20100",
                "--msl-decoration-binding"])
     hlsl = run(["spirv-cross", str(spv), "--hlsl", "--shader-model", "51"])
     name = symbol(path)
@@ -68,7 +74,7 @@ def compile_one(path, tmp):
 
 def main():
     OUT_DIR.mkdir(exist_ok=True)
-    sources = sorted(list(SOURCE_DIR.glob("*.vert")) + list(SOURCE_DIR.glob("*.frag")))
+    sources = sorted(p for p in SOURCE_DIR.iterdir() if p.suffix in (".vert", ".frag", ".comp"))
     with tempfile.TemporaryDirectory() as tmp:
         for path in sources:
             compile_one(path, tmp)

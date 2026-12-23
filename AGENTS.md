@@ -72,7 +72,9 @@ when they pass locally. Nothing reruns on main after a merge.
 - Sparks, smoke, dust, rain, explosions, and other effects are particle
   effects: a `*.particles.json` file in a game's `effects/` folder, played by a
   `ParticleEmitter` component or once with `particles.spawn(effect, position,
-  normal)` from Lua. Don't animate many small entities with scripts.
+  normal)` from Lua. Don't animate many small entities with scripts. Effects with
+  many thousands (rain, snow, swarms) add `"simulation": "gpu"`. The CPU and GPU
+  simulations follow the same rules: change `Particles.cpp` and `particle_*.comp` together.
 - Anything that follows a path (roads, fences, rails, rivers, moving platforms,
   patrols, camera moves) uses a `Spline`: `SplineFollower` moves an entity along
   it, `SplineMesh` (3D) and `SplineShape2D` build geometry on it, `SplineCopies`

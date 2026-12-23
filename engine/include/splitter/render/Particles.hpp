@@ -8,8 +8,9 @@
 // life (color and size curves, a texture or flipbook, alpha or additive
 // blending, facing the camera or stretched along their motion), and whether
 // they bounce off a plane or the physics world. The ParticleSystem simulates
-// every emitter on the CPU and draws them through Renderer3D (camera-facing
-// billboards) or Renderer2D (quads on the XY plane).
+// them and draws them through Renderer3D (camera-facing billboards) or
+// Renderer2D (quads on the XY plane). Small effects run on the CPU; large ones
+// run on the GPU, up to two million particles an emitter (`simulation`).
 
 #include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/Entity.hpp"
@@ -57,6 +58,13 @@ struct ParticleEffect {
     enum class Blend { Alpha, Additive };
     enum class Align { Camera, Velocity };
     enum class Collision { None, Plane, World };
+    enum class Simulation { Auto, Cpu, Gpu };
+
+    /// Most particles one emitter keeps alive on the CPU and on the GPU.
+    static constexpr std::size_t kMaxCpuParticles = 100'000;
+    static constexpr std::size_t kMaxGpuParticles = 2'000'000;
+    /// Auto simulates effects with a higher `maxParticles` on the GPU.
+    static constexpr std::size_t kAutoGpuParticles = 5'000;
 
     struct Burst {
         float time = 0.0f;
@@ -69,6 +77,14 @@ struct ParticleEffect {
     /// Particles stay where they were born (World) or move with the emitter (Local).
     bool localSpace = false;
     std::size_t maxParticles = 1000;
+    /// Where particles are simulated. On the GPU, Collision::World hits what the
+    /// camera sees (its depth buffer) instead of the physics world, and
+    /// particles.count is an estimate. Auto picks the GPU for large effects that
+    /// look the same there, and the CPU otherwise.
+    Simulation simulation = Simulation::Auto;
+    /// With Gpu, on a machine that cannot (the web, no GPU, 2D without
+    /// `"gpu": true` in game.json): emit fewer, so about this many are alive.
+    std::size_t fallbackParticles = 5000;
     /// Length of one cycle in seconds; with `loop`, emission repeats every cycle.
     float duration = 5.0f;
     bool loop = true;
@@ -182,12 +198,18 @@ public:
     /// Raycast for Collision::World: the first surface between two points, if any.
     using Collider = std::function<std::optional<ParticleHit>(Vec3 from, Vec3 to, bool twoD)>;
 
+    /// Whether the renderer that draws 2D or 3D particles can simulate them.
+    using GpuSupport = std::function<bool(bool twoD)>;
+
     explicit ParticleSystem(AssetManager& assets);
     ~ParticleSystem();
     ParticleSystem(const ParticleSystem&) = delete;
     ParticleSystem& operator=(const ParticleSystem&) = delete;
 
     void setCollider(Collider collider) { m_collider = std::move(collider); }
+
+    /// Lets effects run on the GPU. Without it, every effect runs on the CPU.
+    void setGpuSupport(GpuSupport support) { m_gpuSupport = std::move(support); }
 
     /// Advances every emitter by `dt` seconds (0 freezes them). Returns the
     /// entities whose `destroyWhenDone` effect finished, for the caller to destroy.
@@ -200,7 +222,8 @@ public:
     bool spawn(std::string_view effect, Vec3 position, Quat rotation = {}, bool twoD = false);
     /// Removes an emitter's live particles.
     void clear(Entity emitter);
-    /// Live particles of one emitter, or of everything (kNullEntity).
+    /// Live particles of one emitter, or of everything (kNullEntity). For effects
+    /// on the GPU this is an estimate: it does not know which ones hit something and died.
     [[nodiscard]] std::size_t count(Entity emitter = kNullEntity) const;
     /// Forgets every emitter and particle (on scene changes).
     void reset();
@@ -213,6 +236,7 @@ public:
     void draw2D(Renderer2D& renderer, AssetCache<Texture>& textures);
 
     /// The particles of one emitter as they would be drawn, for tests and tools.
+    /// Empty for effects on the GPU (see Renderer3D::readParticles).
     [[nodiscard]] std::vector<ParticleInstance> instances(Entity emitter) const;
 
 private:
@@ -224,7 +248,10 @@ private:
     std::unique_ptr<AssetCache<std::shared_ptr<const ParticleEffect>>> m_effects;
     std::map<std::uint64_t, std::unique_ptr<Run>> m_runs; ///< by entity bits
     std::vector<std::unique_ptr<Run>> m_free;             ///< spawned, or outliving their entity
+    void setEffect(Run& run, std::shared_ptr<const ParticleEffect> effect);
+
     Collider m_collider;
+    GpuSupport m_gpuSupport;
     std::unique_ptr<Texture3D> m_dot3D;
     std::unique_ptr<Texture> m_dot2D;
     std::uint32_t m_seed = 0x9E3779B9u;

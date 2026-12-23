@@ -24,6 +24,7 @@ add_executable(splitter_tests
     render/test_animation_graph.cpp
     render/test_pbr.cpp
     render/test_lighting.cpp
+    render/test_gpu_particles.cpp
     render/test_particles.cpp
     render/test_spline_mesh.cpp
     camera/test_camera_rigs.cpp

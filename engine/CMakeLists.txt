@@ -60,6 +60,9 @@ add_library(splitter_engine
     src/render/Particles.cpp
     src/render/Sky.cpp
     src/render/GpuBackend3D.cpp
+    src/render/GpuParticles.cpp
+    src/render/ParticleLayers2D.cpp
+    src/render/ShaderSource.cpp
     src/render/SoftwareBackend3D.cpp
     src/render/ShaderCompilerD3D.cpp
     src/render/RenderSystem3D.cpp

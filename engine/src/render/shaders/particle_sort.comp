@@ -1,0 +1,87 @@
+// One pass of a bitonic sort, largest first. The number of pairs is a power of
+// two. GpuParticles::sort() runs the passes.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define SAMPLERS 0
+#define READ_BUFFERS 0
+#define UNIFORMS 1
+#include "particles.glsl"
+
+// Each group sorts BLOCK pairs in fast shared memory.
+#define BLOCK 512u
+layout(local_size_x = 256) in;
+
+// The bits of what to sort by, then the particle's place.
+WRITE_BUFFER(0) buffer Pairs { uvec2 pairs[]; };
+
+UNIFORM_BUFFER uniform Pass {
+    uvec4 params; // kind (below), size of the blocks compared, pairs in all
+} pass_;
+const uint SORT_BLOCKS = 0u; // sort every block of BLOCK pairs
+const uint FLIP = 1u;        // compare each half with the other in reverse
+const uint DISPERSE = 2u;    // compare each half with the other
+const uint MERGE_BLOCKS = 3u; // DISPERSE from BLOCK down to 2
+
+shared uvec2 block[BLOCK];
+
+bool inOrder(uvec2 a, uvec2 b) {
+    return uintBitsToFloat(a.x) >= uintBitsToFloat(b.x);
+}
+
+// The two places the `i`th comparison of a pass looks at.
+uvec2 places(uint i, uint size, bool flip) {
+    uint halfSize = size / 2u;
+    uint start = (i / halfSize) * size;
+    uint at = i % halfSize;
+    return uvec2(start + at, flip ? start + size - 1u - at : start + at + halfSize);
+}
+
+void compareShared(uint i, uint size, bool flip) {
+    uvec2 at = places(i, size, flip);
+    uvec2 a = block[at.x];
+    uvec2 b = block[at.y];
+    if (!inOrder(a, b)) {
+        block[at.x] = b;
+        block[at.y] = a;
+    }
+}
+
+void main() {
+    uint kind = pass_.params.x;
+    if (kind == FLIP || kind == DISPERSE) {
+        uint i = gl_GlobalInvocationID.x;
+        if (i >= pass_.params.z / 2u) {
+            return;
+        }
+        uvec2 at = places(i, pass_.params.y, kind == FLIP);
+        uvec2 a = pairs[at.x];
+        uvec2 b = pairs[at.y];
+        if (!inOrder(a, b)) {
+            pairs[at.x] = b;
+            pairs[at.y] = a;
+        }
+        return;
+    }
+    uint first = gl_WorkGroupID.x * BLOCK;
+    uint i = gl_LocalInvocationID.x;
+    block[i * 2u] = pairs[first + i * 2u];
+    block[i * 2u + 1u] = pairs[first + i * 2u + 1u];
+    barrier();
+    if (kind == SORT_BLOCKS) {
+        for (uint size = 2u; size <= BLOCK; size *= 2u) {
+            compareShared(i, size, true);
+            barrier();
+            for (uint part = size / 2u; part > 1u; part /= 2u) {
+                compareShared(i, part, false);
+                barrier();
+            }
+        }
+    } else {
+        for (uint size = BLOCK; size > 1u; size /= 2u) {
+            compareShared(i, size, false);
+            barrier();
+        }
+    }
+    pairs[first + i * 2u] = block[i * 2u];
+    pairs[first + i * 2u + 1u] = block[i * 2u + 1u];
+}

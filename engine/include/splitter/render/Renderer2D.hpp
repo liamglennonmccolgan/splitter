@@ -1,10 +1,12 @@
 #pragma once
 
 #include "splitter/core/Math.hpp"
+#include "splitter/render/ParticleBatch.hpp"
 #include "splitter/render/Texture.hpp"
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,6 +18,10 @@ struct SDL_Renderer;
 struct SDL_GPUDevice;
 
 namespace splitter {
+
+namespace detail {
+class ParticleLayers2D;
+}
 
 /// What the camera sees this frame.
 struct CameraView {
@@ -37,6 +43,8 @@ struct DrawCommand {
     bool outline = false;
     /// Index into geometry() for a triangle mesh (UI), or -1 for a quad.
     int geometry = -1;
+    /// Index into the frame's GPU particles, or -1.
+    int particles = -1;
     /// Add colours to what is underneath instead of blending (glows, sparks).
     bool additive = false;
     /// Pixels outside this rectangle are not drawn (when `clipped`).
@@ -63,7 +71,7 @@ struct Geometry2D {
 /// headless tests can check what would be drawn.
 class Renderer2D {
 public:
-    Renderer2D() = default;
+    Renderer2D();
     ~Renderer2D();
     Renderer2D(const Renderer2D&) = delete;
     Renderer2D& operator=(const Renderer2D&) = delete;
@@ -121,6 +129,14 @@ public:
     void drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
                             std::span<const int> indices, Vec2 translation,
                             std::optional<Rect> clip, int layer, bool additive = false);
+    /// Whether drawParticles() works: needs a GPU device (gpuDevice()). The first
+    /// call compiles the shaders for it.
+    [[nodiscard]] bool simulatesParticles();
+    /// Simulates and draws particles that live on the GPU, in world units.
+    /// `texture` must be set; the batch's own is for Renderer3D.
+    void drawParticles(const Texture* texture, ParticleBatch3D batch, int layer);
+    /// The particles of one simulation as last drawn. Slow: for tests and tools.
+    [[nodiscard]] std::vector<ParticleInstance> readParticles(const ParticleStorage& storage);
     /// Saves the next presented frame (3D and 2D together) to a PNG file.
     /// Does nothing when headless.
     void requestScreenshot(std::string path) { m_screenshotPath = std::move(path); }
@@ -154,6 +170,9 @@ private:
     std::string m_screenshotPath;
     CameraView m_camera;
     Vec2 m_output{1280.0f, 720.0f};
+    std::unique_ptr<detail::ParticleLayers2D> m_particles;
+    bool m_particlesTried = false;
+    std::vector<ParticleBatch3D> m_particleBatches;
     std::vector<DrawCommand> m_frame;
     std::vector<DrawCommand> m_lastFrame;
     std::vector<Geometry2D> m_geometry;

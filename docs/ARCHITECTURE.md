@@ -193,8 +193,8 @@ never hidden by an old build output.
   stored as plain values, not as sRGB formats, because the shaders decode color
   themselves. `Texture3D::format()` and `bytes()` report the result.
 - *2D*: `Renderer2D` can draw compressed textures when it runs on the GPU
-  device, which it does in games with `"graphics": "3d"`. In 2D-only games
-  `SDL_Renderer` has no compressed formats, so they are unpacked to RGBA8.
+  device, which it does in games with `"graphics": "3d"` or `"gpu": true`. In other
+  games `SDL_Renderer` has no compressed formats, so they are unpacked to RGBA8.
 - *Cooking again* redoes only what changed, using hashes in the output's
   `cook-manifest.json`. The output must be a new folder or an earlier cook's.
 - Not covered: HDR sky images, Basis files other than KTX2, and KTX2 files
@@ -498,7 +498,7 @@ or die). A file with bursts but no rate emits only its bursts. A
 `ParticleEmitter` component plays an effect at its entity (3D or 2D, from
 whichever transform it has); `particles.spawn` plays one once at a point
 with no entity (impacts, explosions), turning the effect's +Y to a given
-normal. `ParticleSystem`, owned by `Game`, simulates on the CPU each fixed
+normal. `ParticleSystem`, owned by `Game`, simulates each fixed
 step (world or local space, a seeded xorshift per emitter so runs repeat),
 keeps an emitter's particles alive after its entity is destroyed, and can
 destroy one-shot emitters when done (`destroyWhenDone`). While the editor is
@@ -513,7 +513,32 @@ hot-reloads it without losing live particles.
 - *2D*: particles become screen triangles through
   `Renderer2D::drawScreenGeometry` (which now takes an `additive` flag), at
   the emitter's `layer` or the effect's.
-- Not yet: GPU simulation, soft particles (fading where they meet surfaces),
+- *On the GPU* (`render/GpuParticles.cpp`): the same effect files, up to two
+  million particles an emitter (100,000 on the CPU). `"simulation"` is "auto"
+  (the default: effects with `maxParticles` above 5,000, unless they collide with
+  the world), "gpu", or "cpu". `ParticleSystem` still decides when particles are
+  born; it hands the renderer a `ParticleSimulation` with the births and the time
+  since the last frame, and compute shaders (`particle_*.comp`) do the rest:
+  - *Spawn* adds particles behind the live ones; *step* moves them and copies
+    those still alive to a second buffer, so live ones stay packed; *keys* and
+    *sort* order blended ones far to near (a bitonic sort); *build* writes the
+    same 64-byte instances the CPU path uploads, and an indirect draw call.
+  - Rules are tested to match the CPU's. A change to one side needs the same change
+    in the other: `ParticleSystem::Run` and the shaders.
+  - `"collision": {"mode": "world"}` hits what the camera saw in the frame before,
+    from its depth buffer: terrain, moving things, and water, with or without
+    a collider, but nothing off screen or hidden.
+  - The CPU never reads particles back, so `particles.count` is an estimate from
+    births and lifetimes; it does not see particles that died on impact.
+  - Without a GPU (web, headless, software), a "gpu" effect runs on the CPU with a
+    lower rate, so that about `fallbackParticles` (default 5,000) are alive.
+  - 2D: `"gpu": true` in `game.json` puts a 2D game's renderer on the GPU API;
+    otherwise 2D effects use the fallback. Each emitter is drawn into a picture of its
+    own (`ParticleLayers2D`), laid over the frame at its layer. World
+    collisions in 2D always run on the CPU, since there is no depth to hit.
+  - `tools/compile_shaders.py` compiles `.comp` files twice, because Metal
+    numbers buffers differently (`particles.glsl`).
+- Not yet: soft particles (fading where they meet surfaces),
   lit particles, sub-emitters, trails/ribbons, and an effect editor panel
   beyond the inspector (effects are edited as JSON, with hot reload).
 
@@ -1455,4 +1480,4 @@ All pinned in `cmake/Dependencies.cmake`.
 4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
-7. **Content and controls** *(in progress)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles.
+7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.

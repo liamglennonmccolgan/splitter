@@ -1,11 +1,11 @@
 # Splitter handoff
 
-**Steps 1 to 6 are complete. Step 7 is in progress**, in the order Liam set on
+**Steps 1 to 7 are complete.** Step 7 followed the order Liam set on
 2026-12-22: input rebinding (done), texture compression (done), spline tools (done),
-terrain and foliage tools (done), dynamic fluid physics (done), GPU particles (next). He left other
-gaps to the implementer's discretion.
+terrain and foliage tools (done), dynamic fluid physics (done), GPU particles (done). He left other
+gaps to the implementer's discretion; nothing is scheduled after it.
 
-Updated 2026-12-22 for whoever picks up Splitter next (Codex, another agent,
+Updated 2026-12-23 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
 next, and how the owner (Liam) likes to work. Read `AGENTS.md` for the
 day-to-day rules and `docs/ARCHITECTURE.md` for the design; this file is the
@@ -165,8 +165,8 @@ Known flagged gaps left by step 5, any of which he might ask for:
   parameters aren't saved.
 - PBR: tangents derived in the shader (glTF TANGENT ignored); the software
   backend ignores texture maps.
-- Texture compression: 2D-only games unpack to RGBA8 (`SDL_Renderer` has no
-  compressed formats); textures set only from Lua need a `cook.json` rule;
+- Texture compression: 2D-only games without `"gpu": true` unpack to RGBA8 (`SDL_Renderer`
+  has no compressed formats); textures set only from Lua need a `cook.json` rule;
   HDR skies are not compressed. Verified on Vulkan; ASTC only by unpacking.
 - Splines: no junctions between roads; `loop` on an open path teleports; a copy that anything
   moves, even a script that spins it, stops following its path.
@@ -178,8 +178,10 @@ Known flagged gaps left by step 5, any of which he might ask for:
   no spray, and the web and software renderers show liquids as an even color.
 - Lighting: software and web paths get tonemapping, spot lights and sky
   light only (no point or spot shadows, bloom, SSAO).
-- Particles: CPU only, no soft or lit particles, no sub-emitters or trails,
-  no editor panel for effects.
+- Particles: no soft or lit particles, no sub-emitters or trails, no editor panel
+  for effects. On the GPU, world collisions hit only what the camera sees, and 2D ones
+  stay on the CPU; the web has no GPU simulation. Speed on a real GPU, and
+  Direct3D 12 and Metal in a window, are unverified.
 - Networking assumes trusted peers with matching assets. There is no built-in
   authentication or encryption, client prediction, rollback or RTS reconnection.
 - Web: 3D uses the software renderer (SDL GPU has no WebGPU yet), no

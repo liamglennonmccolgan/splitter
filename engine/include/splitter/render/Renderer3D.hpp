@@ -15,6 +15,7 @@
 #include "splitter/core/Math3D.hpp"
 #include "splitter/render/Mesh.hpp"
 #include "splitter/render/Model.hpp"
+#include "splitter/render/ParticleBatch.hpp"
 #include "splitter/render/Sky.hpp"
 
 #include <compare>
@@ -350,7 +351,7 @@ struct RenderStats3D {
     std::size_t lights = 0;      ///< point and spot lights kept
     std::size_t shadowViews = 0; ///< point and spot light shadow views rendered
     std::size_t triangles = 0;   ///< triangles in visible draws
-    std::size_t particles = 0;   ///< particle quads drawn
+    std::size_t particles = 0;   ///< particle quads drawn (GPU ones estimated)
     std::size_t scattered = 0;   ///< scattered copies in visible draws
 };
 
@@ -396,30 +397,6 @@ struct ScatterDraw3D {
     /// Multiplies the copies' colors.
     Color tint;
     Vec3 center;
-};
-
-/// One particle as drawn: position, size, color, rotation, the axis it is
-/// stretched along (zero to face the camera), and its flipbook frame.
-struct ParticleInstance {
-    Vec3 position;
-    float size = 0.0f;
-    Color color;
-    /// Along this world-space vector the quad is `|stretch|` long (and `size`
-    /// wide); zero draws a camera-facing square.
-    Vec3 stretch;
-    float rotation = 0.0f; ///< radians, about the view axis
-    /// Texture rectangle in 0..1 (x, y, width, height), origin top-left.
-    Vec4 frame{0.0f, 0.0f, 1.0f, 1.0f};
-};
-
-/// Particles sharing a texture and blending, drawn after transparent
-/// surfaces without writing depth. Alpha-blended ones arrive sorted far to near.
-struct ParticleBatch3D {
-    std::uint32_t texture = 0;
-    bool additive = false;
-    /// Multiplies the color (above 1 blooms).
-    float emissive = 1.0f;
-    std::vector<ParticleInstance> particles;
 };
 
 /// One shadow map tile of a point or spot light: a spot light has one, a
@@ -495,6 +472,12 @@ public:
     void addLight(const LocalLight3D& light);
     /// Adds particles to this frame (see render/Particles.hpp).
     void drawParticles(ParticleBatch3D batch);
+    /// Whether this GPU can simulate particles (ParticleBatch3D::simulation).
+    /// The first call compiles the shaders for it.
+    [[nodiscard]] bool simulatesParticles();
+    /// The particles of one simulation as last drawn, copied back from the GPU.
+    /// Waits for it to finish, so only for tests and tools.
+    [[nodiscard]] std::vector<ParticleInstance> readParticles(const ParticleStorage& storage);
     /// Adds a clip region for this frame and returns its id for
     /// Material3D::clipRegion. Only the first kMaxClipPlanes planes are kept.
     std::uint32_t addClipRegion(std::vector<Plane> planes);
