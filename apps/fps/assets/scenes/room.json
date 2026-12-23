@@ -661,7 +661,8 @@
         "size": {"x": 1.4, "y": 0.6, "z": 1.4},
         "density": 1.2,
         "viscosity": 0.6,
-        "cohesion": 0.1
+        "cohesion": 0.1,
+        "friction": 0.1
       },
       "LiquidSurface": {
         "color": {"r": 0.12, "g": 0.5, "b": 0.06, "a": 1.0},

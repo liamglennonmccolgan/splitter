@@ -15,6 +15,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -169,6 +170,44 @@ TEST_CASE("the fluid bench disturbs its liquids with every tool, and loses none"
     CHECK(game.run() == 0);
     CHECK(game.scripts().errorCount() == 0);
     CHECK(finished);
+}
+
+TEST_CASE("the fluid bench's tank stops rocking without throwing its liquid") {
+    auto settings = GameSettings::load(assetRoot());
+    REQUIRE(settings.has_value());
+    settings->hotReload = false;
+    AppConfig config = settings->appConfig();
+    config.headless = true;
+    config.maxFrames = 700;
+    AutoPlayer game(config, *settings);
+
+    float rocking = 0.0f;
+    float after = 0.0f;
+    game.plan[10] = [&] { game.tap(Key::G); }; // break the dam
+    game.plan[200] = [&] { game.tap(Key::T); };
+    // Close to where the tank leans the farthest.
+    game.plan[457] = [&] { game.tap(Key::T); };
+    for (int step = 360; step < 700; ++step) {
+        const auto measure = [&, step] {
+            float& most = step <= 457 ? rocking : after;
+            most = std::max(most, game.shape("tank liquid").highest);
+        };
+        if (auto& planned = game.plan[step]) {
+            planned = [first = planned, measure] {
+                measure();
+                first();
+            };
+        } else {
+            planned = measure;
+        }
+    }
+    CHECK(game.run() == 0);
+    CHECK(game.scripts().errorCount() == 0);
+    CHECK(rocking > 0.5f);
+    CHECK(after < rocking + 0.1f);
+    const auto* tank = game.world().get<Transform3D>(game.world().findByName("tank"));
+    REQUIRE(tank != nullptr);
+    CHECK(tank->rotation.z == doctest::Approx(0.0f));
 }
 
 TEST_CASE("the fluid bench scene is saved in canonical form") {

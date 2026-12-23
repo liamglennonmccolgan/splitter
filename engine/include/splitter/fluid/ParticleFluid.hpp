@@ -24,9 +24,9 @@ struct ParticleFluidSettings {
     float spacing = 0.1f;
     /// Kilograms per cubic meter (per square unit in 2D).
     float density = 1000.0f;
-    float viscosity = 0.05f;
+    float viscosity = 0.02f;
     float cohesion = 0.02f;
-    float friction = 0.1f;
+    float friction = 0.02f;
     /// Times to correct the density each step: more is stiffer, and slower.
     int iterations = 4;
     int substeps = 1;
@@ -77,6 +77,7 @@ private:
     void findContacts(FluidSolids* solids);
     void solveContacts(float dt);
     void stayInSight(float dt);
+    void freeSwirls(float dt, float gravity);
     void smoothVelocities();
     /// Moves a body as if pushed at a point, and remembers the push.
     static void pushBody(FluidBody& body, Vec3 point, Vec3 impulse);
@@ -87,6 +88,15 @@ private:
         float weight = 0.0f; ///< density it adds
         float slope = 0.0f;  ///< how fast that falls with distance
         float hold = 0.0f;   ///< its share of what holds the particle up
+    };
+    /// The part of a particle's pressure that is not the same in all directions.
+    struct Strain {
+        float xx = 0.0f;
+        float yy = 0.0f;
+        float zz = 0.0f;
+        float xy = 0.0f;
+        float xz = 0.0f;
+        float yz = 0.0f;
     };
     void makeKernels();
     [[nodiscard]] float weight(float distance) const;
@@ -103,6 +113,9 @@ private:
     float m_weightScale = 1.0f;
     float m_slopeScale = 1.0f;
     float m_relaxation = 0.0f;
+    /// How strongly liquid at rest around a particle would push it back per
+    /// distance that it is out of place.
+    float m_across = 1.0f;
     static constexpr std::size_t kWallSamples = 64;
     std::array<Wall, kWallSamples + 1> m_wall{};
 
@@ -118,6 +131,7 @@ private:
     std::vector<Vec3> m_moved; ///< where particles are going
     std::vector<Vec3> m_shift;
     std::vector<float> m_change;
+    std::vector<Strain> m_strain;
     std::vector<std::uint32_t> m_cellStart;
     std::vector<std::uint64_t> m_cell;
     std::vector<std::uint32_t> m_order;

@@ -1285,12 +1285,22 @@ less. An entity's rigid body mass is all that decides.
 push them apart until nowhere is too dense. It stays stable under any forces, at the
 cost of being slightly springy when deep. We chose it over SPH, which needs far
 smaller steps, and over grid methods such as FLIP, which cost as much for empty space.
+Its known fault is that pressure between particles that slide past each other acts as
+friction, so that everything flows like syrup. `ParticleFluid::freeSwirls` finds how
+uneven the pressure around each particle was and gives that motion back, for thin
+liquids (`viscosity` below 0.5) that are moving. More steps would help too, at several times
+the cost. `viscosity` and `friction` then add what a liquid should have; the defaults
+are water's.
 
 **Bodies of water** (`WaterGrid`) solve the shallow water equations on a grid of
 columns, and keep volume exactly. Terrain and colliders that do not move are the
 ground. A row of cells is the 2D version. Still water sleeps. Finding the ground takes
 a ray per column, so running water casts them only after `FluidSolids::groundState`
 says that a solid there came, went, moved, or changed shape.
+
+A solid that a script moves counts as moving from the one place to the other within a
+step, so ease it there: a tank that snaps level by 9 degrees throws its liquid 20
+meters up.
 
 **Bodies.** Solvers see physics through `FluidSolids`, implemented by
 `JoltFluidSolids` and `Box2DFluidSolids`. Particles push what they touch and are

@@ -131,6 +131,67 @@ TEST_CASE("liquid moves the same way every time") {
     }
 }
 
+TEST_CASE("a swirl lasts in thin liquid, and not in thick") {
+    // Turns liquid around once with a push, and measures what is left of it.
+    const auto swirlAfter = [](bool twoD, float viscosity, int steps) {
+        Tank world(tank(twoD));
+        ParticleFluid fluid(twoD);
+        ParticleFluidSettings settings;
+        settings.spacing = twoD ? 0.05f : 0.1f;
+        settings.density = twoD ? 1.0f : 1000.0f;
+        settings.viscosity = 1.0f;
+        fluid.configure(settings);
+        fill(fluid, {0, 0, 0}, {1, 1, 1});
+        for (int i = 0; i < 120; ++i) {
+            fluid.step(kDt, kGravity, &world);
+        }
+        settings.viscosity = viscosity;
+        fluid.configure(settings);
+        const auto swirl = [](Vec3 p) {
+            return Vec3{std::sin(kPi * p.x) * std::cos(kPi * p.y),
+                        -std::cos(kPi * p.x) * std::sin(kPi * p.y), 0.0f};
+        };
+        const auto strength = [&] {
+            float sum = 0.0f;
+            for (std::size_t i = 0; i < fluid.size(); ++i) {
+                sum += dot(fluid.velocities()[i], swirl(fluid.positions()[i]));
+            }
+            return sum;
+        };
+        fluid.push([&](Vec3 p, Vec3) { return swirl(p); });
+        const float before = strength();
+        for (int i = 0; i < steps; ++i) {
+            fluid.step(kDt, kGravity, &world);
+        }
+        return strength() / before;
+    };
+    for (const bool twoD : {false, true}) {
+        CAPTURE(twoD);
+        const float thin = swirlAfter(twoD, 0.02f, 60);
+        CHECK(thin > 0.5f);
+        CHECK(thin < 1.0f);
+        CHECK(swirlAfter(twoD, 2.0f, 60) < 0.2f);
+    }
+}
+
+TEST_CASE("a thin liquid still comes to rest") {
+    for (const bool twoD : {false, true}) {
+        CAPTURE(twoD);
+        Tank world(tank(twoD));
+        ParticleFluid fluid(twoD);
+        ParticleFluidSettings settings;
+        settings.spacing = twoD ? 0.05f : 0.1f;
+        settings.density = twoD ? 1.0f : 1000.0f;
+        fluid.configure(settings);
+        fill(fluid, {0, 0, 0}, {0.5f, 1.0f, 1.0f});
+        for (int i = 0; i < 1200; ++i) {
+            fluid.step(kDt, kGravity, &world);
+        }
+        CHECK(averageSpeed(fluid) < 0.05f);
+        CHECK(2.0f * averageHeight(fluid) == doctest::Approx(0.5f).epsilon(0.1));
+    }
+}
+
 TEST_CASE("thick liquid spreads more slowly than thin") {
     const auto widthAfter = [](float viscosity) {
         Tank world({Plane::fromPointNormal({0, 0, 0}, {0, 1, 0})});

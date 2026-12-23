@@ -34,11 +34,11 @@ struct Fluid {
     /// Collider2D) in 2D.
     float density = 1.0f;
     /// How thick it is: 0.02 water, 0.5 oil, 2 honey, 6 lava.
-    float viscosity = 0.05f;
+    float viscosity = 0.02f;
     /// How strongly it holds together in drops and strands, 0 to 1.
     float cohesion = 0.02f;
     /// How it clings to what it touches: 0 slides off, 1 sticks.
-    float friction = 0.1f;
+    float friction = 0.02f;
     float gravityScale = 1.0f;
     /// The oldest particles go when there would be more.
     int maxParticles = 4000;

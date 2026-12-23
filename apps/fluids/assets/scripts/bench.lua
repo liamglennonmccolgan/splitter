@@ -27,9 +27,9 @@ local DROPS = {"prefabs/float_ball.json", "prefabs/float_crate.json", "prefabs/i
 
 local LIQUIDS = {
   {name = "water"},
-  {name = "oil", viscosity = 0.5, density = 0.9, clarity = 0.6, color = {r = 0.45, g = 0.3, b = 0.03, a = 1}},
-  {name = "honey", viscosity = 2, density = 1.4, clarity = 0.3, color = {r = 0.8, g = 0.36, b = 0.02, a = 1}},
-  {name = "slime", viscosity = 0.6, cohesion = 0.3, density = 1.2, clarity = 0.3,
+  {name = "oil", viscosity = 0.5, friction = 0.1, density = 0.9, clarity = 0.6, color = {r = 0.45, g = 0.3, b = 0.03, a = 1}},
+  {name = "honey", viscosity = 2, friction = 0.1, density = 1.4, clarity = 0.3, color = {r = 0.8, g = 0.36, b = 0.02, a = 1}},
+  {name = "slime", viscosity = 0.6, friction = 0.1, cohesion = 0.3, density = 1.2, clarity = 0.3,
    color = {r = 0.12, g = 0.5, b = 0.06, a = 1}},
 }
 
@@ -78,14 +78,15 @@ function Bench:startOver()
       e = world.find(name)
     end
   end
-  self.damOpen, self.bedUp, self.swell, self.rocking = false, false, false, nil
+  self.damOpen, self.bedUp, self.swell, self.rocking = false, false, false, false
+  self.sway, self.phase = 0, 0 -- how far the rocking has got going, 0 to 1, and seconds of it
   self.lift = {dam = 0, bed = 0}
   self:place()
   self.pool = world.spawnPrefab("prefabs/pool_water.json")
   self.tank = world.spawnPrefab("prefabs/tank_liquid.json")
   local liquid = LIQUIDS[self.kind]
   world.set(self.tank, "Fluid", {viscosity = liquid.viscosity, cohesion = liquid.cohesion,
-                                 density = liquid.density})
+                                 friction = liquid.friction, density = liquid.density})
   world.set(self.tank, "LiquidSurface", {color = liquid.color, clarity = liquid.clarity})
   self.expected = nil
   self.steps = 0
@@ -98,7 +99,8 @@ function Bench:place()
             {position = add(self.home.dam, {x = 0, y = 1, z = 0}, self.lift.dam)})
   world.set(world.find("bed"), "Transform3D",
             {position = add(self.home.bed, {x = 0, y = 1, z = 0}, self.lift.bed)})
-  local angle = self.rocking and ROCK_ANGLE * math.sin(self.rocking * 2 * math.pi / ROCK_TIME) or 0
+  local sway = self.sway * self.sway * (3 - 2 * self.sway)
+  local angle = sway * ROCK_ANGLE * math.sin(self.phase * 2 * math.pi / ROCK_TIME)
   world.set(world.find("tank"), "Transform3D", {rotation = math3d.euler(0, 0, angle)})
 end
 
@@ -107,7 +109,7 @@ function Bench:showButtons()
     ui.setClass(self.entity, tool, "on", tool == self.tool)
   end
   ui.setClass(self.entity, "dam", "on", self.damOpen)
-  ui.setClass(self.entity, "tilt", "on", self.rocking ~= nil)
+  ui.setClass(self.entity, "tilt", "on", self.rocking)
   ui.setClass(self.entity, "bed", "on", self.bedUp)
   ui.setClass(self.entity, "swell", "on", self.swell)
   ui.setClass(self.entity, "slow", "on", self.speed < 1)
@@ -125,7 +127,7 @@ function Bench:act(what)
   elseif what == "dam" then
     self.damOpen = not self.damOpen
   elseif what == "tilt" then
-    self.rocking = not self.rocking and 0 or nil
+    self.rocking = not self.rocking
   elseif what == "bed" then
     self.bedUp = not self.bedUp
   elseif what == "swell" then
@@ -344,7 +346,9 @@ function Bench:update(dt)
   if dt > 0 then
     self.lift.dam = toward(self.lift.dam, self.damOpen and DAM_LIFT or 0, 8 * dt)
     self.lift.bed = toward(self.lift.bed, self.bedUp and BED_LIFT or 0, 0.5 * dt)
-    self.rocking = self.rocking and self.rocking + dt
+    -- It takes a swing to start and to stop. A tank that snaps level throws its liquid.
+    self.sway = toward(self.sway, self.rocking and 1 or 0, dt / ROCK_TIME)
+    self.phase = self.sway > 0 and self.phase + dt or 0
     self:place()
   end
   self.steps = self.steps + 1
