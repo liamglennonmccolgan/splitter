@@ -56,7 +56,20 @@ jobs:
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
-        run: brew install ninja ccache
+        # Not from Homebrew, which has no ready-made packages for Intel anymore
+        # and spends an hour compiling them. These run on Intel and Apple Silicon.
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          curl -fsSLO --retry 3 https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-mac.zip
+          curl -fsSLO --retry 3 https://github.com/ccache/ccache/releases/download/v4.12.1/ccache-4.12.1-darwin.tar.gz
+          shasum -a 256 -c - <<'EOF'
+          da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9  ninja-mac.zip
+          4cc7353ecfb53102512c1affc09fd52600421c66b8abaeb071a3babd3bf8f530  ccache-4.12.1-darwin.tar.gz
+          EOF
+          unzip -q ninja-mac.zip
+          tar xzf ccache-4.12.1-darwin.tar.gz --strip-components 1
+          echo "$PWD" >> "$GITHUB_PATH"
+          ./ninja --version && ./ccache --version
 
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
