@@ -37,7 +37,7 @@ jobs:
             (github.event_name == 'workflow_dispatch'
               || github.event.action == 'ready_for_review'
               || contains(github.event.pull_request.labels.*.name, 'full-ci'))
-            && '["ubuntu-latest", "windows-latest", "macos-26-intel"]'
+            && '["ubuntu-latest", "windows-latest", "macos-26-intel", "macos-latest"]'
             || '["ubuntu-latest"]') }}
 
     steps:
@@ -111,37 +111,30 @@ jobs:
         run: ctest --preset ci
 
       # Proves a real window and renderer open on every OS, not just the headless
-      # path. Linux runners have no display, so they use a virtual X server.
-      - name: Windowed smoke test
+      # path. In separate steps, so that GitHub shows where one hangs even when
+      # the machine is too stuck to send its log.
+      - name: Windowed smoke test (2D)
         if: success() || failure()
-        # Each app gets a few minutes at most, so one that hangs is named here.
         shell: bash
-        timeout-minutes: 30
-        run: |
-          run() {
-            echo "::group::$*"
-            local start=$SECONDS
-            local status=0
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              xvfb-run -a "$@" || status=$?
-            elif [ "$RUNNER_OS" = "macOS" ]; then
-              # macOS has no timeout command.
-              perl -e 'alarm shift; exec @ARGV or die' 240 "$@" || status=$?
-            else
-              "$@" || status=$?
-            fi
-            echo "::endgroup::"
-            echo "$*: exit $status after $((SECONDS - start)) s"
-            if [ $status -ne 0 ]; then failed=1; fi
-          }
-          failed=0
-          for app in build/ci/apps/sandbox/splitter_sandbox build/ci/apps/platformer/splitter_platformer build/ci/apps/fps/splitter_fps build/ci/apps/crpg/splitter_crpg build/ci/apps/rts/splitter_rts; do
-            run "$app" --frames 120
-          done
-          # The editor UI on a real window, in edit and in play mode.
-          run build/ci/apps/editor/splitter_editor --frames 120 --select hero
-          run build/ci/apps/fps/splitter_fps --editor --play --frames 120
-          exit $failed
+        timeout-minutes: 15
+        run: tools/windowed_smoke.sh sandbox --frames 120 -- platformer --frames 120
+
+      - name: Windowed smoke test (3D)
+        if: success() || failure()
+        shell: bash
+        timeout-minutes: 15
+        run: >-
+          tools/windowed_smoke.sh rts --frames 120 -- fps --frames 120
+          -- crpg --frames 120
+
+      # The editor UI on a real window, in edit and in play mode.
+      - name: Windowed smoke test (editor)
+        if: success() || failure()
+        shell: bash
+        timeout-minutes: 15
+        run: >-
+          tools/windowed_smoke.sh editor --frames 120 --select hero
+          -- fps --editor --play --frames 120
 
   # The web build: compiled with Emscripten, unit tests run under Node, then
   # every sample is opened in headless Chromium (tools/web_smoke.js). The
