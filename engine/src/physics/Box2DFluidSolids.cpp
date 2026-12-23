@@ -287,7 +287,9 @@ std::vector<FloatingBody> Box2DFluidSolids::bodiesIn(const Aabb& box) {
     for (const b2ShapeId shape : shapesIn(box)) {
         const b2BodyId body = b2Shape_GetBody(shape);
         const std::uint64_t id = b2StoreBodyId(body);
-        if (b2Body_GetType(body) == b2_staticBody ||
+        // What moves by itself and is no character is ground (see groundBelow).
+        if ((b2Body_GetType(body) != b2_dynamicBody &&
+             !m_hooks.characterVelocity(m_hooks.entityOf(shape))) ||
             std::ranges::any_of(out, [&](const FloatingBody& o) { return o.id == id; })) {
             continue;
         }

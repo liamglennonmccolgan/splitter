@@ -160,6 +160,44 @@ TEST_CASE("things floating close together in a small pool come to rest") {
     }
 }
 
+TEST_CASE("water makes way for a block that rises from the floor, and runs off its top") {
+    for (const bool twoD : {false, true}) {
+        CAPTURE(twoD);
+        Pond pond(twoD);
+        pond.basin();
+        pond.water("pool", 1.0f, 1.0f).damping = 0.5f; // to lie still sooner
+        const Entity block = pond.box("block", {0, -0.6f, 0}, {1, 1, 1});
+        if (twoD) {
+            pond.world.add<RigidBody2D>(block).motion = "kinematic";
+        } else {
+            pond.world.add<RigidBody>(block).motion = "kinematic";
+        }
+        pond.run(30);
+        const Entity pool = pond.world.findByName("pool");
+        const double before = pond.fluids.volume(pool);
+        const auto rise = [&](float by) {
+            for (int i = 0; i < 50; ++i) {
+                (twoD ? pond.world.get<Transform2D>(block)->position.y
+                      : pond.world.get<Transform3D>(block)->position.y) += by / 50.0f;
+                pond.run(1);
+            }
+            pond.run(600);
+        };
+        // Up to 0.9 m, still under water: the level rises by the room it takes.
+        rise(1.0f);
+        const float room = 0.9f / (4.0f * pond.slab());
+        auto shape = pond.fluids.shape(pool);
+        CHECK(shape->volume == doctest::Approx(before).epsilon(0.001));
+        CHECK(shape->highest == doctest::Approx(1.0f + room).epsilon(0.03));
+        CHECK(shape->highest - shape->lowest < 0.05f);
+        // And back down.
+        rise(-1.0f);
+        shape = pond.fluids.shape(pool);
+        CHECK(shape->highest == doctest::Approx(1.0f).epsilon(0.03));
+        CHECK(shape->highest - shape->lowest < 0.05f);
+    }
+}
+
 TEST_CASE("light things pop up and float the same wherever the water is") {
     // Far from the origin, too: mixed up positions would show there.
     for (const bool twoD : {false, true}) {
@@ -370,6 +408,63 @@ TEST_CASE("liquids can be added, taken, thrown about, and emptied") {
               doctest::Approx(static_cast<double>(taken)).epsilon(0.02));
         pond.fluids.clear(pool);
         CHECK(pond.fluids.volume(pool) == 0.0);
+    }
+}
+
+TEST_CASE("rays find liquids, and their shape can be measured") {
+    for (const bool twoD : {false, true}) {
+        CAPTURE(twoD);
+        Pond pond(twoD);
+        pond.basin();
+        pond.water("pool", 1.0f, 1.0f);
+        const Entity pool = pond.world.findByName("pool");
+        const Entity drop = pond.at("drop", {0, 3, 0});
+        Fluid& liquid = pond.world.add<Fluid>(drop);
+        liquid.size = {0.6f, 0.4f, 0.6f};
+        liquid.gravityScale = 0.0f;
+        pond.run(1);
+
+        const auto down = [&](Vec3 from, float distance = 100.0f) {
+            return pond.fluids.raycast(from, {0, -1, 0}, distance, twoD);
+        };
+        REQUIRE(down({1, 5, 0}).has_value());
+        CHECK(down({1, 5, 0})->fluid == pool);
+        CHECK(down({1, 5, 0})->distance == doctest::Approx(4.0f).epsilon(0.01));
+        CHECK(down({1, 5, 0})->point.y == doctest::Approx(1.0f).epsilon(0.02));
+        CHECK(down({0.05f, 5, 0.05f})->fluid == drop);
+        CHECK(down({0.05f, 5, 0.05f})->point.y == doctest::Approx(3.2f).epsilon(0.03));
+        CHECK_FALSE(down({1, 5, 0}, 3.0f).has_value());
+        CHECK_FALSE(down({2.5f, 5, 0}).has_value());
+        CHECK_FALSE(pond.fluids.raycast({1, 5, 0}, {0, 1, 0}, 100.0f, twoD).has_value());
+        CHECK_FALSE(pond.fluids.raycast({1, 5, 0}, {0, -1, 0}, 100.0f, !twoD).has_value());
+        CHECK(down({1, 0.5f, 0})->distance == 0.0f); // from inside
+        const auto across =
+            pond.fluids.raycast({-1, 3, 0}, normalize(Vec3{1.5f, -2.0f, 0.0f}), 100.0f, twoD);
+        REQUIRE(across.has_value());
+        CHECK(across->point.x == doctest::Approx(0.5f).epsilon(0.03));
+
+        const auto still = pond.fluids.shape(pool);
+        REQUIRE(still.has_value());
+        CHECK(still->volume == doctest::Approx(4.0f * pond.slab()).epsilon(0.02));
+        CHECK(still->highest - still->lowest < 0.01f);
+        CHECK(still->bounds.min.y == doctest::Approx(0.0f).epsilon(0.01));
+        CHECK(still->center.y == doctest::Approx(0.5f).epsilon(0.02));
+        CHECK(still->topSpeed < 0.01f);
+        CHECK(still->particles == 0);
+        pond.fluids.burst({0, 0.8f, 0}, 1.0f, 4.0f, twoD);
+        pond.run(5);
+        const auto wavy = pond.fluids.shape(pool);
+        CHECK(wavy->highest - wavy->lowest > 0.05f);
+        CHECK(wavy->topSpeed > 0.5f);
+        CHECK(wavy->averageSpeed < wavy->topSpeed);
+        CHECK(wavy->volume == doctest::Approx(still->volume).epsilon(0.001));
+
+        const auto block = pond.fluids.shape(drop);
+        CHECK(block->particles == (twoD ? 24 : 144));
+        CHECK(block->center.y == doctest::Approx(3.0f).epsilon(0.02));
+        pond.fluids.clear(drop);
+        CHECK(pond.fluids.shape(drop)->bounds.empty());
+        CHECK_FALSE(pond.fluids.shape(pond.world.findByName("floor")).has_value());
     }
 }
 

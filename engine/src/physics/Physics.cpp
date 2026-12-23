@@ -295,6 +295,8 @@ struct BodyRecord {
     /// The ground a terrain's tiles were made from (sharing its samples), and its hole mask.
     std::optional<TerrainData> ground;
     int holes = -1;
+    /// A kinematic body that moves, and so has a velocity to take away when it stops.
+    bool moving = false;
     bool seen = false;
 };
 
@@ -856,11 +858,13 @@ struct PhysicsWorld::Impl {
             const bool moved = !(t.position == record.position) || !(t.rotation == record.rotation);
             const JPH::EMotionType motion = bi.GetMotionType(record.id);
             if (motion == JPH::EMotionType::Kinematic) {
-                if (moved) {
+                if (moved || record.moving) {
                     // Velocity-based move so it pushes what it touches. Set from
-                    // the transform written by game code since the last step.
+                    // the transform written by game code since the last step. One
+                    // that has stopped is moved to where it is, or it would coast on.
                     pendingKinematic.emplace_back(record.id, t.position, t.rotation);
                 }
+                record.moving = moved;
             } else if (moved) {
                 bi.SetPositionAndRotation(record.id, toJolt(t.position), toJolt(t.rotation),
                                           motion == JPH::EMotionType::Static

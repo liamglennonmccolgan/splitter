@@ -39,7 +39,7 @@ source /path/to/emsdk/emsdk_env.sh
 cmake --preset web && cmake --build --preset web
 ctest --preset web                      # unit tests under Node
 python3 -m http.server -d build/web/apps 8000
-# open http://localhost:8000/rts/splitter_rts.html (or platformer, fps, crpg)
+# open http://localhost:8000/rts/splitter_rts.html (or platformer, fps, crpg, fluids)
 ```
 
 Each sample is an `.html` page with its `.js`, `.wasm`, and `.data` files; copy
@@ -134,6 +134,21 @@ Houses and trees are prefabs made of parts (`prefabs/house.json` has walls, a
 roof, and a door as children); the scene places them and overrides only the
 sizes that differ.
 
+## The fluid bench
+
+```sh
+./build/debug/apps/fluids/splitter_fluids
+```
+
+For trying out liquids by hand: a glass tank of free liquid (`Fluid`) beside a pool
+with one surface (`Water`). Pick what the left mouse button does with the buttons or
+keys 1 to 6: press a ball in, stir, blast, pour, drain, or drop things. Solid things
+can be dragged with any tool but Drain. G breaks the tank's dam, T rocks the tank, L changes its
+liquid (water, oil, honey, slime), B raises the pool's bed, V adds swell, N slows time,
+Space pauses, R starts over, and Escape quits. Right-drag looks around and the wheel
+zooms. The panel shows each liquid's volume, heights, and speeds, and how much has been
+lost or gained, which should stay at 0. It is all data under `apps/fluids/assets/`.
+
 ## The FPS sample
 
 ```sh
@@ -204,7 +219,7 @@ Every Splitter app understands:
 engine/      The engine library (Splitter::Engine) and the editor (Splitter::Editor)
   include/splitter/<module>/   Public headers
   src/<module>/                Implementation
-apps/        Sample programs (sandbox, platformer, fps, crpg, rts), the editor, and splitter_cook
+apps/        Sample programs (sandbox, platformer, fps, crpg, rts, fluids), the editor, and splitter_cook
 tests/       Unit and smoke tests (doctest), mirroring engine/ layout
 cmake/       Build helpers and pinned dependencies
 docs/        Design documents

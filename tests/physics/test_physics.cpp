@@ -373,4 +373,11 @@ TEST_CASE("convex colliders wrap a mesh, and kinematic meshes carry bodies") {
         physics.step(world, kDt);
     }
     CHECK(world.get<Transform3D>(crate)->position.y == doctest::Approx(2.0f).epsilon(0.05));
+    // Where it stops, it stays, and does not coast on.
+    run(physics, world, 120);
+    CHECK(world.get<Transform3D>(crate)->position.y == doctest::Approx(2.0f).epsilon(0.05));
+    const auto hit = physics.raycast({4.0f, 5.0f, 1.0f}, {0.0f, -1.0f, 0.0f}, 10.0f);
+    REQUIRE(hit.has_value());
+    CHECK(hit->entity == lift);
+    CHECK(hit->point.y == doctest::Approx(1.5f).epsilon(0.01));
 }

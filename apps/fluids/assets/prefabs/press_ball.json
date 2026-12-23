@@ -1,0 +1,27 @@
+{
+  "name": "press ball",
+  "Transform3D": {
+    "scale": {
+      "x": 0.5,
+      "y": 0.5,
+      "z": 0.5
+    }
+  },
+  "MeshRenderer": {
+    "mesh": "sphere",
+    "color": {
+      "r": 0.9,
+      "g": 0.3,
+      "b": 0.25,
+      "a": 1.0
+    },
+    "roughness": 0.3
+  },
+  "Collider": {
+    "shape": "sphere"
+  },
+  "RigidBody": {
+    "mass": 300.0,
+    "gravityScale": 0.0
+  }
+}

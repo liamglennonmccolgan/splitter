@@ -188,7 +188,7 @@ std::vector<FloatingBody> JoltFluidSolids::bodiesIn(const Aabb& box) {
     std::vector<FloatingBody> out;
     for (const JPH::BodyID& id : found.mHits) {
         const JPH::BodyLockRead lock(m_system.GetBodyLockInterface(), id);
-        if (!lock.Succeeded() || lock.GetBody().IsSensor() || lock.GetBody().IsStatic() ||
+        if (!lock.Succeeded() || lock.GetBody().IsSensor() || isGround(lock.GetBody()) ||
             lock.GetBody().GetShape()->MustBeStatic()) {
             continue;
         }

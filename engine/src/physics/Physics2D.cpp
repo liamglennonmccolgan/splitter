@@ -205,6 +205,8 @@ struct BodyRecord : Owner {
     Vec2 position;
     float rotation = 0.0f;
     Vec2 velocity;
+    /// A kinematic body that moves, and so has a velocity to take away when it stops.
+    bool moving = false;
     bool seen = false;
 };
 
@@ -501,16 +503,18 @@ struct PhysicsWorld2D::Impl {
             BodyRecord& record = found->second;
             record.seen = true;
             const bool moved = !(t.position == record.position) || t.rotation != record.rotation;
-            if (moved) {
-                if (record.key.motion == b2_kinematicBody) {
-                    // Velocity-based move so it carries and pushes what it touches.
+            if (record.key.motion == b2_kinematicBody) {
+                if (moved || record.moving) {
+                    // Velocity-based move so it carries and pushes what it touches. One
+                    // that has stopped is moved to where it is, or it would coast on.
                     b2Body_SetTargetTransform(record.id, {toB2(t.position), b2MakeRot(t.rotation)},
                                               dt, true);
-                } else {
-                    b2Body_SetTransform(record.id, toB2(t.position), b2MakeRot(t.rotation));
-                    if (record.key.motion == b2_dynamicBody) {
-                        b2Body_SetAwake(record.id, true);
-                    }
+                }
+                record.moving = moved;
+            } else if (moved) {
+                b2Body_SetTransform(record.id, toB2(t.position), b2MakeRot(t.rotation));
+                if (record.key.motion == b2_dynamicBody) {
+                    b2Body_SetAwake(record.id, true);
                 }
             }
             if (record.key.motion == b2_dynamicBody && rb != nullptr &&

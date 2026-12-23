@@ -196,6 +196,13 @@ TEST_CASE("2D kinematic platforms carry bodies") {
         physics.step(world, kDt);
     }
     CHECK(world.get<Transform2D>(box)->position.y == doctest::Approx(2.75f).epsilon(0.03));
+    // Where it stops, it stays, and does not coast on.
+    run(physics, world, 120);
+    CHECK(world.get<Transform2D>(box)->position.y == doctest::Approx(2.75f).epsilon(0.03));
+    const auto hit = physics.raycast({1.2f, 6.0f}, {0.0f, -1.0f}, 10.0f);
+    REQUIRE(hit.has_value());
+    CHECK(hit->entity == lift);
+    CHECK(hit->point.y == doctest::Approx(2.25f).epsilon(0.01));
 }
 
 namespace {

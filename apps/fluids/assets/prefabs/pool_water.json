@@ -1,0 +1,28 @@
+{
+  "name": "pool water",
+  "Transform3D": {
+    "position": {
+      "x": 2.4,
+      "y": 0.6,
+      "z": 0.0
+    }
+  },
+  "Water": {
+    "size": {
+      "x": 3.6,
+      "y": 3.0
+    },
+    "depth": 0.6,
+    "rise": 0.28,
+    "cellSize": 0.1
+  },
+  "LiquidSurface": {
+    "color": {
+      "r": 0.04,
+      "g": 0.22,
+      "b": 0.24,
+      "a": 1.0
+    },
+    "clarity": 2.0
+  }
+}

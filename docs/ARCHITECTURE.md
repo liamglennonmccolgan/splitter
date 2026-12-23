@@ -1310,6 +1310,8 @@ make characters swim or slow down: the platformer's `player.lua` shows a game do
 |-----|--|
 | `fluid.at(p)` | `{fluid, depth, surface, velocity}` of the liquid there, or nil |
 | `fluid.volume([entity [, center, size]])` | of one liquid or all, everywhere or in a box |
+| `fluid.raycast(origin, direction [, distance])` | the first liquid a ray meets, and where: `entity, point, distance`, or nil |
+| `fluid.shape(entity)` | `{volume, min, max, center, lowest, highest, averageSpeed, topSpeed, particles}`: how a liquid lies and moves |
 | `fluid.add(entity, p, volume [, velocity])` | returns the volume added |
 | `fluid.remove(entity, p, radius)` | returns the volume taken |
 | `fluid.push(p, radius, velocity)` | a jet or a gust |
@@ -1333,6 +1335,10 @@ column, or vertex belong in `src/fluid/CMakeLists.txt`'s library, which is optim
 Debug builds too. Anywhere else they run ten times slower there, and a step that takes
 longer than 1/60 s makes the game run several per frame to catch up: that once took the
 village's two rivers from 136 to 6 frames per second.
+
+**Trying them out.** `apps/fluids` is a bench for disturbing both kinds of liquid by
+hand and reading how they respond (see the README). Try changes to the solvers there,
+as well as in tests.
 
 **Limits.** Liquids are not sent over the network. There is no gas or smoke
 simulation: use particle effects. A `Water` has one height over each spot, so it
