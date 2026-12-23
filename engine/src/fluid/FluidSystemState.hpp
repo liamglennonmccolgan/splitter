@@ -53,7 +53,13 @@ struct FluidSystem::Body {
 
     WaterBody water;
     Key key;
+    /// The cell to look for ground under next, and how many are left to look at.
     std::size_t nextGround = 0;
+    std::size_t groundLeft = 0;
+    /// The solids that the ground was found on (see FluidSolids::groundState), and the
+    /// height it was looked for from.
+    std::optional<std::uint64_t> groundState;
+    float groundTop = 0.0f;
     /// It knows its ground, and has moved.
     bool started = false;
     /// It is as its component says, rather than as a saved game left it.

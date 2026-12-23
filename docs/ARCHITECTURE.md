@@ -1263,7 +1263,9 @@ smaller steps, and over grid methods such as FLIP, which cost as much for empty 
 
 **Bodies of water** (`WaterGrid`) solve the shallow water equations on a grid of
 columns, and keep volume exactly. Terrain and colliders that do not move are the
-ground. A row of cells is the 2D version. Still water sleeps.
+ground. A row of cells is the 2D version. Still water sleeps. Finding the ground takes
+a ray per column, so running water casts them only after `FluidSolids::groundState`
+says that a solid there came, went, moved, or changed shape.
 
 **Bodies.** Solvers see physics through `FluidSolids`, implemented by
 `JoltFluidSolids` and `Box2DFluidSolids`. Particles push what they touch and are
@@ -1300,7 +1302,11 @@ an even color instead. 2D games get a filled section with a lighter edge.
 
 **Speed.** On a 4-core cloud CPU: a step of 4,000 particles takes about 3 ms and
 their skin another 3 ms a frame; water of 128 by 128 cells takes 0.5 ms a step. A
-browser has one thread, so use far fewer particles there.
+browser has one thread, so use far fewer particles there. Loops over every particle,
+column, or vertex belong in `src/fluid/CMakeLists.txt`'s library, which is optimized in
+Debug builds too. Anywhere else they run ten times slower there, and a step that takes
+longer than 1/60 s makes the game run several per frame to catch up: that once took the
+village's two rivers from 136 to 6 frames per second.
 
 **Limits.** Liquids are not sent over the network. There is no gas or smoke
 simulation: use particle effects. A `Water` has one height over each spot, so it
@@ -1394,7 +1400,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
    - `spline`: `Spline`, `SplineCurve`, and `SplineFollower`. It uses only `core` and `ecs`; the geometry built along splines is in `render`.
 4. `assets`: asset paths, handles, caches, hot reload.
    - `terrain`: `TerrainData`, its files and brushes, and `TerrainSystem`. It uses `assets`, `spline`, and `ecs`; drawing it is in `render`, colliding with it in `physics`.
-   - `fluid`: liquids. The solvers (`ParticleFluid`, `WaterGrid`, `FluidSurface`) use only `core` and are built on their own, optimized even in Debug; `FluidSystem` runs the components. `physics` implements its `FluidSolids`, and drawing is in `render`.
+   - `fluid`: liquids. The solvers and their meshes (`ParticleFluid`, `WaterGrid`, `FluidSurface`, `WaterSurface`) use only `core` and are built on their own, optimized even in Debug; `FluidSystem` runs the components. `physics` implements its `FluidSolids`, and drawing is in `render`.
 5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`), particles (`ParticleEmitter`, `ParticleSystem`), spline geometry (`SplineMesh`, `SplineShape2D`), 3D components.
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.

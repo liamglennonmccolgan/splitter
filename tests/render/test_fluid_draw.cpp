@@ -4,6 +4,7 @@
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/ecs/World.hpp>
 #include <splitter/fluid/FluidSystem.hpp>
+#include <splitter/fluid/WaterSurface.hpp>
 #include <splitter/render/FluidScene.hpp>
 #include <splitter/render/Renderer3D.hpp>
 

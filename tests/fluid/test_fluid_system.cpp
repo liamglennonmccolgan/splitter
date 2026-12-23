@@ -183,6 +183,115 @@ TEST_CASE("light things pop up and float the same wherever the water is") {
     }
 }
 
+TEST_CASE("water casts rays for its ground only where solids have changed") {
+    /// Passes everything on, and counts.
+    struct Counting final : FluidSolids {
+        FluidSolids* real = nullptr;
+        int looks = 0;
+        void findContacts(const FluidProbe& probe, std::vector<FluidContact>& contacts,
+                          std::vector<FluidBody>& bodies) override {
+            real->findContacts(probe, contacts, bodies);
+        }
+        void applyImpulses(std::span<const FluidBody> bodies, float dt) override {
+            real->applyImpulses(bodies, dt);
+        }
+        std::vector<FloatingBody> bodiesIn(const Aabb& box) override { return real->bodiesIn(box); }
+        float applyBuoyancy(std::uint64_t id, const Buoyancy& water, float dt) override {
+            return real->applyBuoyancy(id, water, dt);
+        }
+        std::optional<float> groundBelow(Vec3 point, float distance) override {
+            ++looks;
+            return real->groundBelow(point, distance);
+        }
+        std::optional<std::uint64_t> groundState(const Aabb& box) override {
+            return real->groundState(box);
+        }
+        void endStep() override { real->endStep(); }
+    } solids;
+
+    Pond pond(false);
+    pond.basin();
+    pond.water("pool", 1.0f, 1.0f);
+    pond.box("crate", {-1.0f, 1.5f, 0}, {0.5f, 0.5f, 0.5f}, 62.5f);
+    const Entity step = pond.box("step", {1.0f, -2.0f, 0}, {1, 1, 2});
+    const auto run = [&](int steps) {
+        solids.looks = 0;
+        for (int i = 0; i < steps; ++i) {
+            pond.physics.step(pond.world, kDt);
+            solids.real = &pond.physics.fluidSolids();
+            FluidWorlds worlds;
+            worlds.solids3D = &solids;
+            pond.fluids.step(pond.world, worlds, kDt);
+        }
+        return solids.looks;
+    };
+    const WaterGrid& grid = [&]() -> const WaterGrid& {
+        run(1);
+        return pond.fluids.water(pond.world.findByName("pool"))->grid;
+    }();
+    const auto cells = static_cast<int>(grid.cellCount());
+    const auto groundAt = [&](float x) {
+        const auto cx = static_cast<int>((x + 2.0f) / grid.cellSize());
+        return grid.ground(grid.index(cx, grid.cellsZ() / 2));
+    };
+    CHECK(solids.looks == cells);
+    // The crate falls in and bobs, but water does not lie on things that float.
+    CHECK(run(120) == 0);
+
+    // The step comes up through the floor, half a meter high.
+    pond.world.get<Transform3D>(step)->position.y = 0.0f;
+    CHECK(run(120) == cells);
+    CHECK(groundAt(1.0f) == doctest::Approx(0.5f).epsilon(0.01));
+    CHECK(groundAt(-1.0f) == doctest::Approx(0.0f).epsilon(0.01));
+    pond.world.destroy(step);
+    CHECK(run(120) == cells);
+    CHECK(groundAt(1.0f) == doctest::Approx(0.0f).epsilon(0.01));
+
+    // The water itself moves, over the same ground.
+    pond.world.get<Transform3D>(pond.world.findByName("pool"))->position.x += 0.5f;
+    CHECK(run(120) == cells);
+}
+
+TEST_CASE("a drain empties the water inside its box, however both are turned") {
+    World world;
+    const Quat turned = Quat::axisAngle(kUp, 0.6f);
+    const Entity lake = world.create("lake");
+    auto& place = world.add<Transform3D>(lake);
+    place.position = {30, 4, -20};
+    place.rotation = turned;
+    Water& water = world.add<Water>(lake);
+    water.size = {8, 6};
+    water.depth = 1.0f;
+    const Entity plug = world.create("plug");
+    auto& hole = world.add<Transform3D>(plug);
+    hole.position = Vec3{30, 4, -20} + rotate(turned, {2.0f, 0.0f, -1.0f});
+    hole.rotation = Quat::axisAngle(kUp, 1.1f);
+    world.add<FluidDrain>(plug).size = {2.0f, 4.0f, 1.0f};
+
+    PhysicsWorld physics; // empty, so the ground is at the water's depth
+    FluidSystem fluids;
+    physics.step(world, kDt);
+    FluidWorlds worlds;
+    worlds.solids3D = &physics.fluidSolids();
+    worlds.gravity3D = {}; // so that nothing flows back in
+    fluids.step(world, worlds, kDt);
+
+    const WaterBody& body = *fluids.water(lake);
+    int emptied = 0;
+    for (int z = 0; z < body.grid.cellsZ(); ++z) {
+        for (int x = 0; x < body.grid.cellsX(); ++x) {
+            const Vec3 at = body.toWorld((static_cast<float>(x) + 0.5f) * body.grid.cellSize(),
+                                         (static_cast<float>(z) + 0.5f) * body.grid.cellSize(), 4);
+            const Vec3 local = rotate(conjugate(hole.rotation), at - hole.position);
+            const bool inside = std::abs(local.x) <= 1.0f && std::abs(local.z) <= 0.5f;
+            emptied += inside ? 1 : 0;
+            CHECK(body.grid.depth(body.grid.index(x, z)) ==
+                  doctest::Approx(inside ? 0.0f : 1.0f).epsilon(0.01));
+        }
+    }
+    CHECK(emptied > 10);
+}
+
 TEST_CASE("sources fill liquids, drains empty them, and streams join the water below") {
     for (const bool twoD : {false, true}) {
         CAPTURE(twoD);

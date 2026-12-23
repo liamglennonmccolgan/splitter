@@ -258,28 +258,7 @@ void FluidSystem::Body::move(const FluidPlace& place, bool level) {
     }
     placeGrid(water, place);
     water.grid.wake();
-}
-
-/// Three waves that cross at slight angles, as fast as waves of their length are.
-float WaterBody::swell(float x, float z, float depth, float ahead) const {
-    if (waveHeight <= 0.0f) {
-        return 0.0f;
-    }
-    struct Wave {
-        float share, length, angle;
-    };
-    constexpr Wave kWaves[] = {{0.55f, 1.0f, 0.0f}, {0.3f, 0.62f, 0.7f}, {0.15f, 0.37f, -0.9f}};
-    float sum = 0.0f;
-    for (const Wave& wave : kWaves) {
-        const float number = 2.0f * kPi / (waveLength * wave.length);
-        const float angle = waveAngle + (twoD ? 0.0f : wave.angle);
-        const double turn = std::sqrt(9.81f * number) * (time + static_cast<double>(ahead));
-        const float along = number * (x * std::cos(angle) + z * std::sin(angle));
-        sum += wave.share *
-               std::sin(along - static_cast<float>(std::fmod(turn, 2.0 * 3.14159265358979)));
-    }
-    // Smaller where it is shallow, down to nothing at the shore.
-    return 0.5f * waveHeight * sum * std::min(depth / waveHeight, 1.0f);
+    groundState.reset();
 }
 
 // --- Sources and drains ------------------------------------------------------------------
@@ -297,6 +276,53 @@ Entity fluidNamed(World& world, Entity e, const std::string& name) {
         }
     }
     return kNullEntity;
+}
+
+/// Columns of a grid, both ends included. Empty if x0 > x1 or z0 > z1.
+struct CellRange {
+    int x0, x1, z0, z1;
+};
+
+/// The columns that a box at `place` can reach, and a few around them.
+CellRange cellsUnder(const WaterBody& water, const FluidPlace& place, Vec3 half) {
+    const Vec2 middle = water.toGrid(place.position);
+    const Vec3 sides[] = {rotate(place.rotation, {half.x, 0.0f, 0.0f}),
+                          rotate(place.rotation, {0.0f, half.y, 0.0f}),
+                          rotate(place.rotation, {0.0f, 0.0f, half.z})};
+    const auto range = [&](float center, Vec3 axis, int count) {
+        float reach = 0.0f;
+        for (const Vec3& side : sides) {
+            reach += std::abs(dot(side, axis));
+        }
+        const float cell = water.grid.cellSize();
+        const auto most = static_cast<float>(count);
+        return std::pair{
+            static_cast<int>(std::clamp((center - reach) / cell - 1.0f, 0.0f, most)),
+            static_cast<int>(std::clamp((center + reach) / cell + 1.0f, -1.0f, most - 1.0f))};
+    };
+    const auto [x0, x1] = range(middle.x, water.axisX, water.grid.cellsX());
+    if (water.twoD) {
+        return {x0, x1, 0, 0};
+    }
+    const auto [z0, z1] = range(middle.y, water.axisZ, water.grid.cellsZ());
+    return {x0, x1, z0, z1};
+}
+
+/// The space a Water can fill.
+Aabb boundsOf(const WaterBody& water, float bottom, float top) {
+    const WaterGrid& grid = water.grid;
+    const float width = static_cast<float>(grid.cellsX()) * grid.cellSize();
+    const float breadth = water.twoD ? 0.0f : static_cast<float>(grid.cellsZ()) * grid.cellSize();
+    Aabb box;
+    for (const Vec2 corner : {Vec2{0, 0}, Vec2{width, 0}, Vec2{0, breadth}, Vec2{width, breadth}}) {
+        box.add(water.toWorld(corner.x, corner.y, bottom));
+        box.add(water.toWorld(corner.x, corner.y, top));
+    }
+    if (water.twoD) {
+        box.min.z = -1.0f;
+        box.max.z = 1.0f;
+    }
+    return box;
 }
 
 } // namespace
@@ -398,27 +424,30 @@ void FluidSystem::stepDrains(World& world, bool twoD, float dt) {
             }
             WaterGrid& grid = body.grid;
             const float area = grid.cellSize() * (twoD ? 1.0f : grid.cellSize());
-            for (std::size_t c = 0; c < grid.cellCount(); ++c) {
-                const auto nx = static_cast<std::size_t>(grid.cellsX());
-                const float x = (static_cast<float>(c % nx) + 0.5f) * grid.cellSize();
-                const float z = (static_cast<float>(c / nx) + 0.5f) * grid.cellSize();
-                if (grid.depth(c) <= 0.0f) {
-                    continue;
-                }
-                // Takes the water above the lowest part of the box.
-                const float bottom = place->position.y - std::abs(half.y);
-                Vec3 at = body.toWorld(x, z, place->position.y);
-                at.z = twoD ? 0.0f : at.z;
-                if (!inside(at) || grid.surface(c) <= bottom) {
-                    continue;
-                }
-                float take = std::min(grid.depth(c), grid.surface(c) - bottom);
-                if (limited) {
-                    take = std::min(take, left / area);
-                    left -= take * area;
-                }
-                if (take > 0.0f) {
-                    grid.setDepth(c, grid.depth(c) - take);
+            // Takes the water above the lowest part of the box.
+            const float bottom = place->position.y - std::abs(half.y);
+            const CellRange cells = cellsUnder(body, *place, half);
+            for (int cz = cells.z0; cz <= cells.z1; ++cz) {
+                for (int cx = cells.x0; cx <= cells.x1; ++cx) {
+                    const std::size_t c = grid.index(cx, cz);
+                    if (grid.depth(c) <= 0.0f || grid.surface(c) <= bottom) {
+                        continue;
+                    }
+                    Vec3 at = body.toWorld((static_cast<float>(cx) + 0.5f) * grid.cellSize(),
+                                           (static_cast<float>(cz) + 0.5f) * grid.cellSize(),
+                                           place->position.y);
+                    at.z = twoD ? 0.0f : at.z;
+                    if (!inside(at)) {
+                        continue;
+                    }
+                    float take = std::min(grid.depth(c), grid.surface(c) - bottom);
+                    if (limited) {
+                        take = std::min(take, left / area);
+                        left -= take * area;
+                    }
+                    if (take > 0.0f) {
+                        grid.setDepth(c, grid.depth(c) - take);
+                    }
                 }
             }
         }
@@ -467,14 +496,24 @@ void FluidSystem::joinWater(World& world) {
 
 // --- Bodies in water ---------------------------------------------------------------------
 
-/// Looks for the ground under some of a Water's cells, or under all of them.
+/// Looks for the ground under all of a Water's cells, or under some of them each step
+/// after something there has changed. Rays are slow, above all in Debug builds, so
+/// water over ground that stays as it is casts none.
 void FluidSystem::findGround(Body& body, FluidSolids& solids, float rise, bool all) {
     WaterGrid& grid = body.water.grid;
     const std::size_t count = grid.cellCount();
     const float top = body.key.place.position.y + std::max(rise, 0.01f);
     const float bottom = body.key.place.position.y - std::max(body.key.depth, 0.0f);
-    // The whole of a small Water twice a second.
-    const std::size_t looks = all ? count : std::min(count / 30 + 1, kGroundPerStep);
+    const auto state = solids.groundState(boundsOf(body.water, bottom, top));
+    if (all || !state || state != body.groundState || top != body.groundTop) {
+        body.groundLeft = count;
+    }
+    body.groundState = state;
+    body.groundTop = top;
+    // The whole of a small Water within half a second.
+    const std::size_t looks =
+        all ? count : std::min({count / 30 + 1, kGroundPerStep, body.groundLeft});
+    body.groundLeft -= looks;
     const auto nx = static_cast<std::size_t>(grid.cellsX());
     for (std::size_t i = 0; i < looks; ++i) {
         const std::size_t c = body.nextGround;
@@ -493,19 +532,9 @@ void FluidSystem::floatBodies(World& world, Entity entity, Body& body, FluidSoli
     const Water& settings = *world.get<Water>(entity);
     WaterBody& water = body.water;
     WaterGrid& grid = water.grid;
-    const float width = static_cast<float>(grid.cellsX()) * grid.cellSize();
-    const float breadth = water.twoD ? 0.0f : static_cast<float>(grid.cellsZ()) * grid.cellSize();
     const float y = body.key.place.position.y;
-    Aabb box;
-    for (const Vec2 corner : {Vec2{0, 0}, Vec2{width, 0}, Vec2{0, breadth}, Vec2{width, breadth}}) {
-        box.add(water.toWorld(corner.x, corner.y, y - settings.depth));
-        box.add(water.toWorld(corner.x, corner.y,
-                              y + std::max(settings.rise, 0.0f) + settings.waveHeight));
-    }
-    if (water.twoD) {
-        box.min.z = -1.0f;
-        box.max.z = 1.0f;
-    }
+    const Aabb box = boundsOf(water, y - settings.depth,
+                              y + std::max(settings.rise, 0.0f) + settings.waveHeight);
     grid.clearDisplaced();
     const auto surfaceAt = [&](const WaterGrid::Sample& s, float x, float z) {
         return s.surface + water.swell(x, z, s.depth);

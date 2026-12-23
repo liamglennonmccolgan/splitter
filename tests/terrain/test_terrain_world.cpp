@@ -6,6 +6,7 @@
 #include <splitter/ecs/Hierarchy.hpp>
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/ecs/World.hpp>
+#include <splitter/fluid/FluidSystem.hpp>
 #include <splitter/nav/Navigation.hpp>
 #include <splitter/physics/Physics.hpp>
 #include <splitter/render/Components3D.hpp>
@@ -264,6 +265,30 @@ TEST_CASE("bodies rest on terrain, fall when it is dug away, and drop through ho
     });
     CHECK_FALSE(physics.raycast({30, 20, 30}, {0, 1, 0}, 5.0f).has_value());
     CHECK(settle() < -8.0f);
+}
+
+TEST_CASE("water flows into terrain that is dug away under it") {
+    Land land("splitter_terrain_water_test");
+    const Entity lake = land.world.create("lake");
+    land.world.add<Transform3D>(lake).position = {10, 0.5f, 10};
+    Water& water = land.world.add<Water>(lake);
+    water.size = {8, 8};
+    water.depth = 3.0f;
+    PhysicsWorld physics;
+    FluidSystem fluids;
+    const auto depth = [&](int steps) {
+        for (int i = 0; i < steps; ++i) {
+            physics.step(land.world, kDt);
+            FluidWorlds worlds;
+            worlds.solids3D = &physics.fluidSolids();
+            fluids.step(land.world, worlds, kDt);
+        }
+        const WaterGrid& grid = fluids.water(lake)->grid;
+        return grid.sample(4.0f, 4.0f).depth;
+    };
+    CHECK(depth(60) == doctest::Approx(0.5f).epsilon(0.02));
+    land.edit([](TerrainData& data) { terrain::raise(data, {{10, 10}, 3.0f, 0.5f}, -2.0f); });
+    CHECK(depth(120) > 1.5f);
 }
 
 TEST_CASE("the solid surface is the one asked about, on a moved, turned, scaled terrain") {
