@@ -9,8 +9,9 @@ name: CI
 # - a new push cancels the run still going for the same pull request;
 # - changes to Markdown and docs/ alone run nothing.
 #
-# macOS runs on Intel because GitHub kept running out of Apple Silicon machines
-# and canceled the jobs (December 2026). Go back to macos-latest once it can.
+# When GitHub has no free Apple Silicon machine it cancels the macOS job after
+# 15 minutes: re-run it later. Its Intel machines are no way out. They have no
+# usable GPU, and opening windows on one hung it (December 2026).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
@@ -37,7 +38,7 @@ jobs:
             (github.event_name == 'workflow_dispatch'
               || github.event.action == 'ready_for_review'
               || contains(github.event.pull_request.labels.*.name, 'full-ci'))
-            && '["ubuntu-latest", "windows-latest", "macos-26-intel", "macos-latest"]'
+            && '["ubuntu-latest", "windows-latest", "macos-latest"]'
             || '["ubuntu-latest"]') }}
 
     steps:
@@ -57,8 +58,8 @@ jobs:
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
-        # Not from Homebrew, which has no ready-made packages for Intel anymore
-        # and spends an hour compiling them. These run on Intel and Apple Silicon.
+        # Pinned downloads, which take a second and also run on Intel. Homebrew
+        # compiles both from source there.
         run: |
           mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
           curl -fsSLO --retry 3 https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-mac.zip
