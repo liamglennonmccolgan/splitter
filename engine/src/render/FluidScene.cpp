@@ -84,6 +84,7 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
         }
         draw(built, *look, false);
     }
+    const Frustum frustum = Frustum::fromMatrix(renderer.viewProjection());
     for (const Entity e : world.query<Water>()) {
         const LiquidSurface* look = lookOf(world, e);
         const WaterBody* water = fluids.water(e);
@@ -91,6 +92,12 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
             continue;
         }
         Built& built = m_built[~e.toBits()]; // an entity may have both
+        // Running water changes every step. Do not build what nobody sees, unless it
+        // could still cast a shadow into view.
+        if (look->clarity > 0.0f && !frustum.intersects(waterSurfaceBounds(*water))) {
+            built.seen = true;
+            continue;
+        }
         const bool fresh = !built.seen && !built.mesh.valid();
         built.seen = true;
         if (fresh || water->waveHeight > 0.0f || built.revision != water->grid.revision() ||

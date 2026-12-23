@@ -96,6 +96,30 @@ Heights surfaceHeights(const WaterBody& water, float ahead) {
 
 } // namespace
 
+Aabb waterSurfaceBounds(const WaterBody& water) {
+    const WaterGrid& grid = water.grid;
+    float low = INFINITY;
+    float high = -INFINITY;
+    for (std::size_t c = 0; c < grid.cellCount(); ++c) {
+        low = std::min(low, grid.ground(c));
+        high = std::max(high, grid.surface(c));
+    }
+    Aabb box;
+    if (low > high) {
+        return box;
+    }
+    // Shores reach a little below the ground.
+    low -= water.waveHeight + grid.cellSize();
+    high += water.waveHeight + grid.cellSize();
+    const float width = static_cast<float>(grid.cellsX()) * grid.cellSize();
+    const float breadth = static_cast<float>(grid.cellsZ()) * grid.cellSize();
+    for (const Vec2 corner : {Vec2{0, 0}, Vec2{width, 0}, Vec2{0, breadth}, Vec2{width, breadth}}) {
+        box.add(water.toWorld(corner.x, corner.y, low));
+        box.add(water.toWorld(corner.x, corner.y, high));
+    }
+    return box;
+}
+
 void buildWaterSurface(const WaterBody& water, float ahead, FluidMesh& mesh) {
     mesh.clear();
     const WaterGrid& grid = water.grid;

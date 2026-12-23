@@ -1296,9 +1296,10 @@ each frame from a smooth field around its particles. Liquids are drawn after
 everything opaque: the scene's color and distance are copied, and the liquid's shader
 bends, tints, and dims what is behind it, marches the same copy for reflections (then
 falls back on the sky), and adds ripples that move with the current and foam where it
-is shallow or fast. Games without liquids skip the copy. With the camera inside a
-liquid, fog of its color fills the view. The software renderer (and so the web) blends
-an even color instead. 2D games get a filled section with a lighter edge.
+is shallow or fast. Games without liquids skip the copy. Water out of sight is not
+meshed at all, unless it is opaque and could cast a shadow into view. With the camera
+inside a liquid, fog of its color fills the view. The software renderer (and so the
+web) blends an even color instead. 2D games get a filled section with a lighter edge.
 
 **Speed.** On a 4-core cloud CPU: a step of 4,000 particles takes about 3 ms and
 their skin another 3 ms a frame; water of 128 by 128 cells takes 0.5 ms a step. A

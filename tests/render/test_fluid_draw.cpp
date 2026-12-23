@@ -173,6 +173,46 @@ TEST_CASE("a camera inside a liquid sees its color all around") {
     scene.releaseMeshes();
 }
 
+TEST_CASE("water out of sight is not built, unless it can cast a shadow") {
+    World world;
+    const Entity lake = world.create("lake");
+    world.add<Transform3D>(lake).position = {0, -1, 0};
+    Water& water = world.add<Water>(lake);
+    water.size = {4, 4};
+    water.depth = 1.0f;
+    water.waveHeight = 0.2f;
+    LiquidSurface& look = world.add<LiquidSurface>(lake);
+    look.clarity = 2.0f;
+    FluidSystem fluids;
+    fluids.step(world, {}, 1.0f / 60.0f);
+
+    FluidMesh mesh;
+    buildWaterSurface(*fluids.water(lake), 0.0f, mesh);
+    const Aabb box = waterSurfaceBounds(*fluids.water(lake));
+    for (const Vec3 p : mesh.positions) {
+        CHECK(box.contains(p));
+    }
+
+    Renderer3D r; // headless
+    FluidScene scene;
+    const auto drawn = [&](float eyeX) {
+        View3D view = fromAbove();
+        view.eye.x = eyeX;
+        view.view = Mat4::lookAt(view.eye, {eyeX, 0.0f, 0.0f});
+        r.beginFrame(view);
+        scene.draw3D(world, fluids, r, 1.0f, 0.0);
+        r.endFrame();
+        return r.stats().submitted;
+    };
+    CHECK(drawn(100.0f) == 0);
+    CHECK(drawn(0.0f) == 1);
+    CHECK(drawn(100.0f) == 0);
+    CHECK(drawn(0.0f) == 1);
+    look.clarity = 0.0f;
+    CHECK(drawn(100.0f) == 1);
+    scene.releaseMeshes();
+}
+
 TEST_CASE("the GPU backend shows what is in clear liquid and hides what is in murky liquid "
           "(skipped without a GPU)") {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
