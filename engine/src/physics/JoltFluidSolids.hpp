@@ -30,9 +30,12 @@ public:
     std::vector<FloatingBody> bodiesIn(const Aabb& box) override;
     float applyBuoyancy(std::uint64_t id, const Buoyancy& water, float dt) override;
     std::optional<float> groundBelow(Vec3 point, float distance) override;
+    std::optional<std::uint64_t> groundState(const Aabb& box) override;
     void endStep() override;
 
 private:
+    /// Whether water can lie on a body.
+    [[nodiscard]] bool isGround(const JPH::Body& body) const;
     [[nodiscard]] FluidBody describe(const JPH::Body& body) const;
 
     JPH::PhysicsSystem& m_system;

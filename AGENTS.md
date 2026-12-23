@@ -120,4 +120,6 @@ when they pass locally. Nothing reruns on main after a merge.
   similar; never GPL or LGPL). Add each one to `THIRD_PARTY_NOTICES.md`.
 - Public headers (`engine/include/`) must not include SDL or other third-party headers.
 - New features need a doctest test that runs headless.
+- Measure speed in the `debug` preset, not only in optimized builds: that is what the
+  owner plays. Compare the slowest sample with and without the feature.
 - Prefer plain-text data (JSON) over binary formats for anything a person or tool may edit.

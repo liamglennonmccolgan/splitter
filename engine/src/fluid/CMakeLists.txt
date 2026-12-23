@@ -15,8 +15,12 @@ add_library(splitter_fluid_solvers STATIC
     FluidSurface.cpp
     ParticleFluid.cpp
     WaterGrid.cpp
-    ../core/Parallel.cpp)
-target_include_directories(splitter_fluid_solvers PUBLIC ${PROJECT_SOURCE_DIR}/engine/include)
+    WaterSurface.cpp
+    ../core/Parallel.cpp
+    ../render/FluidMeshData.cpp)
+target_include_directories(splitter_fluid_solvers
+    PUBLIC ${PROJECT_SOURCE_DIR}/engine/include
+    PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_features(splitter_fluid_solvers PUBLIC cxx_std_20)
 set_target_properties(splitter_fluid_solvers PROPERTIES POSITION_INDEPENDENT_CODE ON)
 splitter_set_warnings(splitter_fluid_solvers)

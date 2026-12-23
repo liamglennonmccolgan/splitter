@@ -13,6 +13,8 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
 
+#include <algorithm>
+#include <bit>
 #include <cfloat>
 
 namespace splitter {
@@ -240,29 +242,60 @@ float JoltFluidSolids::applyBuoyancy(std::uint64_t id, const Buoyancy& water, fl
     return submerged;
 }
 
+bool JoltFluidSolids::isGround(const JPH::Body& body) const {
+    return !body.IsSensor() && !body.IsDynamic() &&
+           (body.IsStatic() || !m_hooks.characterVelocity(Entity::fromBits(body.GetUserData())));
+}
+
 std::optional<float> JoltFluidSolids::groundBelow(Vec3 point, float distance) {
     class GroundFilter final : public JPH::BodyFilter {
     public:
-        explicit GroundFilter(const Hooks& hooks) : m_hooks(hooks) {}
+        explicit GroundFilter(const JoltFluidSolids& solids) : m_solids(solids) {}
         [[nodiscard]] bool ShouldCollideLocked(const JPH::Body& body) const override {
-            return !body.IsSensor() && !body.IsDynamic() &&
-                   (body.IsStatic() ||
-                    !m_hooks.characterVelocity(Entity::fromBits(body.GetUserData())));
+            return m_solids.isGround(body);
         }
 
     private:
-        const Hooks& m_hooks;
+        const JoltFluidSolids& m_solids;
     };
     const JPH::RRayCast ray{toJolt(point), JPH::Vec3(0.0f, -distance, 0.0f)};
     JPH::RayCastResult hit;
     std::optional<float> best;
-    if (m_system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, GroundFilter(m_hooks))) {
+    if (m_system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, GroundFilter(*this))) {
         best = point.y - hit.mFraction * distance;
     }
     if (const auto terrain = m_hooks.terrainBelow(point, distance)) {
         best = best ? std::max(*best, *terrain) : *terrain;
     }
     return best;
+}
+
+std::optional<std::uint64_t> JoltFluidSolids::groundState(const Aabb& box) {
+    JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> found;
+    m_system.GetBroadPhaseQuery().CollideAABox(toJolt(box), found);
+    std::sort(found.mHits.begin(), found.mHits.end());
+    std::uint64_t state = 0;
+    const auto add = [&](std::uint64_t value) {
+        state = (state ^ value) * 0x9E3779B97F4A7C15ull;
+        state ^= state >> 32;
+    };
+    for (const JPH::BodyID& id : found.mHits) {
+        const JPH::BodyLockRead lock(m_system.GetBodyLockInterface(), id);
+        if (!lock.Succeeded() || !isGround(lock.GetBody())) {
+            continue;
+        }
+        const JPH::Body& body = lock.GetBody();
+        add(id.GetIndexAndSequenceNumber());
+        // Shapes do not change once made: an edited terrain gets a new one.
+        add(reinterpret_cast<std::uintptr_t>(body.GetShape()));
+        const JPH::Vec3 position(body.GetPosition());
+        const JPH::Vec4 turn = body.GetRotation().GetXYZW();
+        for (JPH::uint i = 0; i < 4; ++i) {
+            add(std::bit_cast<std::uint32_t>(i < 3 ? position[i] : 0.0f));
+            add(std::bit_cast<std::uint32_t>(turn[i]));
+        }
+    }
+    return state;
 }
 
 void JoltFluidSolids::endStep() {

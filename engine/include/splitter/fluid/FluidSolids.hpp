@@ -111,6 +111,9 @@ public:
     /// Height of the first thing below a point that does not move on its own
     /// (static and kinematic bodies), or nothing within `distance`.
     virtual std::optional<float> groundBelow(Vec3 point, float distance) = 0;
+    /// A number that changes whenever what groundBelow() finds in a box may have, so
+    /// that nobody has to keep looking. Nothing if that is not known.
+    virtual std::optional<std::uint64_t> groundState(const Aabb& /*box*/) { return std::nullopt; }
     /// Called when every liquid has had its turn this step.
     virtual void endStep() {}
 };
