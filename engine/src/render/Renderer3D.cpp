@@ -1,6 +1,7 @@
 #include "splitter/render/Renderer3D.hpp"
 
 #include "render/Backend3D.hpp"
+#include "render/GpuTimer.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/render/Animation.hpp"
 #include "splitter/render/Renderer2D.hpp"
@@ -171,10 +172,13 @@ bool Renderer3D::initOffscreen(int width, int height) {
         return false;
     }
     m_backendKind = Backend::Gpu;
+    m_offscreenDevice = device;
     return true;
 }
 
 void Renderer3D::shutdown() {
+    m_timer.reset(); // before the device it watches
+    m_offscreenDevice = nullptr;
     m_backend.reset();
     m_backendKind = Backend::None;
     m_output = nullptr;
@@ -833,8 +837,29 @@ void Renderer3D::endFrame() {
 
 void Renderer3D::render() {
     if (m_backend) {
-        m_backend->render(m_frame);
+        m_backend->render(m_frame, m_output != nullptr ? m_output->gpuTimer() : m_timer.get());
+        if (m_timer) {
+            m_timer->endFrame();
+        }
     }
+}
+
+void Renderer3D::setGpuTiming(bool on) {
+    if (!on) {
+        m_timer.reset();
+    } else if (!m_timer && m_offscreenDevice != nullptr) {
+        m_timer = std::make_unique<detail::GpuTimer>(m_offscreenDevice);
+    }
+}
+
+std::vector<std::vector<GpuPassTime>> Renderer3D::takeGpuTimes(bool wait) {
+    if (!m_timer) {
+        return {};
+    }
+    if (wait) {
+        m_timer->finish();
+    }
+    return m_timer->take();
 }
 
 std::optional<ImageData> Renderer3D::readPixels() {

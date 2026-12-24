@@ -1,5 +1,6 @@
 #include "splitter/render/RenderSystem.hpp"
 
+#include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Components.hpp"
@@ -55,6 +56,28 @@ void drawTilemap(Renderer2D& renderer, const Tilemap& map, Vec2 origin, const Te
     }
 }
 
+/// Records sprites, tilemaps, and what `overlay` adds.
+void collect2D(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
+               const std::function<void(Renderer2D&)>& overlay) {
+    const ProfileScope scope("2D, text, and UI");
+    world.each<Tilemap, Transform2D>([&](Entity, Tilemap& map, Transform2D& t) {
+        const Texture* tileset = map.tileset.empty() ? nullptr : textures.get(map.tileset);
+        drawTilemap(renderer, map, t.position, tileset);
+    });
+
+    world.each<Sprite, Transform2D>([&](Entity e, Sprite& sprite, Transform2D& now) {
+        const Transform2D t = blended(world, e, now, alpha);
+        const Texture* texture = sprite.texture.empty() ? nullptr : textures.get(sprite.texture);
+        const Vec2 size{sprite.size.x * t.scale.x, sprite.size.y * t.scale.y};
+        renderer.drawQuad(texture, sprite.region, t.position, size, sprite.pivot, t.rotation,
+                          sprite.color, sprite.flipX, sprite.layer);
+    });
+
+    if (overlay) {
+        overlay(renderer);
+    }
+}
+
 } // namespace
 
 void snapshotTransforms(World& world) {
@@ -80,23 +103,7 @@ void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textur
         haveCamera = true;
     });
     renderer.beginFrame(view);
-
-    world.each<Tilemap, Transform2D>([&](Entity, Tilemap& map, Transform2D& t) {
-        const Texture* tileset = map.tileset.empty() ? nullptr : textures.get(map.tileset);
-        drawTilemap(renderer, map, t.position, tileset);
-    });
-
-    world.each<Sprite, Transform2D>([&](Entity e, Sprite& sprite, Transform2D& now) {
-        const Transform2D t = blended(world, e, now, alpha);
-        const Texture* texture = sprite.texture.empty() ? nullptr : textures.get(sprite.texture);
-        const Vec2 size{sprite.size.x * t.scale.x, sprite.size.y * t.scale.y};
-        renderer.drawQuad(texture, sprite.region, t.position, size, sprite.pivot, t.rotation,
-                          sprite.color, sprite.flipX, sprite.layer);
-    });
-
-    if (overlay) {
-        overlay(renderer);
-    }
+    collect2D(world, renderer, textures, alpha, overlay);
     renderer.endFrame();
 }
 

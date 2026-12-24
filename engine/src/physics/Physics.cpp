@@ -1,6 +1,7 @@
 #include "splitter/physics/Physics.hpp"
 
 #include "splitter/core/Log.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
@@ -1115,13 +1116,22 @@ void PhysicsWorld::step(World& world, float dt) {
     }
     Impl& impl = *m_impl;
     impl.pendingKinematic.clear();
-    impl.syncBodies(world, m_meshSource);
+    {
+        const ProfileScope scope("Update bodies");
+        impl.syncBodies(world, m_meshSource);
+    }
     JPH::BodyInterface& bi = impl.system.GetBodyInterface();
     for (const auto& [id, position, rotation] : impl.pendingKinematic) {
         bi.MoveKinematic(id, toJolt(position), toJolt(rotation), dt);
     }
-    impl.stepCharacters(world, dt);
-    impl.system.Update(dt, 1, impl.temp.get(), impl.jobs.get());
+    {
+        const ProfileScope scope("Characters");
+        impl.stepCharacters(world, dt);
+    }
+    {
+        const ProfileScope scope("Collisions and forces");
+        impl.system.Update(dt, 1, impl.temp.get(), impl.jobs.get());
+    }
     impl.writeBack(world);
     impl.collectContacts(world);
 }

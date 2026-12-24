@@ -2,6 +2,7 @@
 
 #include "fluid/FluidSystemState.hpp"
 #include "splitter/core/Log.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/Hierarchy.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/Transform.hpp"
@@ -697,6 +698,7 @@ void FluidSystem::step(World& world, const FluidWorlds& worlds, float dt) {
                 continue;
             }
             const Water& water = *world.get<Water>(Entity::fromBits(bits));
+            const ProfileScope scope("Water: ground");
             findGround(*body, *solids, water.rise, !body->started);
             if (!body->started && body->fresh) {
                 body->water.grid.fillTo(startLevel(water, body->key.place.position.y));
@@ -713,6 +715,7 @@ void FluidSystem::step(World& world, const FluidWorlds& worlds, float dt) {
             const Entity e = Entity::fromBits(bits);
             const Fluid& fluid = *world.get<Fluid>(e);
             pool->started = true;
+            const ProfileScope scope("Fluid: particles");
             pool->trim(fluid, placeOf(world, e)->position);
             pool->particles.step(dt, gravity * fluid.gravityScale, solids);
             for (const FluidBody& body : pool->particles.touched()) {
@@ -725,7 +728,11 @@ void FluidSystem::step(World& world, const FluidWorlds& worlds, float dt) {
         for (auto& [bits, body] : m_waters) {
             if (body->water.twoD == twoD) {
                 body->water.time += static_cast<double>(dt);
-                floatBodies(world, Entity::fromBits(bits), *body, *solids, -gravity.y, dt);
+                {
+                    const ProfileScope scope("Water: floating");
+                    floatBodies(world, Entity::fromBits(bits), *body, *solids, -gravity.y, dt);
+                }
+                const ProfileScope scope("Water: waves");
                 body->water.grid.step(dt, -gravity.y);
             }
         }

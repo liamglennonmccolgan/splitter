@@ -2,6 +2,7 @@
 
 #include "script/ScriptImpl.hpp"
 #include "splitter/core/Log.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/World.hpp"
 #include "json/Json.hpp"
@@ -775,6 +776,7 @@ void ScriptEngine::update(float dt) {
             continue;
         }
 
+        const ProfileScope scope(script->path);
         const char* method = instance.started ? "update" : "start";
         const std::string where = instance.path + ":" + method;
         lua_rawgeti(L, LUA_REGISTRYINDEX, instance.ref);

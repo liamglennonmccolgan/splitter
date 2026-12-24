@@ -12,6 +12,8 @@
 
 namespace splitter::detail {
 
+class GpuTimer;
+
 class ParticleLayers2D {
 public:
     /// nullptr if the device cannot simulate particles.
@@ -23,8 +25,8 @@ public:
     /// Call before the first draw() of a frame.
     void beginFrame();
     /// Simulates a batch and draws it over `size` pixels of the current viewport.
-    void draw(const ParticleBatch3D& batch, SDL_Texture* image, const CameraView& camera,
-              Vec2 size);
+    void draw(const ParticleBatch3D& batch, SDL_Texture* image, const CameraView& camera, Vec2 size,
+              GpuTimer* timer);
     [[nodiscard]] std::vector<ParticleInstance> read(const ParticleStorage& storage) const {
         return m_simulator->read(storage);
     }

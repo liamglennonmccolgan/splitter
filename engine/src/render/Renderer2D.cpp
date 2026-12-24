@@ -1,5 +1,6 @@
 #include "splitter/render/Renderer2D.hpp"
 
+#include "render/GpuTimer.hpp"
 #include "render/ParticleLayers2D.hpp"
 #include "render/TextureData.hpp"
 #include "splitter/core/Log.hpp"
@@ -60,6 +61,7 @@ bool Renderer2D::init(SDL_Window* window, bool vsync, bool useGpu) {
 }
 
 void Renderer2D::shutdown() {
+    m_timer.reset();
     m_particles.reset();
     m_particlesTried = false;
     if (m_renderer != nullptr) {
@@ -70,6 +72,18 @@ void Renderer2D::shutdown() {
         SDL_DestroyGPUDevice(m_device);
         m_device = nullptr;
     }
+}
+
+void Renderer2D::setGpuTiming(bool on) {
+    if (!on) {
+        m_timer.reset();
+    } else if (!m_timer && m_device != nullptr) {
+        m_timer = std::make_unique<detail::GpuTimer>(m_device);
+    }
+}
+
+std::vector<std::vector<GpuPassTime>> Renderer2D::takeGpuTimes() {
+    return m_timer ? m_timer->take() : std::vector<std::vector<GpuPassTime>>{};
 }
 
 void Renderer2D::setHeadlessSize(int width, int height) {
@@ -332,24 +346,8 @@ void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry
 
 } // namespace
 
-void Renderer2D::submit() {
-    if (m_renderer == nullptr) {
-        return;
-    }
-    const Color& clear = m_camera.clearColor;
-    SDL_SetRenderDrawColorFloat(m_renderer, clear.r, clear.g, clear.b, clear.a);
-    SDL_RenderClear(m_renderer);
-    const bool clipped = m_viewport && m_viewport->w >= 1.0f && m_viewport->h >= 1.0f;
-    if (clipped) {
-        // SDL measures draws and the 3D backends' output size from the viewport.
-        const SDL_Rect area{static_cast<int>(m_viewport->x), static_cast<int>(m_viewport->y),
-                            static_cast<int>(m_output.x), static_cast<int>(m_output.y)};
-        SDL_SetRenderViewport(m_renderer, &area);
-    }
-    if (m_underlay) {
-        m_underlay();
-    }
-
+void Renderer2D::drawCommands() {
+    const ProfileScope scope("2D commands");
     if (m_particles) {
         m_particles->beginFrame();
     }
@@ -359,7 +357,7 @@ void Renderer2D::submit() {
             if (m_particles) {
                 m_particles->draw(m_particleBatches[static_cast<std::size_t>(cmd.particles)],
                                   cmd.texture != nullptr ? cmd.texture->gpu() : nullptr, m_camera,
-                                  m_output);
+                                  m_output, m_timer.get());
             }
             continue;
         }
@@ -389,10 +387,33 @@ void Renderer2D::submit() {
         SDL_RenderTextureRotated(m_renderer, gpu, &src, &dst, degrees, nullptr,
                                  cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     }
+}
+
+void Renderer2D::submit() {
+    if (m_renderer == nullptr) {
+        return;
+    }
+    const Color& clear = m_camera.clearColor;
+    SDL_SetRenderDrawColorFloat(m_renderer, clear.r, clear.g, clear.b, clear.a);
+    SDL_RenderClear(m_renderer);
+    const bool clipped = m_viewport && m_viewport->w >= 1.0f && m_viewport->h >= 1.0f;
+    if (clipped) {
+        // SDL measures draws and the 3D backends' output size from the viewport.
+        const SDL_Rect area{static_cast<int>(m_viewport->x), static_cast<int>(m_viewport->y),
+                            static_cast<int>(m_output.x), static_cast<int>(m_output.y)};
+        SDL_SetRenderViewport(m_renderer, &area);
+    }
+    if (m_underlay) {
+        const ProfileScope scope("3D commands");
+        m_underlay();
+    }
+
+    drawCommands();
     if (clipped) {
         SDL_SetRenderViewport(m_renderer, nullptr);
     }
     if (m_overlay) {
+        const ProfileScope scope("Tools");
         m_overlay();
     }
     if (!m_screenshotPath.empty()) {
@@ -404,8 +425,20 @@ void Renderer2D::submit() {
         }
         SDL_DestroySurface(shot);
         m_screenshotPath.clear();
+        if (Profiler* profiler = Profiler::current()) {
+            profiler->skipFrame();
+        }
     }
-    SDL_RenderPresent(m_renderer);
+    {
+        // Here the frame waits for the screen (vsync), or for the GPU if that is behind.
+        const ProfileScope scope("Present and wait", true);
+        SDL_RenderPresent(m_renderer);
+    }
+    if (m_timer) {
+        // SDL's renderer submits its work by itself, with the wait for the window's next image.
+        m_timer->mark("2D and present", true);
+        m_timer->endFrame();
+    }
 }
 
 } // namespace splitter

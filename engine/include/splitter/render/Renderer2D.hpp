@@ -1,6 +1,7 @@
 #pragma once
 
 #include "splitter/core/Math.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/render/ParticleBatch.hpp"
 #include "splitter/render/Texture.hpp"
 
@@ -21,7 +22,8 @@ namespace splitter {
 
 namespace detail {
 class ParticleLayers2D;
-}
+class GpuTimer;
+} // namespace detail
 
 /// What the camera sees this frame.
 struct CameraView {
@@ -87,6 +89,15 @@ public:
     /// The GPU device under the SDL renderer, if init() was asked to use one
     /// and it worked. For engine modules (Renderer3D) only.
     [[nodiscard]] SDL_GPUDevice* gpuDevice() const { return m_device; }
+
+    /// Times each GPU pass of later frames, 2D and 3D, until turned off. Each
+    /// pass is then submitted by itself, which costs a little. Does nothing
+    /// without a gpuDevice().
+    void setGpuTiming(bool on);
+    /// The passes of every frame the GPU finished since the last call.
+    [[nodiscard]] std::vector<std::vector<GpuPassTime>> takeGpuTimes();
+    /// For engine modules: nullptr unless timing.
+    [[nodiscard]] detail::GpuTimer* gpuTimer() const { return m_timer.get(); }
 
     /// Called every frame after clearing and before 2D commands, so 3D can
     /// draw underneath sprites and UI.
@@ -161,9 +172,11 @@ public:
 private:
     [[nodiscard]] std::optional<Texture> createCompressedTexture(const ImageData& image) const;
     void submit();
+    void drawCommands();
 
     SDL_Renderer* m_renderer = nullptr;
     SDL_GPUDevice* m_device = nullptr;
+    std::unique_ptr<detail::GpuTimer> m_timer;
     std::function<void()> m_underlay;
     std::function<void()> m_overlay;
     std::optional<Rect> m_viewport;

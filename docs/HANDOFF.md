@@ -3,9 +3,13 @@
 **Steps 1 to 7 are complete.** Step 7 followed the order Liam set on
 2026-12-22: input rebinding (done), texture compression (done), spline tools (done),
 terrain and foliage tools (done), dynamic fluid physics (done), GPU particles (done). He left other
-gaps to the implementer's discretion; nothing is scheduled after it.
+gaps to the implementer's discretion.
 
-Updated 2026-12-23 for whoever picks up Splitter next (Codex, another agent,
+After step 7 came a profiler overlay (F3 or `--profile`, see
+[Profiling](ARCHITECTURE.md#profiling)). Its GPU times come from fences, because SDL's GPU
+API has no timestamp queries: switch `GpuTimer` over if SDL gains them.
+
+Updated 2026-12-24 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
 next, and how the owner (Liam) likes to work. Read `AGENTS.md` for the
 day-to-day rules and `docs/ARCHITECTURE.md` for the design; this file is the
@@ -133,7 +137,7 @@ reverb, which completed the step.
 None of this has an order.
 
 - Finish Android and then add iOS support.
-- Add a profiler overlay and localization.
+- Add localization.
 - Explore console support once NDA SDKs are available.
 
 Engine items from the 2026-12-22 review of the Hypercube port (timings are

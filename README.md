@@ -48,6 +48,12 @@ uploads them as the `splitter-web` artifact. On the web, 3D uses the software
 renderer for now and the editor is not included (see the "Web" section of
 docs/ARCHITECTURE.md).
 
+## Measuring speed
+
+Press F3 in any sample to see how long each system, script, and GPU pass takes, or start
+it with `--profile` to get a table when it ends too. See "Profiling" in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## The editor
 
 ```sh

@@ -6,6 +6,7 @@ add_library(splitter_engine
     src/core/Application.cpp
     src/core/Log.cpp
     src/core/Math3D.cpp
+    src/core/Profiler.cpp
     # json (private helpers, no public header)
     src/json/Json.cpp
     # platform
@@ -45,6 +46,7 @@ add_library(splitter_engine
     # render
     src/render/Image.cpp
     src/render/GpuTexture.cpp
+    src/render/GpuTimer.cpp
     src/render/Texture.cpp
     src/render/Components.cpp
     src/render/Renderer2D.cpp
@@ -106,6 +108,8 @@ add_library(splitter_engine
     src/runtime/GameSpline.cpp
     src/runtime/GameFluid.cpp
     src/runtime/GameTerrain.cpp
+    src/runtime/GameProfiler.cpp
+    src/runtime/ProfilerOverlay.cpp
     src/runtime/SaveStore.cpp
     # kits
     src/kits/platformer/Platformer.cpp

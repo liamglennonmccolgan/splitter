@@ -15,6 +15,8 @@ struct SDL_Renderer;
 
 namespace splitter::detail {
 
+class GpuTimer;
+
 class Backend3D {
 public:
     virtual ~Backend3D() = default;
@@ -32,7 +34,8 @@ public:
                                  std::shared_ptr<const std::vector<Instance3D>> data) = 0;
     virtual void destroyInstances(std::uint32_t id) = 0;
     [[nodiscard]] virtual Vec2 outputSize() const = 0;
-    virtual void render(const Frame3D& frame) = 0;
+    /// With a timer, the backend times each pass with it.
+    virtual void render(const Frame3D& frame, GpuTimer* timer = nullptr) = 0;
     /// Whether ParticleBatch3D::simulation works. May compile shaders on the first call.
     [[nodiscard]] virtual bool simulatesParticles() { return false; }
     [[nodiscard]] virtual std::vector<ParticleInstance> readParticles(const ParticleStorage&) {

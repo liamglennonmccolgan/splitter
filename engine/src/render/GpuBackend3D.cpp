@@ -10,6 +10,7 @@
 // and UI.
 #include "render/Backend3D.hpp"
 #include "render/GpuParticles.hpp"
+#include "render/GpuTimer.hpp"
 #include "render/ShaderSource.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/render/Animation.hpp"
@@ -439,7 +440,7 @@ public:
         return {static_cast<float>(m_width), static_cast<float>(m_height)};
     }
 
-    void render(const Frame3D& frame) override {
+    void render(const Frame3D& frame, GpuTimer* timer) override {
         const Vec2 size = outputSize();
         if (!ensureTargets(static_cast<std::uint32_t>(size.x),
                            static_cast<std::uint32_t>(size.y))) {
@@ -450,26 +451,36 @@ public:
             log::error("SDL_AcquireGPUCommandBuffer failed: {}", SDL_GetError());
             return;
         }
+        m_timed = timer != nullptr;
         const std::vector<std::size_t> offsets = uploadInstances(cmd, frame);
         uploadParticles(cmd, frame);
-        simulateParticles(cmd, frame);
+        cmd = passDone(cmd, "Uploads");
+        if (simulateParticles(cmd, frame)) {
+            cmd = passDone(cmd, "Particle simulation");
+        }
         const Mat4 viewProjection = frame.view.projection * frame.view.view;
 
-        FrameUniforms uniforms{viewProjection, frame.lightViewProjection};
-        SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
-
+        const FrameUniforms uniforms{viewProjection, frame.lightViewProjection};
         const bool shadows = frame.sun.shadows && frame.sun.intensity > 0.0f;
         if (shadows) {
+            SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
             renderShadows(cmd, frame, offsets);
+            cmd = passDone(cmd, "Sun shadows");
         }
         if (!frame.localShadows.empty()) {
             renderLocalShadows(cmd, frame, offsets);
+            cmd = passDone(cmd, "Point and spot shadows");
         }
         const PostProcess3D& post = frame.view.post;
         const bool ao = post.ambientOcclusion > 0.0f && renderOcclusion(cmd, frame, offsets);
-        SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
-        renderScene(cmd, frame, offsets, shadows, ao);
+        if (ao) {
+            cmd = passDone(cmd, "Ambient occlusion");
+        }
+        renderScene(cmd, frame, offsets, uniforms, shadows, ao);
         const std::size_t bloomLevels = post.bloom > 0.0f ? renderBloom(cmd, post) : 0;
+        if (bloomLevels > 0) {
+            cmd = passDone(cmd, "Bloom");
+        }
         const bool fxaa = post.antialiasing == PostProcess3D::Antialiasing::Fxaa;
         composite(cmd, post, bloomLevels, fxaa ? m_ldr : m_color);
         if (fxaa) {
@@ -477,7 +488,16 @@ public:
                        PassUniforms{{1.0f / static_cast<float>(m_targetWidth),
                                      1.0f / static_cast<float>(m_targetHeight), 0.0f, 0.0f}});
         }
-        SDL_SubmitGPUCommandBuffer(cmd);
+        if (timer != nullptr) {
+            // All at once, so that the GPU never waits for the next one to be recorded.
+            for (auto& [commands, name] : m_passes) {
+                timer->submit(commands, name);
+            }
+            m_passes.clear();
+            timer->submit(cmd, "Tone mapping and FXAA");
+        } else {
+            SDL_SubmitGPUCommandBuffer(cmd);
+        }
 
         if (m_present != nullptr && m_presentTexture != nullptr) {
             SDL_RenderTexture(m_present, m_presentTexture, nullptr, nullptr);
@@ -1179,12 +1199,14 @@ private:
     }
 
     /// Moves the particles that live on the GPU. They collide with what the
-    /// camera saw last frame, whose depth is still in m_depth.
-    void simulateParticles(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
+    /// camera saw last frame, whose depth is still in m_depth. False if there are none.
+    bool simulateParticles(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
+        bool any = false;
         if (m_simulator) {
             m_simulator->collect();
             for (const ParticleBatch3D& batch : frame.particles) {
                 if (batch.simulation) {
+                    any = true;
                     m_simulator->simulate(
                         cmd, *batch.simulation,
                         batch.additive ? ParticleOrder::Any : ParticleOrder::Distance,
@@ -1193,6 +1215,22 @@ private:
             }
         }
         m_lastDepth = {};
+        return any;
+    }
+
+    /// While timing, puts what was recorded so far aside as a pass of its own and
+    /// returns the command buffer for the next one, which starts with no uniforms.
+    /// Otherwise everything stays in one.
+    SDL_GPUCommandBuffer* passDone(SDL_GPUCommandBuffer* cmd, const char* name) {
+        if (!m_timed) {
+            return cmd;
+        }
+        SDL_GPUCommandBuffer* next = SDL_AcquireGPUCommandBuffer(m_device);
+        if (next == nullptr) {
+            return cmd; // counts toward the next pass
+        }
+        m_passes.emplace_back(cmd, name);
+        return next;
     }
 
     [[nodiscard]] static bool needsDepth(const Frame3D& frame) {
@@ -1540,8 +1578,11 @@ private:
         SDL_EndGPURenderPass(pass);
     }
 
-    void renderScene(SDL_GPUCommandBuffer* cmd, const Frame3D& frame,
-                     const std::vector<std::size_t>& offsets, bool shadows, bool ao) {
+    /// While timing, `cmd` changes: liquids and particles are passes of their own.
+    void renderScene(SDL_GPUCommandBuffer*& cmd, const Frame3D& frame,
+                     const std::vector<std::size_t>& offsets, const FrameUniforms& uniforms,
+                     bool shadows, bool ao) {
+        SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
         const Color& clear = frame.view.clearColor;
         SDL_GPUColorTargetInfo color{};
         color.texture = m_hdr;
@@ -1559,7 +1600,10 @@ private:
             std::ranges::any_of(frame.batches, [](const Batch3D& b) { return b.liquid(); }) &&
             ensureLiquidTargets();
         const bool keepDepth = needsDepth(frame);
-        depth.store_op = liquids || keepDepth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+        const bool splitParticles = m_timed && !frame.particles.empty();
+        const SDL_GPUStoreOp lastStore =
+            keepDepth || splitParticles ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+        depth.store_op = liquids ? SDL_GPU_STOREOP_STORE : lastStore;
         depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         depth.cycle = true;
@@ -1573,9 +1617,9 @@ private:
             SDL_BindGPUGraphicsPipeline(pass, m_sky);
             const SDL_GPUTextureSamplerBinding sky{environment->texture, m_environmentSampler};
             SDL_BindGPUFragmentSamplers(pass, 0, &sky, 1);
-            const SkyUniforms uniforms{inverse(frame.view.projection * frame.view.view),
-                                       {frame.view.environmentIntensity, 0.0f, 0.0f, 0.0f}};
-            SDL_PushGPUFragmentUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+            const SkyUniforms skyUniforms{inverse(frame.view.projection * frame.view.view),
+                                          {frame.view.environmentIntensity, 0.0f, 0.0f, 0.0f}};
+            SDL_PushGPUFragmentUniformData(cmd, 0, &skyUniforms, sizeof(skyUniforms));
             SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         }
 
@@ -1605,10 +1649,12 @@ private:
                 // Everything opaque is there: copy it, and go on in a second pass.
                 copied = true;
                 SDL_EndGPURenderPass(pass);
+                cmd = passDone(cmd, "Scene");
                 copyScene(cmd, frame);
+                SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
                 color.load_op = SDL_GPU_LOADOP_LOAD;
                 depth.load_op = SDL_GPU_LOADOP_LOAD;
-                depth.store_op = keepDepth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+                depth.store_op = lastStore;
                 depth.cycle = false;
                 pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
                 bound = nullptr;
@@ -1652,8 +1698,20 @@ private:
             SDL_PushGPUFragmentUniformData(cmd, 0, &lighting, sizeof(lighting));
             drawBatch(pass, frame, batch, offsets[i]);
         }
+        const char* drawn = copied ? "Liquids" : "Scene";
+        if (splitParticles) {
+            SDL_EndGPURenderPass(pass);
+            cmd = passDone(cmd, drawn);
+            drawn = "Particle drawing";
+            color.load_op = SDL_GPU_LOADOP_LOAD;
+            depth.load_op = SDL_GPU_LOADOP_LOAD;
+            depth.store_op = keepDepth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+            depth.cycle = false;
+            pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
+        }
         drawParticles(cmd, pass, frame);
         SDL_EndGPURenderPass(pass);
+        cmd = passDone(cmd, drawn);
         if (keepDepth) {
             const Mat4& view = frame.view.view;
             m_lastDepth = {m_depth, frame.view.projection * view, frame.view.eye,
@@ -1806,6 +1864,10 @@ private:
     SDL_Texture* m_presentTexture = nullptr;
     std::uint32_t m_targetWidth = 0;
     std::uint32_t m_targetHeight = 0;
+
+    /// While a GpuTimer measures: recorded passes of this frame, not yet submitted.
+    bool m_timed = false;
+    std::vector<std::pair<SDL_GPUCommandBuffer*, const char*>> m_passes;
 
     SDL_GPUBuffer* m_instanceBuffer = nullptr;
     SDL_GPUTransferBuffer* m_instanceTransfer = nullptr;

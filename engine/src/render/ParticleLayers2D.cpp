@@ -1,5 +1,6 @@
 #include "render/ParticleLayers2D.hpp"
 
+#include "render/GpuTimer.hpp"
 #include "splitter/core/Log.hpp"
 
 #include <SDL3/SDL.h>
@@ -95,7 +96,7 @@ void ParticleLayers2D::beginFrame() {
 }
 
 void ParticleLayers2D::draw(const ParticleBatch3D& batch, SDL_Texture* image,
-                            const CameraView& camera, Vec2 size) {
+                            const CameraView& camera, Vec2 size, GpuTimer* timer) {
     if (!batch.simulation || size.x < 1.0f || size.y < 1.0f) {
         return;
     }
@@ -116,11 +117,18 @@ void ParticleLayers2D::draw(const ParticleBatch3D& batch, SDL_Texture* image,
         log::error("SDL_AcquireGPUCommandBuffer failed: {}", SDL_GetError());
         return;
     }
+    const auto submit = [cmd, timer] {
+        if (timer != nullptr) {
+            timer->submit(cmd, "Particles");
+        } else {
+            SDL_SubmitGPUCommandBuffer(cmd);
+        }
+    };
     m_simulator->simulate(cmd, *batch.simulation,
                           batch.additive ? ParticleOrder::Any : ParticleOrder::Age, {}, nullptr);
     if (m_images.insert(texels).second) {
         // SDL_Renderer uploads a new image after this runs: draw it from the next frame on.
-        SDL_SubmitGPUCommandBuffer(cmd);
+        submit();
         return;
     }
 
@@ -152,7 +160,7 @@ void ParticleLayers2D::draw(const ParticleBatch3D& batch, SDL_Texture* image,
     SDL_PushGPUFragmentUniformData(cmd, 0, &look, sizeof(look));
     m_simulator->draw(pass, *batch.simulation);
     SDL_EndGPURenderPass(pass);
-    SDL_SubmitGPUCommandBuffer(cmd);
+    submit();
 
     ++m_used;
     // Blending multiplied the colors by their alpha already.
