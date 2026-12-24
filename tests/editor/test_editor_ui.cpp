@@ -127,7 +127,6 @@ TEST_CASE("the inspector draws morph target sliders and leaves the weights alone
     const auto settings = GameSettings::load(test::sourceDir() + "/apps/crpg/assets");
     REQUIRE(settings.has_value());
     Game game(test::headlessConfig(*settings, 8), *settings);
-    ImVec2 box;
     bool checked = false;
     EditorOptions options;
     options.select = "hero";
