@@ -1,0 +1,48 @@
+{
+  // The other player's body: legs follow how it moves, while the arms aim and fire.
+  "parameters": {"pitch": 0.0, "fire": "trigger"},
+  "states": {
+    "move": {
+      "blendBy": ["$rightSpeed", "$forwardSpeed"],
+      "clips": [
+        {"clip": "idle", "at": [0.0, 0.0]},
+        {"clip": "walk", "at": [0.0, 2.0]},
+        {"clip": "walk", "at": [0.0, 8.0], "speed": 2.4},
+        {"clip": "walk", "at": [0.0, -2.0], "speed": -1.0},
+        {"clip": "walk", "at": [0.0, -8.0], "speed": -2.4},
+        {"clip": "strafe", "at": [2.0, 0.0]},
+        {"clip": "strafe", "at": [8.0, 0.0], "speed": 2.4},
+        {"clip": "strafe", "at": [-2.0, 0.0], "speed": -1.0},
+        {"clip": "strafe", "at": [-8.0, 0.0], "speed": -2.4}
+      ]
+    }
+  },
+  "masks": {"upper body": ["spine"]},
+  "layers": {
+    "aim": {"mask": "upper body", "states": {"aim": {"clip": "aim"}}},
+    // How far up or down it looks (radians), added to the aim: 60 degrees each way.
+    "pitch": {
+      "additive": true,
+      "relativeTo": "aim",
+      "states": {
+        "pitch": {
+          "blendBy": "pitch",
+          "clips": [
+            {"clip": "aim_down", "at": -1.047},
+            {"clip": "aim", "at": 0.0},
+            {"clip": "aim_up", "at": 1.047}
+          ]
+        }
+      }
+    },
+    "recoil": {
+      "additive": true,
+      "states": {"ready": {}, "kick": {"clip": "recoil", "loop": false}},
+      "transitions": [
+        {"to": "kick", "when": "fire", "blend": 0.0},
+        {"from": "kick", "to": "kick", "when": "fire", "blend": 0.0},
+        {"from": "kick", "to": "ready", "atEnd": true, "blend": 0.0}
+      ]
+    }
+  }
+}

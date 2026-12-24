@@ -129,8 +129,8 @@ the C++ RTS kit (`kits/rts`).
 Left click to walk the hero (the blue robot) anywhere in the village; a dotted
 line shows the way. Q and E turn the camera, the mouse wheel zooms, F waves, G opens and
 shuts the gate in the wall, R restarts, Escape quits. The hero and villagers are
-one skinned glTF model with "idle", "walk", and "wave" clips, chosen by an
-animation state machine (`anims/robot.anim.json`) from how fast each one moves. The hero walks around
+one skinned glTF model, animated by a state machine (`anims/robot.anim.json`) that walks or
+idles by how fast each one moves, with layers for waving on the way and for blinking. The hero walks around
 houses and trees, prefers the long way round the mud, and steers past the
 villagers, who wander on their own. With the gate shut, the far side cannot be
 reached and the hero stops as close as it can; open it and the same click gets

@@ -375,10 +375,11 @@ struct Scatter3D {
 };
 
 /// Draws that share a mesh and material, rendered with one instanced call.
-/// A skinned draw is a batch of its own, with its joint matrices.
+/// A skinned or morphed draw is a batch of its own, with its joint matrices
+/// and morph target weights.
 struct Batch3D {
     std::uint32_t mesh = 0;
-    /// Index into Frame3D::palettes for a skinned mesh, or -1.
+    /// Index into Frame3D::palettes (and morphs) for a skinned or morphed mesh, or -1.
     int palette = -1;
     Surface3D surface;
     bool transparent = false;
@@ -424,6 +425,9 @@ struct Frame3D {
     std::vector<Batch3D> shadowBatches; ///< shadow casters inside the sun's view
     /// Joint matrices (model space) of each skinned draw.
     std::vector<std::vector<Mat4>> palettes;
+    /// Weights of the mesh's morph targets for each of `palettes`; empty when
+    /// none apply. (A rigid mesh that is bent has a palette of one identity.)
+    std::vector<std::vector<float>> morphs;
     std::vector<ClipRegion3D> clipRegions;
     std::vector<ScatterDraw3D> scatters;
 };
@@ -487,8 +491,9 @@ public:
     std::uint32_t addClipRegion(std::vector<Plane> planes);
     void draw(const Mesh& mesh, const Mat4& world, const Material3D& material = {});
     /// Draws every part of a model; `material.color` tints the parts' own colors.
-    /// With a `pose` (render/Animation.hpp), animated nodes move their parts
-    /// and skinned parts follow their joints; without, the model is at rest.
+    /// With a `pose` (render/Animation.hpp), animated nodes move their parts,
+    /// skinned parts follow their joints, and morph targets bend their meshes;
+    /// without, the model is at rest.
     void draw(const Model& model, const Mat4& world, const Material3D& material = {},
               const ModelPose* pose = nullptr);
     /// Draws a copy of a model at rest for every instance. All of them are
@@ -567,6 +572,8 @@ private:
     std::vector<Draw> m_draws;
     /// Joint matrices of this frame's skinned draws (Draw::palette indexes it).
     std::vector<std::vector<Mat4>> m_palettes;
+    /// Their morph target weights, one list per palette.
+    std::vector<std::vector<float>> m_morphs;
     Frame3D m_frame;
     RenderStats3D m_stats;
 };

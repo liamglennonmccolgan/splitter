@@ -10,8 +10,10 @@
 #include <splitter/net/Components.hpp>
 #include <splitter/physics/Physics.hpp>
 #include <splitter/platform/FileSystem.hpp>
+#include <splitter/render/AnimationGraph.hpp>
 #include <splitter/render/Components3D.hpp>
 #include <splitter/render/Particles.hpp>
+#include <splitter/render/RenderSystem3D.hpp>
 #include <splitter/scene/Scene.hpp>
 #include <splitter/script/ScriptEngine.hpp>
 
@@ -140,6 +142,9 @@ public:
     World remote;
     bool sawInput = false;
     bool seated = false;
+    /// What the guest's animation reads on the host.
+    float guestPitch = 0.0f;
+    float guestForward = 0.0f;
 
     bool connect(bool hosting) {
         registerNetworkComponents(remote.registry());
@@ -167,10 +172,17 @@ protected:
                     seated = partner.send(peer, R"("playing")");
                 input().setKey(Key::W, true);
             } else if (seated) {
-                partner.send(peer, R"({"forward":1,"yaw":0})", net::Delivery::Sequenced);
+                partner.send(peer, R"({"forward":1,"yaw":0,"pitch":0.5})",
+                             net::Delivery::Sequenced);
             }
         }
         partner.endStep(remote, dt);
+        const auto read = [&](const char* name) {
+            return animationParameter(world(), *renderAssets3D(), world().findByName("guest"), name)
+                .value_or(0.0f);
+        };
+        guestPitch = read("pitch");
+        guestForward = read("$forwardSpeed");
         FpsGame::onSimulate(dt);
     }
 };
@@ -197,7 +209,13 @@ TEST_CASE("the FPS room accepts guest input on the host and follows snapshots on
     REQUIRE(game.seated);
     const auto* guest = game.world().get<Transform3D>(game.world().findByName("guest"));
     REQUIRE(guest);
+    // The other player is a robot that holds a gun, and follows its look and movement.
+    const Entity other = game.world().findByName(hosting ? "guest" : "player");
+    REQUIRE(game.world().has<AnimationStateMachine>(other));
+    CHECK(game.world().parentOf(game.world().findByName("gun")) == other);
     if (hosting) {
+        CHECK(game.guestPitch == doctest::Approx(0.5f).epsilon(0.05));
+        CHECK(game.guestForward > 3.0f);
         CHECK(guest->position.z < 4.0f);
         CHECK(game.remote.get<Transform3D>(game.remote.findByName("guest"))->position.z < 4.0f);
     } else {

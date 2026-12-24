@@ -300,12 +300,28 @@ private:
         if (batch.palette >= 0 && mesh.skin.size() == mesh.vertices.size()) {
             palette = &frame.palettes[static_cast<std::size_t>(batch.palette)];
         }
+        // Morph targets move the vertices before their joints do.
+        std::vector<std::pair<const MorphTarget*, float>> morphs;
+        if (batch.palette >= 0 && static_cast<std::size_t>(batch.palette) < frame.morphs.size()) {
+            const auto& weights = frame.morphs[static_cast<std::size_t>(batch.palette)];
+            for (std::size_t t = 0; t < weights.size() && t < mesh.morphs.size(); ++t) {
+                if (weights[t] != 0.0f) {
+                    morphs.emplace_back(&mesh.morphs[t], weights[t]);
+                }
+            }
+        }
         const bool ground = batch.surface.groundLayer >= 0;
         m_vertices.clear();
         for (std::size_t vi = 0; vi < mesh.vertices.size(); ++vi) {
             const Vertex3D& v = mesh.vertices[vi];
             Vec3 position = v.position;
             Vec3 localNormal = v.normal;
+            for (const auto& [target, weight] : morphs) {
+                position += target->positions[vi] * weight;
+                if (!target->normals.empty()) {
+                    localNormal += target->normals[vi] * weight;
+                }
+            }
             if (palette != nullptr) {
                 const SkinWeights& w = mesh.skin[vi];
                 Vec3 p;
@@ -313,8 +329,8 @@ private:
                 for (std::size_t k = 0; k < 4; ++k) {
                     if (w.weights[k] > 0.0f && w.joints[k] < palette->size()) {
                         const Mat4& joint = (*palette)[w.joints[k]];
-                        p += transformPoint(joint, v.position) * w.weights[k];
-                        n += transformDirection(joint, v.normal) * w.weights[k];
+                        p += transformPoint(joint, position) * w.weights[k];
+                        n += transformDirection(joint, localNormal) * w.weights[k];
                     }
                 }
                 position = p;

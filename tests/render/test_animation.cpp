@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <map>
@@ -228,6 +229,7 @@ TEST_CASE("the sample robot loads with its skin, joints, and clips") {
     CHECK(rig.clip("walk")->duration == doctest::Approx(1.0f));
     CHECK(rig.clip("idle")->duration == doctest::Approx(2.0f));
     CHECK(rig.clip("wave")->duration == doctest::Approx(1.5f));
+    CHECK(rig.clip("aim")->duration == 0.0f); // one pose
     CHECK(rig.animated());
 
     REQUIRE_FALSE(model->parts.empty());
@@ -357,6 +359,252 @@ TEST_CASE("the GPU backend skins in the vertex shader (skipped without a GPU)") 
             const auto image = r.readPixels();
             REQUIRE(image.has_value());
             checkBentBar(*image);
+        }
+    }
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+}
+
+TEST_CASE("models load morph targets, sparse or not, and clips that move their weights") {
+    const std::string text =
+        readFile(std::string(SPLITTER_SOURCE_DIR) + "/apps/crpg/assets/models/robot.gltf");
+    auto noFiles = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
+    const auto model = loadGltf(text, "models/robot.gltf", noFiles);
+    REQUIRE(model.has_value());
+    const ModelRig& rig = model->rig;
+    REQUIRE(rig.morphs.size() == 2);
+    CHECK(rig.morphs[0].name == "blink");
+    CHECK(rig.morphs[1].name == "surprise");
+    const int holder = rig.node("robot");
+    CHECK(rig.morphs[0].node == holder);
+    CHECK(rig.nodes[static_cast<std::size_t>(holder)].morphCount == 2);
+
+    int moving = 0;
+    for (const ModelPart& part : model->parts) {
+        REQUIRE(part.mesh.morphs.size() == 2);
+        const MorphTarget& blink = part.mesh.morphs[0];
+        REQUIRE(blink.positions.size() == part.mesh.vertices.size());
+        if (blink.reach == 0.0f) {
+            continue;
+        }
+        ++moving; // the visor: 10 cm high, its corners close by 85%
+        CHECK(blink.reach == doctest::Approx(0.0425f));
+        for (std::size_t v = 0; v < blink.positions.size(); ++v) {
+            const float y = part.mesh.vertices[v].position.y;
+            const float expected = y < 1.9f ? (1.8f - y) * 0.85f : 0.0f; // the antenna stays
+            CHECK(blink.positions[v].y == doctest::Approx(expected));
+        }
+    }
+    CHECK(moving == 1);
+
+    ModelPose pose;
+    sampleClip(rig, *rig.clip("blink"), 3.75f, 1.0f, pose);
+    REQUIRE(pose.morphs.size() == 2);
+    CHECK(pose.morphs[0] == doctest::Approx(0.5f));
+    CHECK(pose.morphs[1] == 0.0f);
+    sampleClip(rig, *rig.clip("wave"), 0.5f, 0.5f, pose); // halfway from there to (0, 1)
+    CHECK(pose.morphs[0] == doctest::Approx(0.25f));
+    CHECK(pose.morphs[1] == doctest::Approx(0.5f));
+}
+
+namespace {
+
+/// A 1 m red box on the origin that "slide" moves 1.5 m to the left (and
+/// "turn" turns its normals toward the ground), hanging from a node or skinned.
+ModelData slidingBox(bool skinned) {
+    ModelData data;
+    data.rig.nodes.push_back({"box", -1, {}, {}, {1, 1, 1}, 0, 2});
+    data.rig.restInverse = {Mat4::identity()};
+    data.rig.morphs = {{"slide", 0, 0.0f}, {"turn", 0, 0.0f}};
+    ModelPart part;
+    part.mesh = primitives::box({1.0f, 1.0f, 1.0f});
+    MorphTarget slide;
+    slide.positions.assign(part.mesh.vertices.size(), {-1.5f, 0.0f, 0.0f});
+    slide.reach = 1.5f;
+    MorphTarget turn;
+    turn.positions.resize(part.mesh.vertices.size());
+    for (const Vertex3D& v : part.mesh.vertices) {
+        turn.normals.push_back(Vec3{0.0f, -1.0f, 0.0f} - v.normal);
+    }
+    part.mesh.morphs = {slide, turn};
+    part.color = {0.9f, 0.1f, 0.1f, 1.0f};
+    part.node = 0;
+    if (skinned) {
+        data.rig.skins.push_back({{0}, {Mat4::identity()}});
+        part.mesh.skin.assign(part.mesh.vertices.size(), SkinWeights{});
+        part.skin = 0;
+        part.jointBounds = {part.mesh.bounds};
+    }
+    data.bounds = part.mesh.bounds;
+    data.parts.push_back(std::move(part));
+    return data;
+}
+
+ModelPose weighed(const ModelRig& rig, float slide, float turn) {
+    ModelPose pose;
+    restPose(rig, pose);
+    pose.morphs = {slide, turn};
+    computeWorld(rig, pose);
+    return pose;
+}
+
+View3D boxView() {
+    View3D v = frontView(320.0f / 180.0f);
+    v.eye = {0.0f, 0.0f, 6.0f};
+    v.view = Mat4::lookAt(v.eye, {});
+    return v;
+}
+
+SunLight frontSun() {
+    SunLight sun;
+    sun.direction = normalize(Vec3{0.0f, -0.4f, -1.0f});
+    return sun;
+}
+
+/// Where the red box is in a 320 x 180 picture: its mean column and brightness.
+std::pair<float, float> redBox(const ImageData& image) {
+    float column = 0.0f;
+    float brightness = 0.0f;
+    int count = 0;
+    for (int x = 0; x < image.width; ++x) {
+        if (const Rgb c = pixel(image, x, 90); isRed(c)) {
+            column += static_cast<float>(x);
+            brightness += static_cast<float>(c.r);
+            ++count;
+        }
+    }
+    const auto n = static_cast<float>(std::max(count, 1));
+    return {column / n, brightness / n};
+}
+
+/// `draw` renders the sliding box with the given weights.
+template <typename Draw> void checkSlidingBox(const Draw& draw) {
+    const auto rest = redBox(draw(0.0f, 0.0f));
+    CHECK(rest.first == doctest::Approx(160.0f).epsilon(0.02));
+    // 1.5 m at a distance of about 5.5 m: some 50 pixels.
+    const auto half = redBox(draw(0.5f, 0.0f));
+    const auto full = redBox(draw(1.0f, 0.0f));
+    CHECK(rest.first - half.first == doctest::Approx(26.0f).epsilon(0.12));
+    CHECK(rest.first - full.first == doctest::Approx(52.0f).epsilon(0.12));
+    // Normals facing down are out of the sun.
+    CHECK(redBox(draw(0.0f, 1.0f)).second < rest.second - 20.0f);
+}
+
+} // namespace
+
+TEST_CASE("morphed draws carry their weights and are not culled where they move to") {
+    Renderer3D r;
+    for (const bool skinned : {false, true}) {
+        CAPTURE(skinned);
+        const Model model = r.createModel(slidingBox(skinned));
+        // The box is just outside the right of the view, and slides into it.
+        const Mat4 aside = Mat4::translation({6.0f, 0.0f, 0.0f});
+        const ModelPose still = weighed(*model.rig, 0.0f, 0.0f);
+        const ModelPose slid = weighed(*model.rig, 1.0f, 0.0f);
+        r.beginFrame(boxView());
+        r.setSun(frontSun());
+        r.draw(model, aside, {}, &still);
+        r.draw(model, aside, {}, &slid);
+        r.draw(model, Mat4::identity(), {}, &still);
+        r.draw(model, Mat4::translation({0.0f, 1.0f, 0.0f}), {}, &still);
+        r.endFrame();
+        const Frame3D& frame = r.frame();
+        CHECK(r.stats().visible == 3);
+        CHECK(frame.morphs.size() == frame.palettes.size());
+        // Rigid boxes at rest still share one instanced draw.
+        CHECK(frame.batches.size() == (skinned ? 3 : 2));
+        int bent = 0;
+        for (const auto& weights : frame.morphs) {
+            bent += weights == std::vector<float>{1.0f, 0.0f} ? 1 : 0;
+        }
+        CHECK(bent == 1);
+    }
+}
+
+TEST_CASE("the software backend bends meshes by their morph targets") {
+    for (const bool skinned : {false, true}) {
+        CAPTURE(skinned);
+        const ModelData data = slidingBox(skinned);
+        checkSlidingBox([&](float slide, float turn) {
+            SDL_Surface* surface = SDL_CreateSurface(320, 180, SDL_PIXELFORMAT_RGBA32);
+            SDL_Renderer* sdl = SDL_CreateSoftwareRenderer(surface);
+            REQUIRE(sdl != nullptr);
+            {
+                auto backend = detail::createSoftwareBackend(sdl);
+                backend->createMesh(1, std::make_shared<const MeshData>(data.parts[0].mesh));
+                Frame3D frame;
+                frame.view = boxView();
+                frame.sun = frontSun();
+                frame.palettes = {{Mat4::identity()}};
+                frame.morphs = {{slide, turn}};
+                Batch3D box;
+                box.mesh = 1;
+                box.palette = 0;
+                box.instances.push_back({Mat4::identity(), data.parts[0].color});
+                frame.batches = {box};
+                backend->render(frame);
+                SDL_FlushRenderer(sdl);
+            }
+            ImageData image{320, 180, {}};
+            image.rgba.assign(static_cast<const std::uint8_t*>(surface->pixels),
+                              static_cast<const std::uint8_t*>(surface->pixels) + 320 * 180 * 4);
+            SDL_DestroyRenderer(sdl);
+            SDL_DestroySurface(surface);
+            return image;
+        });
+    }
+}
+
+TEST_CASE("the GPU backend bends meshes by their morph targets (skipped without a GPU)") {
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        MESSAGE("skipped: no video subsystem: " << SDL_GetError());
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+        return;
+    }
+    {
+        Renderer3D r;
+        if (!r.initOffscreen(320, 180)) {
+            MESSAGE("skipped: no GPU device");
+        } else {
+            for (const bool skinned : {false, true}) {
+                CAPTURE(skinned);
+                const Model model = r.createModel(slidingBox(skinned));
+                checkSlidingBox([&](float slide, float turn) {
+                    const ModelPose pose = weighed(*model.rig, slide, turn);
+                    r.beginFrame(boxView());
+                    r.setSun(frontSun());
+                    r.draw(model, Mat4::identity(), {}, &pose);
+                    r.endFrame();
+                    r.render();
+                    const auto image = r.readPixels();
+                    REQUIRE(image.has_value());
+                    return *image;
+                });
+            }
+            // More targets than fit at once: the ones that move the mesh farthest count.
+            ModelData many = slidingBox(false);
+            const MorphTarget slide = many.parts[0].mesh.morphs[0];
+            MorphTarget nudge = slide;
+            nudge.positions.assign(slide.positions.size(), {0.0f, 1e-4f, 0.0f});
+            nudge.reach = 1e-4f;
+            many.parts[0].mesh.morphs.assign(kMaxActiveMorphs + 40, nudge);
+            many.parts[0].mesh.morphs.back() = slide;
+            many.rig.morphs.assign(kMaxActiveMorphs + 40, {"nudge", 0, 0.0f});
+            many.rig.nodes[0].morphCount = static_cast<int>(kMaxActiveMorphs + 40);
+            const Model model = r.createModel(many);
+            ModelPose pose;
+            restPose(*model.rig, pose);
+            std::fill(pose.morphs.begin(), pose.morphs.end(), 1.0f);
+            computeWorld(*model.rig, pose);
+            r.beginFrame(boxView());
+            r.setSun(frontSun());
+            r.draw(model, Mat4::identity(), {}, &pose);
+            r.endFrame();
+            r.render();
+            const auto image = r.readPixels();
+            REQUIRE(image.has_value());
+            CHECK(redBox(*image).first == doctest::Approx(108.0f).epsilon(0.05));
         }
     }
     SDL_QuitSubSystem(SDL_INIT_VIDEO);

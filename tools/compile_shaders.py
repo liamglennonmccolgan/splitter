@@ -51,8 +51,8 @@ def compile_one(path, tmp):
     spv = pathlib.Path(tmp) / (path.name + ".spv")
     run(["glslangValidator", "-V", "--quiet", f"-I{SOURCE_DIR}", str(path), "-o", str(spv)])
     metal_spv = spv
-    if path.suffix == ".comp":
-        # Metal numbers all of a compute shader's buffers in one run (see particles.glsl).
+    if path.suffix in (".comp", ".vert"):
+        # Metal numbers all of a shader's buffers in one run (see particles.glsl and morph.glsl).
         metal_spv = pathlib.Path(tmp) / (path.name + ".metal.spv")
         run(["glslangValidator", "-V", "--quiet", "-DTARGET_METAL", f"-I{SOURCE_DIR}", str(path),
              "-o", str(metal_spv)])

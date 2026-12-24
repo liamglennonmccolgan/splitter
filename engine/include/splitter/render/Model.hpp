@@ -68,6 +68,19 @@ struct ModelNode {
     Vec3 translation;
     Quat rotation;
     Vec3 scale{1.0f, 1.0f, 1.0f};
+    /// The morph targets of the node's mesh: a run of ModelRig::morphs.
+    int firstMorph = 0;
+    int morphCount = 0;
+};
+
+/// A morph target (blend shape) of one node's mesh, as animations and scripts
+/// see it. Target i of the mesh is `ModelRig::morphs[firstMorph + i]`.
+struct ModelMorph {
+    /// As named in the model file ("smile"), or its number if it has no name.
+    std::string name;
+    int node = 0;
+    /// Its weight at rest.
+    float weight = 0.0f;
 };
 
 /// The joints a skinned mesh follows. Joint i is node `joints[i]`.
@@ -79,14 +92,15 @@ struct ModelSkin {
 
 /// Keyframes for one property of one node.
 struct AnimationChannel {
-    enum class Path { Translation, Rotation, Scale };
+    enum class Path { Translation, Rotation, Scale, Weights };
     enum class Interpolation { Step, Linear, CubicSpline };
     int node = 0;
     Path path = Path::Translation;
     Interpolation interpolation = Interpolation::Linear;
     /// Key times in seconds, ascending.
     std::vector<float> times;
-    /// 3 floats per key (4 for rotations, as x, y, z, w). Cubic splines store
+    /// 3 floats per key (4 for rotations, as x, y, z, w; one for each of the
+    /// node's morph targets for weights). Cubic splines store
     /// in-tangent, value, out-tangent for each key.
     std::vector<float> values;
 };
@@ -104,6 +118,8 @@ struct ModelRig {
     /// Parents come before their children.
     std::vector<ModelNode> nodes;
     std::vector<ModelSkin> skins;
+    /// Every node's morph targets, node by node.
+    std::vector<ModelMorph> morphs;
     std::vector<AnimationClip> clips;
     /// Each node's rest transform in model space, inverted: moves a rigid
     /// part from where it was baked to where its node is now.

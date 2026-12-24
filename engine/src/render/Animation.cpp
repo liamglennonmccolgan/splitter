@@ -50,7 +50,7 @@ std::pair<std::size_t, float> findKey(const std::vector<float>& times, float tim
     return {i, span > 0.0f ? (time - times[i]) / span : 0.0f};
 }
 
-/// Samples a channel into `out` (3 or 4 floats).
+/// Samples a channel into `out` (`width` floats; four turn as a rotation).
 void sampleChannel(const AnimationChannel& ch, float time, float* out, std::size_t width) {
     const auto [i, u] = findKey(ch.times, time);
     const bool cubic = ch.interpolation == AnimationChannel::Interpolation::CubicSpline;
@@ -79,7 +79,7 @@ void sampleChannel(const AnimationChannel& ch, float time, float* out, std::size
         }
         return;
     }
-    if (width == 4) {
+    if (ch.path == AnimationChannel::Path::Rotation) {
         const Quat q = slerp({a[0], a[1], a[2], a[3]}, {b[0], b[1], b[2], b[3]}, u);
         out[0] = q.x;
         out[1] = q.y;
@@ -144,6 +144,120 @@ void placeAttachments(World& world, Entity e, const ModelRig& rig, const MeshRen
 
 } // namespace detail
 
+namespace detail {
+
+void PoseMix::reset(const ModelRig& rig) {
+    const std::size_t n = rig.nodes.size();
+    m_pose.translation.resize(n);
+    m_pose.rotation.resize(n);
+    m_pose.scale.resize(n);
+    m_pose.morphs.resize(rig.morphs.size());
+    m_translation.assign(n, 0.0f);
+    m_rotation.assign(n, 0.0f);
+    m_scale.assign(n, 0.0f);
+    m_morphs.assign(n, 0.0f);
+}
+
+void PoseMix::add(const ModelRig& rig, const AnimationClip& clip, float time, float weight,
+                  const ModelPose* reference) {
+    if (weight <= 0.0f) {
+        return;
+    }
+    // A running weighted average: each clip pulls a value by its share of the total so far.
+    const auto share = [weight](float& total) {
+        total += weight;
+        return weight / total;
+    };
+    for (const AnimationChannel& ch : clip.channels) {
+        const auto n = static_cast<std::size_t>(ch.node);
+        if (n >= rig.nodes.size()) {
+            continue;
+        }
+        float v[4] = {};
+        switch (ch.path) {
+        case AnimationChannel::Path::Translation: {
+            sampleChannel(ch, time, v, 3);
+            Vec3 value{v[0], v[1], v[2]};
+            if (reference != nullptr) {
+                value -= reference->translation[n];
+            }
+            m_pose.translation[n] = lerp(m_pose.translation[n], value, share(m_translation[n]));
+            break;
+        }
+        case AnimationChannel::Path::Scale: {
+            sampleChannel(ch, time, v, 3);
+            Vec3 value{v[0], v[1], v[2]};
+            if (reference != nullptr) {
+                const Vec3 r = reference->scale[n];
+                value = {r.x != 0.0f ? value.x / r.x : 1.0f, r.y != 0.0f ? value.y / r.y : 1.0f,
+                         r.z != 0.0f ? value.z / r.z : 1.0f};
+            }
+            m_pose.scale[n] = lerp(m_pose.scale[n], value, share(m_scale[n]));
+            break;
+        }
+        case AnimationChannel::Path::Rotation: {
+            sampleChannel(ch, time, v, 4);
+            Quat value = normalize(Quat{v[0], v[1], v[2], v[3]});
+            if (reference != nullptr) {
+                value = conjugate(normalize(reference->rotation[n])) * value;
+            }
+            const float t = share(m_rotation[n]);
+            m_pose.rotation[n] = t >= 1.0f ? value : slerp(m_pose.rotation[n], value, t);
+            break;
+        }
+        case AnimationChannel::Path::Weights: {
+            const auto first = static_cast<std::size_t>(rig.nodes[n].firstMorph);
+            const auto count = static_cast<std::size_t>(rig.nodes[n].morphCount);
+            m_weights.resize(count);
+            sampleChannel(ch, time, m_weights.data(), count);
+            const float t = share(m_morphs[n]);
+            for (std::size_t i = 0; i < count; ++i) {
+                const float value =
+                    m_weights[i] - (reference != nullptr ? reference->morphs[first + i] : 0.0f);
+                float& mixed = m_pose.morphs[first + i];
+                mixed = t >= 1.0f ? value : mixed + (value - mixed) * t;
+            }
+            break;
+        }
+        }
+    }
+}
+
+void PoseMix::applyTo(const ModelRig& rig, float strength, const std::vector<float>& mask,
+                      bool additive, ModelPose& pose) const {
+    for (std::size_t n = 0; n < rig.nodes.size(); ++n) {
+        const float s = strength * (mask.empty() ? 1.0f : mask[n]);
+        if (s <= 0.0f) {
+            continue;
+        }
+        const auto amount = [s](float weight) { return std::min(weight, 1.0f) * s; };
+        if (const float t = amount(m_translation[n]); t > 0.0f) {
+            Vec3& p = pose.translation[n];
+            p = additive ? p + m_pose.translation[n] * t : lerp(p, m_pose.translation[n], t);
+        }
+        if (const float t = amount(m_rotation[n]); t > 0.0f) {
+            Quat& q = pose.rotation[n];
+            q = additive ? normalize(q * slerp(Quat{}, m_pose.rotation[n], t))
+                         : (t >= 1.0f ? m_pose.rotation[n] : slerp(q, m_pose.rotation[n], t));
+        }
+        if (const float t = amount(m_scale[n]); t > 0.0f) {
+            Vec3& k = pose.scale[n];
+            const Vec3 by = lerp(Vec3{1.0f, 1.0f, 1.0f}, m_pose.scale[n], t);
+            k = additive ? Vec3{k.x * by.x, k.y * by.y, k.z * by.z} : lerp(k, m_pose.scale[n], t);
+        }
+        if (const float t = amount(m_morphs[n]); t > 0.0f) {
+            const auto first = static_cast<std::size_t>(rig.nodes[n].firstMorph);
+            const auto count = static_cast<std::size_t>(rig.nodes[n].morphCount);
+            for (std::size_t i = first; i < first + count; ++i) {
+                float& w = pose.morphs[i];
+                w += (additive ? m_pose.morphs[i] : m_pose.morphs[i] - w) * t;
+            }
+        }
+    }
+}
+
+} // namespace detail
+
 using detail::between;
 using detail::modelOf;
 using detail::placeAttachments;
@@ -159,11 +273,15 @@ void restPose(const ModelRig& rig, ModelPose& pose) {
         pose.rotation[i] = rig.nodes[i].rotation;
         pose.scale[i] = rig.nodes[i].scale;
     }
+    pose.morphs.resize(rig.morphs.size());
+    for (std::size_t i = 0; i < rig.morphs.size(); ++i) {
+        pose.morphs[i] = rig.morphs[i].weight;
+    }
 }
 
 void sampleClip(const ModelRig& rig, const AnimationClip& clip, float time, float weight,
                 ModelPose& pose) {
-    if (pose.translation.size() != rig.nodes.size()) {
+    if (pose.translation.size() != rig.nodes.size() || pose.morphs.size() != rig.morphs.size()) {
         restPose(rig, pose);
     }
     weight = std::clamp(weight, 0.0f, 1.0f);
@@ -188,6 +306,17 @@ void sampleClip(const ModelRig& rig, const AnimationClip& clip, float time, floa
                                    ? normalize(Quat{v[0], v[1], v[2], v[3]})
                                    : slerp(pose.rotation[n], {v[0], v[1], v[2], v[3]}, weight);
             break;
+        case AnimationChannel::Path::Weights: {
+            const auto first = static_cast<std::size_t>(rig.nodes[n].firstMorph);
+            const auto count = static_cast<std::size_t>(rig.nodes[n].morphCount);
+            std::vector<float> weights(count);
+            sampleChannel(ch, time, weights.data(), count);
+            for (std::size_t i = 0; i < count; ++i) {
+                float& w = pose.morphs[first + i];
+                w += (weights[i] - w) * weight;
+            }
+            break;
+        }
         }
     }
 }
@@ -216,6 +345,32 @@ void skinMatrices(const ModelRig& rig, int skin, const ModelPose& pose, std::vec
     }
 }
 
+void setMorphTarget(MorphTargets& morphs, std::string_view target, std::optional<float> weight) {
+    morphs.weights.resize(morphs.targets.size()); // the two lists may be edited by hand
+    const auto at = std::find(morphs.targets.begin(), morphs.targets.end(), target);
+    const auto i = at - morphs.targets.begin();
+    if (at == morphs.targets.end()) {
+        if (weight) {
+            morphs.targets.emplace_back(target);
+            morphs.weights.push_back(*weight);
+        }
+    } else if (weight) {
+        morphs.weights[static_cast<std::size_t>(i)] = *weight;
+    } else {
+        morphs.targets.erase(at);
+        morphs.weights.erase(morphs.weights.begin() + i);
+    }
+}
+
+std::optional<float> heldMorphTarget(const MorphTargets& morphs, std::string_view target) {
+    const auto at = std::find(morphs.targets.begin(), morphs.targets.end(), target);
+    const auto i = static_cast<std::size_t>(at - morphs.targets.begin());
+    if (i >= morphs.weights.size()) {
+        return std::nullopt;
+    }
+    return morphs.weights[i];
+}
+
 void registerAnimationComponents(ComponentRegistry& registry) {
     registry.add<Animator>("Animator")
         .field("clip", &Animator::clip)
@@ -228,10 +383,14 @@ void registerAnimationComponents(ComponentRegistry& registry) {
         .field("bone", &BoneAttachment::bone)
         .field("position", &BoneAttachment::position)
         .field("rotation", &BoneAttachment::rotation);
+    registry.add<MorphTargets>("MorphTargets")
+        .field("targets", &MorphTargets::targets)
+        .field("weights", &MorphTargets::weights);
     registry.add<AnimationStateMachine>("AnimationStateMachine")
         .field("graph", &AnimationStateMachine::graph)
         .field("state", &AnimationStateMachine::state)
-        .field("speed", &AnimationStateMachine::speed);
+        .field("speed", &AnimationStateMachine::speed)
+        .field("smoothing", &AnimationStateMachine::smoothing);
 }
 
 std::vector<AnimationEvent> updateAnimators(World& world, RenderAssets3D& assets, float dt) {
@@ -280,7 +439,7 @@ std::vector<AnimationEvent> updateAnimators(World& world, RenderAssets3D& assets
                 a.time = std::clamp(a.time, 0.0f, clip->duration);
                 if (a.time == end && !state.ended) {
                     state.ended = true;
-                    ended.push_back({e, AnimationEvent::Kind::End, a.clip, {}, {}});
+                    ended.push_back({e, AnimationEvent::Kind::End, a.clip, {}, {}, {}});
                 }
             }
         }
@@ -300,39 +459,69 @@ std::vector<AnimationEvent> updateAnimators(World& world, RenderAssets3D& assets
     return ended;
 }
 
-bool animatedPose(World& world, Entity entity, const ModelRig& rig, float alpha, ModelPose& pose) {
-    if (world.has<AnimationStateMachine>(entity)) {
-        return detail::stateMachinePose(world, entity, rig, alpha, pose);
-    }
-    const Animator* a = world.get<Animator>(entity);
-    if (a == nullptr) {
-        return false;
-    }
-    restPose(rig, pose);
+namespace {
+
+/// Poses an entity with an Animator (local transforms only).
+void animatorPose(World& world, Entity entity, const Animator& a, const ModelRig& rig, float alpha,
+                  ModelPose& pose) {
     const AnimatorState* state = world.get<AnimatorState>(entity);
     if (state == nullptr || !state->started) {
-        if (const AnimationClip* clip = rig.clip(a->clip)) {
-            sampleClip(rig, *clip, a->time, 1.0f, pose);
+        if (const AnimationClip* clip = rig.clip(a.clip)) {
+            sampleClip(rig, *clip, a.time, 1.0f, pose);
         }
-        computeWorld(rig, pose);
-        return true;
+        return;
     }
     // Draw what the last step left, even if a script has since changed the
     // clip: the change (and its fade) starts with the next step.
-    float fade = 1.0f;
-    if (state->fade < 1.0f) {
-        fade = state->previousFade + (state->fade - state->previousFade) * alpha;
-        if (const AnimationClip* from = rig.clip(state->from)) {
-            sampleClip(rig, *from,
-                       between(state->fromPreviousTime, state->fromTime, alpha, from->duration,
-                               state->fromLoop),
-                       1.0f, pose);
+    const AnimationClip* clip = rig.clip(state->current);
+    const auto now = [&] {
+        return between(state->previousTime, state->time, alpha, clip->duration, state->loop);
+    };
+    if (state->fade >= 1.0f) {
+        if (clip != nullptr) {
+            sampleClip(rig, *clip, now(), 1.0f, pose);
         }
+        return;
     }
-    if (const AnimationClip* clip = rig.clip(state->current)) {
-        const float time =
-            between(state->previousTime, state->time, alpha, clip->duration, state->loop);
-        sampleClip(rig, *clip, time, fade, pose);
+    // What only one of the two clips moves fades to or from its place at rest.
+    const float fade = state->previousFade + (state->fade - state->previousFade) * alpha;
+    static thread_local detail::PoseMix mix;
+    mix.reset(rig);
+    if (const AnimationClip* from = rig.clip(state->from)) {
+        mix.add(rig, *from,
+                between(state->fromPreviousTime, state->fromTime, alpha, from->duration,
+                        state->fromLoop),
+                1.0f - fade);
+    }
+    if (clip != nullptr) {
+        mix.add(rig, *clip, now(), fade);
+    }
+    mix.applyTo(rig, 1.0f, {}, false, pose);
+}
+
+} // namespace
+
+bool animatedPose(World& world, Entity entity, const ModelRig& rig, float alpha, ModelPose& pose) {
+    const bool machine = world.has<AnimationStateMachine>(entity);
+    const Animator* animator = machine ? nullptr : world.get<Animator>(entity);
+    const MorphTargets* morphs = rig.morphs.empty() ? nullptr : world.get<MorphTargets>(entity);
+    if (!machine && animator == nullptr && morphs == nullptr) {
+        return false;
+    }
+    restPose(rig, pose);
+    if (machine) {
+        detail::stateMachinePose(world, entity, rig, alpha, pose);
+    } else if (animator != nullptr) {
+        animatorPose(world, entity, *animator, rig, alpha, pose);
+    }
+    if (morphs != nullptr) {
+        for (std::size_t i = 0; i < morphs->targets.size() && i < morphs->weights.size(); ++i) {
+            for (std::size_t m = 0; m < rig.morphs.size(); ++m) {
+                if (rig.morphs[m].name == morphs->targets[i]) {
+                    pose.morphs[m] = morphs->weights[i];
+                }
+            }
+        }
     }
     computeWorld(rig, pose);
     return true;

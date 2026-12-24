@@ -6,7 +6,9 @@
 #include "splitter/ecs/Entity.hpp"
 #include "splitter/render/Model.hpp"
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace splitter {
@@ -17,6 +19,9 @@ class World;
 
 /// Most joints one skin may have (the size of the shaders' joint array).
 inline constexpr std::size_t kMaxSkinJoints = 128;
+/// Most morph targets that can bend one mesh at the same moment; a mesh may
+/// have any number. With more, the ones that move it farthest are used.
+inline constexpr std::size_t kMaxActiveMorphs = 128;
 
 /// One pose of a model: every node's local transform, and after
 /// computeWorld(), its model-space matrix.
@@ -24,6 +29,8 @@ struct ModelPose {
     std::vector<Vec3> translation;
     std::vector<Quat> rotation;
     std::vector<Vec3> scale;
+    /// The weight of each of ModelRig::morphs.
+    std::vector<float> morphs;
     std::vector<Mat4> world;
 };
 
@@ -69,7 +76,23 @@ struct BoneAttachment {
     Quat rotation;
 };
 
-/// Registers Animator, BoneAttachment, and AnimationStateMachine.
+/// Sets morph target weights (a smile, a blink) by hand, on top of whatever
+/// animation the entity plays: a target listed here has this weight, the rest
+/// follow the animation. Works without an Animator too. Scripts call anim.morph.
+struct MorphTargets {
+    /// Target names, as in the model file. A name shared by several meshes
+    /// (a face and its eyelashes) sets them all.
+    std::vector<std::string> targets;
+    /// The weight of each of `targets`: 0 is none, 1 is the whole shape.
+    std::vector<float> weights;
+};
+
+/// Holds a target at a weight, or with nullopt gives it back to the animation.
+void setMorphTarget(MorphTargets& morphs, std::string_view target, std::optional<float> weight);
+/// The weight a target is held at, or nullopt.
+std::optional<float> heldMorphTarget(const MorphTargets& morphs, std::string_view target);
+
+/// Registers Animator, BoneAttachment, MorphTargets, and AnimationStateMachine.
 void registerAnimationComponents(ComponentRegistry& registry);
 
 /// Something scripts hear about: a clip or state that reached its end without
@@ -82,6 +105,7 @@ struct AnimationEvent {
     std::string clip;     ///< End: the clip (a state's first clip)
     std::string state;    ///< the state (state machines only)
     std::string previous; ///< StateChange: the state it left
+    std::string layer;    ///< the state machine's layer; empty for the base states
 };
 
 /// Advances every Animator and AnimationStateMachine by `dt` seconds and
@@ -90,8 +114,8 @@ struct AnimationEvent {
 std::vector<AnimationEvent> updateAnimators(World& world, RenderAssets3D& assets, float dt);
 
 /// The pose to draw an animated entity with, between the last two steps
-/// (`alpha` 0 to 1, as in rendering). False if it has no Animator or
-/// AnimationStateMachine, or its model cannot be animated.
+/// (`alpha` 0 to 1, as in rendering). False if it has no Animator,
+/// AnimationStateMachine, or MorphTargets.
 bool animatedPose(World& world, Entity entity, const ModelRig& rig, float alpha, ModelPose& pose);
 
 } // namespace splitter
