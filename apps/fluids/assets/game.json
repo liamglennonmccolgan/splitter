@@ -1,0 +1,11 @@
+{
+  "title": "Splitter Fluid Bench",
+  "window": {
+    "width": 1280,
+    "height": 720
+  },
+  "graphics": "3d",
+  "startScene": "scenes/bench.json",
+  "input": "config/input.json",
+  "hotReload": true
+}

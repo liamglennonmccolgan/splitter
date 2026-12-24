@@ -126,7 +126,7 @@ jobs:
         timeout-minutes: 15
         run: >-
           tools/windowed_smoke.sh rts --frames 120 -- fps --frames 120
-          -- crpg --frames 120
+          -- crpg --frames 120 -- fluids --frames 120
 
       # The editor UI on a real window, in edit and in play mode.
       - name: Windowed smoke test (editor)

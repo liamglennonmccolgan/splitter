@@ -1285,12 +1285,22 @@ less. An entity's rigid body mass is all that decides.
 push them apart until nowhere is too dense. It stays stable under any forces, at the
 cost of being slightly springy when deep. We chose it over SPH, which needs far
 smaller steps, and over grid methods such as FLIP, which cost as much for empty space.
+Its known fault is that pressure between particles that slide past each other acts as
+friction, so that everything flows like syrup. `ParticleFluid::freeSwirls` finds how
+uneven the pressure around each particle was and gives that motion back, for thin
+liquids (`viscosity` below 0.5) that are moving. More steps would help too, at several times
+the cost. `viscosity` and `friction` then add what a liquid should have; the defaults
+are water's.
 
 **Bodies of water** (`WaterGrid`) solve the shallow water equations on a grid of
 columns, and keep volume exactly. Terrain and colliders that do not move are the
 ground. A row of cells is the 2D version. Still water sleeps. Finding the ground takes
 a ray per column, so running water casts them only after `FluidSolids::groundState`
 says that a solid there came, went, moved, or changed shape.
+
+A solid that a script moves counts as moving from the one place to the other within a
+step, so ease it there: a tank that snaps level by 9 degrees throws its liquid 20
+meters up.
 
 **Bodies.** Solvers see physics through `FluidSolids`, implemented by
 `JoltFluidSolids` and `Box2DFluidSolids`. Particles push what they touch and are
@@ -1310,6 +1320,8 @@ make characters swim or slow down: the platformer's `player.lua` shows a game do
 |-----|--|
 | `fluid.at(p)` | `{fluid, depth, surface, velocity}` of the liquid there, or nil |
 | `fluid.volume([entity [, center, size]])` | of one liquid or all, everywhere or in a box |
+| `fluid.raycast(origin, direction [, distance])` | the first liquid a ray meets, and where: `entity, point, distance`, or nil |
+| `fluid.shape(entity)` | `{volume, min, max, center, lowest, highest, averageSpeed, topSpeed, particles}`: how a liquid lies and moves |
 | `fluid.add(entity, p, volume [, velocity])` | returns the volume added |
 | `fluid.remove(entity, p, radius)` | returns the volume taken |
 | `fluid.push(p, radius, velocity)` | a jet or a gust |
@@ -1333,6 +1345,10 @@ column, or vertex belong in `src/fluid/CMakeLists.txt`'s library, which is optim
 Debug builds too. Anywhere else they run ten times slower there, and a step that takes
 longer than 1/60 s makes the game run several per frame to catch up: that once took the
 village's two rivers from 136 to 6 frames per second.
+
+**Trying them out.** `apps/fluids` is a bench for disturbing both kinds of liquid by
+hand and reading how they respond (see the README). Try changes to the solvers there,
+as well as in tests.
 
 **Limits.** Liquids are not sent over the network. There is no gas or smoke
 simulation: use particle effects. A `Water` has one height over each spot, so it

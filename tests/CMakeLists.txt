@@ -62,6 +62,7 @@ add_executable(splitter_tests
     net/test_network.cpp
     apps/test_fps_sample.cpp
     apps/test_crpg_sample.cpp
+    apps/test_fluids_sample.cpp
     apps/test_rts_sample.cpp
 )
 
@@ -132,6 +133,9 @@ if(SPLITTER_BUILD_APPS)
     add_test(NAME crpg_headless_smoke
              COMMAND splitter_crpg --headless --frames 120
              WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_crpg>)
+    add_test(NAME fluids_headless_smoke
+             COMMAND splitter_fluids --headless --frames 120
+             WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_fluids>)
     add_test(NAME rts_headless_smoke
              COMMAND splitter_rts --headless --frames 120
              WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_rts>)

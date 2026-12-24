@@ -24,6 +24,15 @@ constexpr float kEase = 0.5f;
 /// Share of a step's pressure that the next one starts from.
 constexpr float kRemembered = 0.5f;
 
+/// How much of the friction that comes with pressure to undo (see freeSwirls).
+/// Above 1 because it also makes up for motion that is lost elsewhere.
+constexpr float kFreed = 1.7f;
+/// Thicker liquid than this keeps that friction.
+constexpr float kThick = 0.5f;
+/// Slower liquid keeps it as well, so that it comes to rest: a share of the
+/// speed of a wave as deep as the distance between particles.
+constexpr float kCalm = 0.2f;
+
 /// One particle's neighbors, side by side so that the compiler can work on
 /// several at a time.
 struct Around {
@@ -186,6 +195,7 @@ void ParticleFluid::makeKernels() {
     m_weightScale /= total;
     m_slopeScale /= total;
     across /= total;
+    m_across = across;
     // Keeps lone particles from being thrown about: a tenth of what a whole
     // neighborhood contributes.
     m_relaxation = 0.1f * squares / (total * total);
@@ -588,6 +598,100 @@ void ParticleFluid::stayInSight(float dt) {
     });
 }
 
+/// Gives back motion that pressure should not have taken.
+///
+/// Particles that slide past each other press harder on those they approach than
+/// on those they leave, so pressure acts as friction between layers of liquid:
+/// water would be as thick as syrup, whatever its viscosity. In a real liquid,
+/// pressure is the same in all directions. This finds how far it was from that
+/// around each particle, and undoes what the difference did. Pairs of particles
+/// get opposite changes, so the liquid as a whole is not pushed.
+void ParticleFluid::freeSwirls(float dt, float gravity) {
+    const float freed = kFreed * (1.0f - m_settings.viscosity / kThick);
+    if (freed <= 0.0f) {
+        return;
+    }
+    const std::size_t count = m_moved.size();
+    const float inverseRange = 1.0f / m_range;
+    const float slopeScale = m_slopeScale;
+    const float calm = std::max(kCalm * std::sqrt(gravity * m_settings.spacing), 1e-3f);
+    m_strain.resize(count);
+    parallelFor(count, kGrain, [&](std::size_t begin, std::size_t end) {
+        const Vec3* moved = m_moved.data();
+        const float* pressure = m_pressure.data();
+        for (std::size_t i = begin; i < end; ++i) {
+            const float speed = std::min(length(m_velocity[i]) / calm, 1.0f);
+            const float share = freed * speed * speed * (3.0f - 2.0f * speed);
+            const std::uint32_t* near = m_neighbors.data() + i * kMaxNeighbors;
+            const std::uint32_t nearby = m_neighborCount[i];
+            const Vec3 p = moved[i];
+            const float mine = pressure[i];
+            Strain s;
+            for (std::uint32_t n = 0; n < nearby; ++n) {
+                const Vec3 to = p - moved[near[n]];
+                const float r = std::sqrt(lengthSquared(to) + kTiny);
+                const float k = std::max(1.0f - r * inverseRange, 0.0f);
+                const float push = (mine + pressure[near[n]]) * k * k / r;
+                s.xx += to.x * to.x * push;
+                s.yy += to.y * to.y * push;
+                s.zz += to.z * to.z * push;
+                s.xy += to.x * to.y * push;
+                s.xz += to.x * to.z * push;
+                s.yz += to.y * to.z * push;
+            }
+            const float dimensions = m_twoD ? 2.0f : 3.0f;
+            const float even = (s.xx + s.yy + s.zz) / dimensions;
+            s.xx -= even;
+            s.yy -= even;
+            s.zz -= m_twoD ? 0.0f : even;
+            for (std::uint32_t c = m_contactStart[i]; c < m_contactStart[i + 1]; ++c) {
+                // Nothing presses from behind a wall, which says nothing about friction.
+                const Vec3 n = m_contacts[c].surface.normal;
+                const Vec3 along{s.xx * n.x + s.xy * n.y + s.xz * n.z,
+                                 s.xy * n.x + s.yy * n.y + s.yz * n.z,
+                                 s.xz * n.x + s.yz * n.y + s.zz * n.z};
+                const float rest = dot(along, n) / (dimensions - 1.0f);
+                const float across = rest * dimensions;
+                s.xx -= across * n.x * n.x - rest;
+                s.yy -= across * n.y * n.y - rest;
+                s.zz -= m_twoD ? 0.0f : across * n.z * n.z - rest;
+                s.xy -= across * n.x * n.y;
+                s.xz -= across * n.x * n.z;
+                s.yz -= across * n.y * n.z;
+            }
+            const float scale = -0.5f * slopeScale * share;
+            m_strain[i] = {s.xx * scale, s.yy * scale, s.zz * scale,
+                           s.xy * scale, s.xz * scale, s.yz * scale};
+        }
+    });
+    parallelFor(count, kGrain, [&](std::size_t begin, std::size_t end) {
+        const Vec3* moved = m_moved.data();
+        const Strain* strain = m_strain.data();
+        const float scale = slopeScale / (m_across * dt);
+        for (std::size_t i = begin; i < end; ++i) {
+            const std::uint32_t* near = m_neighbors.data() + i * kMaxNeighbors;
+            const std::uint32_t nearby = m_neighborCount[i];
+            const Vec3 p = moved[i];
+            const Strain a = strain[i];
+            Vec3 sum;
+            for (std::uint32_t n = 0; n < nearby; ++n) {
+                const Strain& b = strain[near[n]];
+                const Vec3 to = moved[near[n]] - p;
+                const float r = std::sqrt(lengthSquared(to) + kTiny);
+                const float k = std::max(1.0f - r * inverseRange, 0.0f);
+                const float xy = a.xy + b.xy;
+                const float xz = a.xz + b.xz;
+                const float yz = a.yz + b.yz;
+                sum += Vec3{(a.xx + b.xx) * to.x + xy * to.y + xz * to.z,
+                            xy * to.x + (a.yy + b.yy) * to.y + yz * to.z,
+                            xz * to.x + yz * to.y + (a.zz + b.zz) * to.z} *
+                       (k * k / r);
+            }
+            m_velocity[i] += sum * scale;
+        }
+    });
+}
+
 /// Neighbors drag each other along. Thick liquids do it more than once.
 void ParticleFluid::smoothVelocities() {
     const std::size_t count = m_position.size();
@@ -689,6 +793,7 @@ void ParticleFluid::substep(float dt, Vec3 gravity, FluidSolids* solids) {
             }
         }
     });
+    freeSwirls(dt, length(gravity));
     smoothVelocities();
     m_position.swap(m_moved);
 

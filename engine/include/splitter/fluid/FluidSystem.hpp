@@ -8,6 +8,7 @@
 #include "splitter/fluid/ParticleFluid.hpp"
 #include "splitter/fluid/WaterGrid.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -61,6 +62,32 @@ struct FluidAt {
     Vec3 velocity;
 };
 
+/// Where a ray meets liquid.
+struct FluidHit {
+    Entity fluid;
+    Vec3 point;
+    float distance = 0.0f;
+};
+
+/// The shape a liquid has taken, and how it moves.
+struct FluidShape {
+    /// Cubic meters (or square units in 2D), as FluidSystem::volume says.
+    double volume = 0.0;
+    /// Around all of it. Empty if there is none.
+    Aabb bounds;
+    /// The middle of it.
+    Vec3 center;
+    /// Heights of a Water's surface: how far apart they are is how far it is from
+    /// lying still. For a Fluid, its lowest and highest particle.
+    float lowest = 0.0f;
+    float highest = 0.0f;
+    /// Meters per second. A Water's swell does not count.
+    float averageSpeed = 0.0f;
+    float topSpeed = 0.0f;
+    /// Of a Fluid. 0 for a Water.
+    std::size_t particles = 0;
+};
+
 /// Something went into a liquid, or came out.
 struct FluidEvent {
     Entity body;
@@ -105,6 +132,12 @@ public:
     /// How much liquid an entity has. With a box, how much of it is inside. A
     /// null entity asks about all liquids.
     [[nodiscard]] double volume(Entity fluid, const Aabb* box = nullptr) const;
+
+    /// The first liquid along a ray. `direction` is unit length.
+    [[nodiscard]] std::optional<FluidHit> raycast(Vec3 origin, Vec3 direction, float distance,
+                                                  bool twoD) const;
+    /// The shape of one liquid, or nothing if the entity has none.
+    [[nodiscard]] std::optional<FluidShape> shape(Entity fluid) const;
 
     // --- Changes ---
 

@@ -1,0 +1,61 @@
+{
+  "actions": {
+    "use": [
+      "Mouse:Left"
+    ],
+    "look": [
+      "Mouse:Right"
+    ],
+    "rotateLeft": [
+      "Key:Left"
+    ],
+    "rotateRight": [
+      "Key:Right"
+    ],
+    "press": [
+      "Key:1"
+    ],
+    "stir": [
+      "Key:2"
+    ],
+    "blast": [
+      "Key:3"
+    ],
+    "pour": [
+      "Key:4"
+    ],
+    "drain": [
+      "Key:5"
+    ],
+    "drop": [
+      "Key:6"
+    ],
+    "liquid": [
+      "Key:L"
+    ],
+    "dam": [
+      "Key:G"
+    ],
+    "tilt": [
+      "Key:T"
+    ],
+    "bed": [
+      "Key:B"
+    ],
+    "swell": [
+      "Key:V"
+    ],
+    "slow": [
+      "Key:N"
+    ],
+    "pause": [
+      "Key:Space"
+    ],
+    "reset": [
+      "Key:R"
+    ],
+    "quit": [
+      "Key:Escape"
+    ]
+  }
+}

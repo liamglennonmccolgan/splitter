@@ -3,12 +3,14 @@
 #include "fluid/FluidSystemState.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/fluid/WaterSurface.hpp"
 #include "json/Json.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
 
 namespace splitter {
 
@@ -123,6 +125,150 @@ double FluidSystem::volume(Entity fluid, const Aabb* box) const {
         }
     }
     return total;
+}
+
+namespace {
+
+/// Where along a ray it goes under a Water's surface.
+std::optional<float> meetWater(const WaterBody& water, Vec3 origin, Vec3 direction,
+                               float distance) {
+    Aabb box = waterSurfaceBounds(water);
+    if (box.empty()) {
+        return std::nullopt;
+    }
+    if (water.twoD) {
+        box.min.z = -1.0f;
+        box.max.z = 1.0f;
+    }
+    const auto enters = intersect(Ray{origin, direction}, box); // 0 from inside
+    if (!enters || *enters > distance) {
+        return std::nullopt;
+    }
+    float along = *enters;
+    const auto under = [&](float t) {
+        const Vec3 p = origin + direction * t;
+        const Vec2 at = water.toGrid(p);
+        const WaterGrid::Sample s = water.grid.sample(at.x, water.twoD ? 0.0f : at.y);
+        return s.wet && p.y >= s.surface - s.depth &&
+               p.y <= s.surface + water.swell(at.x, at.y, s.depth);
+    };
+    // Through the box at most, in steps too short to miss a wave.
+    const float step = 0.25f * water.grid.cellSize();
+    const float end = std::min(distance, along + 2.0f * length(box.extents()));
+    for (; along <= end; along += step) {
+        if (!under(along)) {
+            continue;
+        }
+        float before = std::max(along - step, 0.0f);
+        for (int i = 0; i < 8; ++i) {
+            const float middle = 0.5f * (before + along);
+            (under(middle) ? along : before) = middle;
+        }
+        return along;
+    }
+    return std::nullopt;
+}
+
+/// Where along a ray it comes within `radius` of a particle.
+std::optional<float> meetParticles(std::span<const Vec3> particles, float radius, Vec3 origin,
+                                   Vec3 direction, float distance) {
+    std::optional<float> nearest;
+    for (const Vec3 p : particles) {
+        const Vec3 to = p - origin;
+        const float middle = dot(to, direction);
+        const float inside = radius * radius - (lengthSquared(to) - middle * middle);
+        if (inside < 0.0f) {
+            continue;
+        }
+        const float half = std::sqrt(inside);
+        const float t = std::max(middle - half, 0.0f);
+        if (middle + half >= 0.0f && t <= distance && (!nearest || t < *nearest)) {
+            nearest = t;
+        }
+    }
+    return nearest;
+}
+
+} // namespace
+
+std::optional<FluidHit> FluidSystem::raycast(Vec3 origin, Vec3 direction, float distance,
+                                             bool twoD) const {
+    std::optional<FluidHit> best;
+    const auto keep = [&](std::uint64_t bits, std::optional<float> t) {
+        if (t && (!best || *t < best->distance)) {
+            best = {Entity::fromBits(bits), origin + direction * *t, *t};
+        }
+    };
+    for (const auto& [bits, entry] : m_waters) {
+        if (entry->water.twoD == twoD) {
+            keep(bits, meetWater(entry->water, origin, direction, distance));
+        }
+    }
+    for (const auto& [bits, pool] : m_pools) {
+        const ParticleFluid& fluid = pool->particles;
+        if (fluid.twoD() == twoD) {
+            // Wide enough that liquid at rest has no gaps to look through.
+            keep(bits, meetParticles(fluid.positions(), 0.75f * fluid.settings().spacing, origin,
+                                     direction, distance));
+        }
+    }
+    return best;
+}
+
+std::optional<FluidShape> FluidSystem::shape(Entity fluid) const {
+    FluidShape out;
+    float total = 0.0f;
+    const auto add = [&](Vec3 low, Vec3 high, Vec3 velocity, float share) {
+        const float speed = length(velocity);
+        out.bounds.add(low);
+        out.bounds.add(high);
+        out.center += (low + high) * (0.5f * share);
+        out.averageSpeed += speed * share;
+        out.topSpeed = std::max(out.topSpeed, speed);
+        total += share;
+    };
+    if (const ParticleFluid* pool = particles(fluid)) {
+        out.volume = volume(fluid);
+        out.particles = pool->size();
+        for (std::size_t i = 0; i < pool->size(); ++i) {
+            const Vec3 p = pool->positions()[i];
+            add(p, p, pool->velocities()[i], 1.0f);
+        }
+        out.lowest = out.bounds.min.y;
+        out.highest = out.bounds.max.y;
+    } else if (const WaterBody* body = water(fluid)) {
+        const WaterGrid& grid = body->grid;
+        out.volume = grid.volume();
+        out.lowest = INFINITY;
+        out.highest = -INFINITY;
+        for (int z = 0; z < grid.cellsZ(); ++z) {
+            for (int x = 0; x < grid.cellsX(); ++x) {
+                const std::size_t c = grid.index(x, z);
+                if (!grid.wet(c)) {
+                    continue;
+                }
+                const float gx = (static_cast<float>(x) + 0.5f) * grid.cellSize();
+                const float gz = (static_cast<float>(z) + 0.5f) * grid.cellSize();
+                Vec3 low = body->toWorld(gx, gz, grid.ground(c));
+                low.z = body->twoD ? 0.0f : low.z;
+                const Vec3 high{low.x, grid.surface(c), low.z};
+                add(low, high, body->axisX * grid.flowX(c) + body->axisZ * grid.flowZ(c),
+                    grid.depth(c));
+                out.lowest = std::min(out.lowest, high.y);
+                out.highest = std::max(out.highest, high.y);
+            }
+        }
+    } else {
+        return std::nullopt;
+    }
+    if (total <= 0.0f) {
+        out.lowest = 0.0f;
+        out.highest = 0.0f;
+        return out;
+    }
+    out.center = out.center / total;
+    out.averageSpeed /= total;
+    return out;
 }
 
 // --- Changes -----------------------------------------------------------------------------

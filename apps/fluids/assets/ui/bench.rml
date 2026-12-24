@@ -1,0 +1,37 @@
+<rml>
+<head>
+    <title>Fluid bench</title>
+    <link type="text/rcss" href="bench.rcss"/>
+</head>
+<body>
+    <div class="panel" id="tools">
+        <h2>Mouse</h2>
+        <button id="press">1 Press</button>
+        <button id="stir">2 Stir</button>
+        <button id="blast">3 Blast</button>
+        <button id="pour">4 Pour</button>
+        <button id="drain">5 Drain</button>
+        <button id="drop">6 Drop</button>
+        <h2>Tank</h2>
+        <button id="dam">G Open dam</button>
+        <button id="tilt">T Rock tank</button>
+        <button id="liquid" class="wide">L Liquid: water</button>
+        <h2>Pool</h2>
+        <button id="bed">B Raise bed</button>
+        <button id="swell">V Swell</button>
+        <h2>Time</h2>
+        <button id="slow">N Slow</button>
+        <button id="pause">Space Pause</button>
+        <button id="reset" class="wide">R Start over</button>
+    </div>
+    <div class="panel" id="readings">
+        <h2>Tank</h2>
+        <p id="tank"></p>
+        <h2>Pool</h2>
+        <p id="pool"></p>
+        <h2>All liquid</h2>
+        <p id="total"></p>
+    </div>
+    <div id="hint"><span id="help"></span></div>
+</body>
+</rml>

@@ -103,6 +103,53 @@ void Game::bindFluidScripts() {
             call.push(m_fluids->volume(e, &box));
         }
     });
+    // fluid.raycast(origin, direction [, distance]): entity, point, distance of the
+    // first liquid that a ray meets, or nil.
+    s.bind("fluid", "raycast", [this](ScriptCall& call) {
+        const Vec3 origin = call.vec3(1);
+        const Vec3 direction = call.vec3(2);
+        const float distance = call.isNil(3) ? 1000.0f : static_cast<float>(call.number(3));
+        if (call.failed()) {
+            return;
+        }
+        const bool twoD = !m_settings.use3D;
+        const float size = length(direction);
+        const auto hit = size > 0.0f ? m_fluids->raycast(origin, direction / size, distance, twoD)
+                                     : std::nullopt;
+        if (!hit) {
+            call.pushNil();
+            return;
+        }
+        call.push(hit->fluid);
+        if (twoD) {
+            call.push(Vec2{hit->point.x, hit->point.y});
+        } else {
+            call.push(hit->point);
+        }
+        call.push(static_cast<double>(hit->distance));
+    });
+    // fluid.shape(entity): {volume, min, max, center, lowest, highest, averageSpeed,
+    // topSpeed, particles}. No min, max, and center when it is empty.
+    s.bind("fluid", "shape", [this, fluidArg](ScriptCall& call) {
+        const Entity e = fluidArg(call, 1);
+        if (call.failed()) {
+            return;
+        }
+        const auto shape = m_fluids->shape(e);
+        if (!shape) {
+            call.pushNil();
+            return;
+        }
+        json::Value out{{"volume", shape->volume},     {"lowest", shape->lowest},
+                        {"highest", shape->highest},   {"averageSpeed", shape->averageSpeed},
+                        {"topSpeed", shape->topSpeed}, {"particles", shape->particles}};
+        if (!shape->bounds.empty()) {
+            out["min"] = vectorJson(shape->bounds.min, m_settings.use3D);
+            out["max"] = vectorJson(shape->bounds.max, m_settings.use3D);
+            out["center"] = vectorJson(shape->center, m_settings.use3D);
+        }
+        call.pushJson(out.dump());
+    });
     // fluid.add(entity, point, volume [, velocity]): how much was added.
     s.bind("fluid", "add", [this, fluidArg](ScriptCall& call) {
         const Entity e = fluidArg(call, 1);
