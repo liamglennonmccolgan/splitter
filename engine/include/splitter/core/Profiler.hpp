@@ -82,6 +82,9 @@ public:
 
     /// Ends one frame and starts the next. Game calls it.
     void nextFrame();
+    /// Leaves the current frame out: something ran in it that games do not do,
+    /// such as saving a screenshot.
+    void skipFrame() { m_skip = true; }
 
     /// Starts a piece of work inside the current one. Prefer ProfileScope.
     /// Pieces with the same name in the same place are added up.
@@ -156,6 +159,7 @@ private:
 
     bool m_enabled = false;
     bool m_recording = false;
+    bool m_skip = false;
     std::vector<Node> m_nodes; ///< the first is the frame itself
     std::vector<Open> m_stack;
     Clock::time_point m_frameStart;

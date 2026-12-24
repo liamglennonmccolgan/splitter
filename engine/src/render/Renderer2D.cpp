@@ -425,6 +425,9 @@ void Renderer2D::submit() {
         }
         SDL_DestroySurface(shot);
         m_screenshotPath.clear();
+        if (Profiler* profiler = Profiler::current()) {
+            profiler->skipFrame();
+        }
     }
     {
         // Here the frame waits for the screen (vsync), or for the GPU if that is behind.

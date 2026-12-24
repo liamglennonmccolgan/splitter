@@ -83,17 +83,20 @@ void Profiler::nextFrame() {
         leaveTo(0);
         const auto at = static_cast<std::size_t>(m_frameCount % kHistory);
         const double ms = std::chrono::duration<double, std::milli>(now - m_frameStart).count();
-        m_frames[at] = {static_cast<float>(ms), static_cast<float>(m_waited)};
+        if (!m_skip) {
+            m_frames[at] = {static_cast<float>(ms), static_cast<float>(m_waited)};
+        }
         for (Node& node : m_nodes) {
-            if (node.series) {
+            if (node.series && !m_skip) {
                 node.series->ms[at] = static_cast<float>(node.ms);
                 node.series->calls[at] = clampCalls(node.calls);
             }
             node.ms = 0.0;
             node.calls = 0;
         }
-        ++m_frameCount;
+        m_frameCount += m_skip ? 0 : 1;
     }
+    m_skip = false;
     if (m_enabled && !m_recording) {
         clear();
     }

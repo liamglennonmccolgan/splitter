@@ -103,6 +103,14 @@ TEST_CASE("profiler reports recent frames, and starts over when turned on again"
     CHECK(find(profiler.report(1e9).cpu, "Once") == nullptr);
     CHECK(profiler.report(0.0).frames == 1);
 
+    { const ProfileScope scope("Screenshot"); }
+    profiler.skipFrame();
+    profiler.nextFrame();
+    CHECK(find(profiler.report().cpu, "Screenshot") == nullptr);
+    { const ProfileScope scope("Next"); }
+    profiler.nextFrame();
+    CHECK(find(profiler.report().cpu, "Next") != nullptr);
+
     profiler.setEnabled(false);
     profiler.nextFrame();
     CHECK(profiler.report().frames > 0); // still there to read
