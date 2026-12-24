@@ -24,6 +24,8 @@ python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 # Compress a game's textures for release, then run the result:
 ./build/debug/apps/cook/splitter_cook apps/fps/assets build/fps-cooked
 ./build/debug/apps/fps/splitter_fps --assets build/fps-cooked
+# Where the time goes, per system and GPU pass (F3 shows it live):
+./build/debug/apps/crpg/splitter_crpg --profile --frames 300
 # Web build (needs emsdk: source emsdk_env.sh first), tests under Node, samples in Chromium:
 cmake --preset web && cmake --build --preset web && ctest --preset web
 node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save playwright`
@@ -91,6 +93,8 @@ when they pass locally. Nothing reruns on main after a merge.
   `FluidSource`s and `FluidDrain`s to fill and empty them. Floating comes from a
   body's mass. React in `onFluidEnter`/`onFluidExit`, ask with `fluid.at`. Don't fake
   water with see-through planes, triggers, or upward forces.
+- New systems and slow steps get a `ProfileScope` (`core/Profiler.hpp`), and new render
+  passes a `passDone` in `GpuBackend3D.cpp`, so that the profiler shows them.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.
@@ -121,5 +125,5 @@ when they pass locally. Nothing reruns on main after a merge.
 - Public headers (`engine/include/`) must not include SDL or other third-party headers.
 - New features need a doctest test that runs headless.
 - Measure speed in the `debug` preset, not only in optimized builds: that is what the
-  owner plays. Compare the slowest sample with and without the feature.
+  owner plays. Compare the slowest sample with and without the feature, using `--profile`.
 - Prefer plain-text data (JSON) over binary formats for anything a person or tool may edit.

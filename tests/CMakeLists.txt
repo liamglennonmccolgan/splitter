@@ -3,6 +3,7 @@ add_executable(splitter_tests
     test_main.cpp
     core/test_application.cpp
     core/test_math3d.cpp
+    core/test_profiler.cpp
     json/test_json.cpp
     platform/test_input.cpp
     ecs/test_world.cpp
@@ -41,6 +42,7 @@ add_executable(splitter_tests
     runtime/test_game_physics.cpp
     runtime/test_game_nav.cpp
     runtime/test_game_tools.cpp
+    runtime/test_profiler_game.cpp
     runtime/test_save_games.cpp
     runtime/test_rebinding.cpp
     runtime/test_hierarchy_game.cpp

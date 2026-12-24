@@ -13,6 +13,7 @@
 //     still happen, so tests can check what would be drawn.
 
 #include "splitter/core/Math3D.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/render/Mesh.hpp"
 #include "splitter/render/Model.hpp"
 #include "splitter/render/ParticleBatch.hpp"
@@ -25,6 +26,8 @@
 #include <string>
 #include <vector>
 
+struct SDL_GPUDevice;
+
 namespace splitter {
 
 class Renderer2D;
@@ -32,6 +35,7 @@ class Renderer3D;
 
 namespace detail {
 class Backend3D;
+class GpuTimer;
 } // namespace detail
 
 /// A mesh uploaded to the renderer. Move-only; frees its GPU buffers when
@@ -501,6 +505,13 @@ public:
     /// Only for initOffscreen() renderers.
     [[nodiscard]] std::optional<ImageData> readPixels();
 
+    /// Times each GPU pass of later frames. Only for initOffscreen() renderers:
+    /// in a window, Renderer2D::setGpuTiming covers 3D and 2D.
+    void setGpuTiming(bool on);
+    /// The passes of every frame that finished since the last call. With `wait`,
+    /// waits until the frames rendered so far have.
+    [[nodiscard]] std::vector<std::vector<GpuPassTime>> takeGpuTimes(bool wait = false);
+
     [[nodiscard]] const RenderStats3D& stats() const { return m_stats; }
     [[nodiscard]] const Frame3D& frame() const { return m_frame; }
     /// Output size in pixels.
@@ -546,6 +557,9 @@ private:
     [[nodiscard]] static Batch3D shadowBatch(const Draw& draw);
 
     std::unique_ptr<detail::Backend3D> m_backend;
+    /// Off screen only, and only while timing.
+    std::unique_ptr<detail::GpuTimer> m_timer;
+    SDL_GPUDevice* m_offscreenDevice = nullptr; ///< owned by m_backend
     Backend m_backendKind = Backend::None;
     Renderer2D* m_output = nullptr;
     Vec2 m_offscreenSize{1280.0f, 720.0f};

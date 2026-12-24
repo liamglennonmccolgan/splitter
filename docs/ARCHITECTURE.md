@@ -92,6 +92,52 @@ and tools.
   `main()` has gone, so `runApp` hands the game to the page there (see "Web").
   On every other platform the two are the same.
 
+## Profiling
+
+Press F3 in any game, or start it with `--profile`, to see where the time goes.
+`--profile` also logs a table of the last 240 frames at exit, and works with
+`--headless`, so a person or a coding assistant can measure without a window:
+
+```sh
+./build/debug/apps/crpg/splitter_crpg --profile --frames 300
+```
+
+- The first line has the frame rate, the time from one frame to the next, and how
+  much of it was work on the CPU and on the GPU. The larger of the two is what limits
+  the frame rate. In the graph, blue is CPU work (orange if it took longer than a
+  60 fps frame), gray is waiting, and the line marks 60 fps.
+- The tables average the last second, with the slowest frame beside it and how
+  often something ran per frame. The costliest entry is orange. "Simulation" runs once
+  per fixed step, so a slow frame has several. "Present and wait" is not work: it is
+  waiting for the screen (vsync), or for the GPU if that is behind.
+- C++ adds rows with `ProfileScope scope("Enemies");` (`core/Profiler.hpp`), which lasts
+  to the end of the block; scopes inside others nest. Off, a scope costs some
+  nanoseconds even in Debug. Each `Game` owns a `Profiler` and makes it current on its
+  own thread while it runs, so scopes on worker threads do nothing: time the loop that
+  waits for them instead.
+- Every Lua script file has a row. Within one, `profiler.begin(name)` and
+  `profiler.finish()` add more. `profiler.stats()` returns the numbers
+  (`frameMs`, `cpuMs`, `gpuMs`, and the rows in `cpu` and `gpu`), `profiler.show([on])`
+  shows it, and `profiler.visible()` tells whether it is shown.
+- `"profilerKey"` in `game.json` picks another key, or none with `""`, for example for
+  a release. The game does not see the key.
+
+**GPU times are measured from outside.** SDL's GPU API has no timestamp queries (as of
+3.4) and does not hand out the native device, so nothing can ask the GPU itself how long
+a pass took. While the profiler is on, `GpuTimer` (`render/GpuTimer.hpp`) submits each
+pass as a command buffer of its own, and a thread notes when each one's fence signals; a
+pass took from the end of the one before it to its own end. Know what that means:
+
+- It counts everything the pass kept the GPU busy with, and a little overhead per pass.
+  Differences of a tenth of a millisecond mean nothing.
+- The GPU cannot overlap passes while it is measured, so their sum can be a bit
+  more than the frame costs with the profiler off.
+- With vsync, a GPU with little to do lowers its clock, which makes passes look slower.
+- "2D and present" is SDL's own renderer (sprites, text, UI) with the wait for the
+  window's next image, which cannot be told apart. It is left out of the total.
+- 2D games without `"gpu": true`, the software renderer, and the web have no GPU times.
+- On Windows the thread spins while the GPU works, because sleeping there is too coarse.
+
 ## Entity-component-system approach
 
 The world is an ECS: entities are plain IDs, components are plain data
@@ -1435,7 +1481,7 @@ and open the page; flags go after `?`, as in `splitter_rts.html?--frames&600`.
 Each module is a folder under `engine/include/splitter/<module>/` and
 `engine/src/<module>/`. A module may depend only on modules listed before it.
 
-1. `core`: logging, 2D and 3D math types, application loop with fixed timestep.
+1. `core`: logging, 2D and 3D math types, application loop with fixed timestep, the profiler.
 2. `platform`: input devices and action maps, filesystem (wraps SDL3).
 3. `ecs`: entities, components, queries, the component registry, `Transform2D`, `Transform3D`, the parent/child hierarchy and its transforms.
    - `ndim`: N-dimensional vectors, rotations, polytopes, projections, slices, and hyperspaces, with their components and `HyperSystem`. It uses only `core` and `ecs`, so `render` can draw `HyperShape`s.

@@ -1,6 +1,7 @@
 #include "splitter/render/RenderSystem3D.hpp"
 
 #include "splitter/core/Log.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/render/Animation.hpp"
@@ -424,31 +425,40 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
 
     ModelPose pose;
     HyperFrame hyperFrame(world, renderer, hyper);
-    world.each<MeshRenderer, Transform3D>([&](Entity e, MeshRenderer& mr, Transform3D& now) {
-        if (!mr.visible) {
-            return;
-        }
-        const Model* model = assets.model(world, e);
-        if (model == nullptr) {
-            return;
-        }
-        const Material3D material = detail::materialOf(mr, model, assets);
-        Mat4 matrix = blended(world, e, now, alpha).matrix();
-        if (lengthSquared(mr.offset) > 0.0f) {
-            matrix = matrix * Mat4::translation(mr.offset);
-        }
-        const bool posed = model->rig &&
-                           (world.has<Animator>(e) || world.has<AnimationStateMachine>(e)) &&
-                           animatedPose(world, e, *model->rig, alpha, pose);
-        hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
-    });
-    drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);
-    assets.terrain().draw(world, renderer, assets, alpha, haveSun ? sun.shadowDistance : 0.0f);
+    {
+        const ProfileScope scope("Models");
+        world.each<MeshRenderer, Transform3D>([&](Entity e, MeshRenderer& mr, Transform3D& now) {
+            if (!mr.visible) {
+                return;
+            }
+            const Model* model = assets.model(world, e);
+            if (model == nullptr) {
+                return;
+            }
+            const Material3D material = detail::materialOf(mr, model, assets);
+            Mat4 matrix = blended(world, e, now, alpha).matrix();
+            if (lengthSquared(mr.offset) > 0.0f) {
+                matrix = matrix * Mat4::translation(mr.offset);
+            }
+            const bool posed = model->rig &&
+                               (world.has<Animator>(e) || world.has<AnimationStateMachine>(e)) &&
+                               animatedPose(world, e, *model->rig, alpha, pose);
+            hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
+        });
+        drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);
+    }
+    {
+        const ProfileScope scope("Terrain and foliage");
+        assets.terrain().draw(world, renderer, assets, alpha, haveSun ? sun.shadowDistance : 0.0f);
+    }
     if (extra) {
         extra(renderer);
     }
 
-    renderer.endFrame();
+    {
+        const ProfileScope scope("Cull and batch");
+        renderer.endFrame();
+    }
     assets.releaseUnusedSplineMeshes(world);
     return haveCamera;
 }

@@ -27,6 +27,10 @@ struct AppConfig {
     /// Lets people, tools, and coding assistants check what a game looks like.
     std::string screenshotPath;
 
+    /// Measure where the time goes from the start, show it on screen, and log
+    /// a table of the last frames at the end (see core/Profiler.hpp).
+    bool profile = false;
+
     /// Length of one simulation step in seconds. Game logic that must be
     /// deterministic (physics, RTS lockstep, platformer movement) runs in
     /// onFixedUpdate at exactly this rate, independent of the frame rate.
@@ -37,7 +41,7 @@ struct AppConfig {
     int maxFixedStepsPerFrame = 8;
 };
 
-/// Parses common engine flags (--headless, --frames N, --screenshot FILE) into `config`.
+/// Parses common engine flags (--headless, --frames N, --screenshot FILE, --profile) into `config`.
 /// Unknown arguments are ignored so games can add their own.
 void parseCommandLine(int argc, char** argv, AppConfig& config);
 

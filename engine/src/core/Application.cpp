@@ -19,6 +19,8 @@ void parseCommandLine(int argc, char** argv, AppConfig& config) {
         const std::string_view arg = argv[i];
         if (arg == "--headless") {
             config.headless = true;
+        } else if (arg == "--profile") {
+            config.profile = true;
         } else if (arg == "--screenshot" && i + 1 < argc) {
             config.screenshotPath = argv[++i];
         } else if (arg == "--frames" && i + 1 < argc) {

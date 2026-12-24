@@ -108,7 +108,7 @@ public:
         return {1280.0f, 720.0f};
     }
 
-    void render(const Frame3D& frame) override {
+    void render(const Frame3D& frame, GpuTimer* /*timer*/) override {
         const Vec2 size = outputSize();
         m_environment = nullptr;
         if (const auto e = m_environments.find(frame.view.environment);

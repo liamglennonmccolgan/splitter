@@ -1,5 +1,6 @@
 #include "splitter/runtime/Game.hpp"
 
+#include "runtime/ProfilerOverlay.hpp"
 #include "splitter/audio/Components.hpp"
 #include "splitter/camera/CameraRigs.hpp"
 #include "splitter/core/Log.hpp"
@@ -79,6 +80,13 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     settings.use3D = graphics == "3d";
     settings.useGpu = d.value("gpu", settings.useGpu);
     settings.hotReload = d.value("hotReload", settings.hotReload);
+    settings.profilerKey = d.value("profilerKey", settings.profilerKey);
+    if (!settings.profilerKey.empty() && !keyFromName(settings.profilerKey)) {
+        if (error != nullptr) {
+            *error = "\"profilerKey\" names no key: '" + settings.profilerKey + "'";
+        }
+        return std::nullopt;
+    }
     if (auto buses = d.find("audioBuses"); buses != d.end()) {
         if (!buses->is_object()) {
             if (error)
@@ -204,6 +212,9 @@ bool Game::onStart() {
     }
     m_renderer.setHeadlessSize(m_settings.width, m_settings.height);
     m_text = std::make_unique<TextRenderer>(m_assets, m_renderer);
+    if (config().profile) {
+        showProfiler(true);
+    }
     m_ui = std::make_unique<UiSystem>(m_assets, m_renderer);
     if (m_settings.use3D) {
         m_renderer3D.init(m_renderer);
@@ -319,6 +330,7 @@ bool Game::loadScene(std::string_view assetPath) {
 }
 
 bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std::string* error) {
+    const ProfileScope scope("Load scene");
     // Load into a scratch world first, so a broken file never wipes the current level.
     {
         World scratch;
@@ -664,6 +676,7 @@ void Game::bindEngineScripts() {
     m_scripts->bind("game", "timeScale",
                     [this](ScriptCall& call) { call.push(static_cast<double>(m_timeScale)); });
     bindInputScripts();
+    bindProfilerScripts();
 }
 
 const Model* Game::animatedModel(Entity e) {
@@ -1169,6 +1182,8 @@ void Game::setMouseCaptured(bool captured) {
 }
 
 void Game::onFixedUpdate(double step) {
+    const Profiler::Use use(m_profiler);
+    const ProfileScope simulation("Simulation");
     const auto dt = static_cast<float>(step);
     m_simulating = true;
     for (const auto& tool : m_tools) {
@@ -1184,15 +1199,28 @@ void Game::onFixedUpdate(double step) {
     dispatchUiEvents();
     m_uiRects.clear();
     m_uiTexts.clear();
-    snapshotTransforms(m_world);
-    snapshotTransforms3D(m_world);
+    {
+        const ProfileScope scope("Transforms");
+        snapshotTransforms(m_world);
+        snapshotTransforms3D(m_world);
+    }
     // Game time: scripts and systems see the scaled step; at 0 (a pause menu)
     // they still run, so they can unpause, but physics and navigation stop.
     const float gameDt = dt * m_timeScale;
-    m_network.beginStep(m_world);
-    onSimulate(gameDt);
-    m_scripts->update(gameDt);
+    {
+        const ProfileScope scope("Network");
+        m_network.beginStep(m_world);
+    }
+    {
+        const ProfileScope scope("Game code");
+        onSimulate(gameDt);
+    }
+    {
+        const ProfileScope scope("Scripts");
+        m_scripts->update(gameDt);
+    }
     if (m_renderAssets3D) {
+        const ProfileScope scope("Animation");
         // Clips advance and bone attachments move, before children are placed.
         for (const AnimationEvent& event : updateAnimators(m_world, *m_renderAssets3D, gameDt)) {
             if (!m_world.alive(event.entity)) {
@@ -1211,32 +1239,54 @@ void Game::onFixedUpdate(double step) {
         }
     }
     // Children follow what scripts moved before physics and navigation see them...
-    updateTransforms(m_world);
-    syncSplineCopies(m_world, prefabReader());
-    stepSplines(gameDt);         // riders move after their paths, and before physics
-    m_terrains->update(m_world); // digging, and splines that shape the ground
+    {
+        const ProfileScope scope("Transforms");
+        updateTransforms(m_world);
+    }
+    {
+        const ProfileScope scope("Splines");
+        syncSplineCopies(m_world, prefabReader());
+        stepSplines(gameDt); // riders move after their paths, and before physics
+    }
+    {
+        const ProfileScope scope("Terrain");
+        m_terrains->update(m_world); // digging, and splines that shape the ground
+    }
     if (gameDt > 0.0f) {
-        if (m_nav) {
-            m_nav->step(m_world, gameDt);
+        {
+            const ProfileScope scope("Navigation");
+            if (m_nav) {
+                m_nav->step(m_world, gameDt);
+            }
+            if (m_gridNav) {
+                m_gridNav->step(m_world, gameDt);
+            }
         }
-        if (m_gridNav) {
-            m_gridNav->step(m_world, gameDt);
+        {
+            const ProfileScope scope("Physics");
+            if (m_physics) {
+                m_physics->step(m_world, gameDt);
+                dispatchContacts(m_physics->contacts());
+            }
+            if (m_physics2D) {
+                m_physics2D->step(m_world, gameDt);
+                dispatchContacts(m_physics2D->contacts());
+            }
         }
-        if (m_physics) {
-            m_physics->step(m_world, gameDt);
-            dispatchContacts(m_physics->contacts());
-        }
-        if (m_physics2D) {
-            m_physics2D->step(m_world, gameDt);
-            dispatchContacts(m_physics2D->contacts());
-        }
+        const ProfileScope scope("Liquids");
         stepFluids(gameDt); // around where bodies are now; they feel it in the next step
     }
     // ...and what physics and navigation moved before cameras and rendering do.
-    updateTransforms(m_world);
-    for (const Entity done : m_particles->step(m_world, gameDt)) {
-        if (m_world.alive(done)) {
-            m_world.destroy(done);
+    {
+        const ProfileScope scope("Transforms");
+        updateTransforms(m_world);
+    }
+    {
+        const ProfileScope scope("Particles");
+        for (const Entity done : m_particles->step(m_world, gameDt)) {
+            if (m_world.alive(done)) {
+                m_world.destroy(done);
+            }
         }
     }
     // Bodies that walked through a cell's face continue in the next cell.
@@ -1246,8 +1296,14 @@ void Game::onFixedUpdate(double step) {
     rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
     rigs.pointerInside = window() != nullptr && m_input.pointerInside();
     updateCameraRigs(m_world, m_input, rigs, gameDt);
-    updateSpatialAudio(gameDt);
-    m_network.endStep(m_world, dt);
+    {
+        const ProfileScope scope("Audio");
+        updateSpatialAudio(gameDt);
+    }
+    {
+        const ProfileScope scope("Network");
+        m_network.endStep(m_world, dt);
+    }
     if (hyperStep.rebased || !hyperStep.jumps.empty()) {
         // The world was re-centered: draw it where it is now rather than
         // blending from where it was in the old frame.
@@ -1265,7 +1321,9 @@ void Game::onFixedUpdate(double step) {
 }
 
 void Game::onUpdate(double delta) {
+    const Profiler::Use use(m_profiler);
     if (m_settings.hotReload) {
+        const ProfileScope scope("Check for changed files");
         m_reloadTimer += delta;
         if (m_reloadTimer >= kReloadInterval) {
             m_reloadTimer = 0.0;
@@ -1281,7 +1339,10 @@ void Game::onUpdate(double delta) {
         applyPendingSave();
     }
     loadSavedBindings();
-    m_mixer.pumpStreams();
+    {
+        const ProfileScope scope("Audio streams");
+        m_mixer.pumpStreams();
+    }
     if (!m_audioDevice.isOpen()) {
         // No device (headless or no sound card): advance sounds on the game
         // clock so they still finish, exactly as they would with a device.
@@ -1297,10 +1358,14 @@ void Game::onUpdate(double delta) {
             m_renderer.requestScreenshot(config().screenshotPath);
         }
     }
-    for (const auto& tool : m_tools) {
-        tool->onFrame(*this, delta);
+    if (!m_tools.empty()) {
+        const ProfileScope scope("Tools");
+        for (const auto& tool : m_tools) {
+            tool->onFrame(*this, delta);
+        }
     }
     if (!m_simulating) {
+        const ProfileScope scope("Paused world");
         // Nothing moves while paused, so draw exactly what is in the world
         // (an entity dragged in the editor must not blend from its old place),
         // with children following a parent dragged in the editor.
@@ -1316,19 +1381,30 @@ void Game::onUpdate(double delta) {
         // nothing is destroyed until the game runs.
         m_particles->step(m_world, static_cast<float>(delta));
     }
+    m_wallTime += delta;
+    renderFrame();
+    endProfiledFrame();
+}
+
+void Game::renderFrame() {
     if (m_ui) {
+        const ProfileScope scope("UI documents");
         m_ui->sync(m_world);
         m_ui->update();
     }
     const auto alpha = static_cast<float>(fixedAlpha());
-    m_wallTime += delta;
     if (m_renderAssets3D) {
+        const ProfileScope scope("3D world");
         m_renderAssets3D->setTime(m_wallTime);
         renderWorld3D(m_world, m_renderer3D, *m_renderAssets3D, alpha,
                       m_viewOverride3D ? &*m_viewOverride3D : nullptr, m_hyper.get(),
                       [this, alpha](Renderer3D& renderer) {
-                          m_fluidScene->draw3D(m_world, *m_fluids, renderer,
-                                               m_simulating ? alpha : 1.0f, m_wallTime);
+                          {
+                              const ProfileScope liquids("Liquid surfaces");
+                              m_fluidScene->draw3D(m_world, *m_fluids, renderer,
+                                                   m_simulating ? alpha : 1.0f, m_wallTime);
+                          }
+                          const ProfileScope particles("Particles");
                           m_particles->draw3D(renderer, *m_renderAssets3D);
                       });
     }
@@ -1336,8 +1412,14 @@ void Game::onUpdate(double delta) {
         m_world, m_renderer, *m_textures, alpha,
         [this, alpha](Renderer2D& renderer) {
             m_splineShapes->draw(m_world, renderer, *m_textures, alpha);
-            m_fluidScene->draw2D(m_world, *m_fluids, renderer, m_simulating ? alpha : 1.0f);
-            m_particles->draw2D(renderer, *m_textures);
+            {
+                const ProfileScope liquids("Liquid surfaces");
+                m_fluidScene->draw2D(m_world, *m_fluids, renderer, m_simulating ? alpha : 1.0f);
+            }
+            {
+                const ProfileScope particles("Particles");
+                m_particles->draw2D(renderer, *m_textures);
+            }
             for (const UiRect& rect : m_uiRects) {
                 renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);
             }
@@ -1355,6 +1437,12 @@ void Game::onUpdate(double delta) {
             }
             if (m_ui) {
                 m_ui->render();
+            }
+            if (m_profilerOverlay) {
+                const ProfileScope overlay("Profiler");
+                // Below the line the editor writes at the top of its scene view.
+                m_profilerOverlay->draw(m_profiler, *m_text, m_tools.empty() ? 8.0f : 30.0f,
+                                        m_renderer.gpuDevice() != nullptr);
             }
         },
         m_viewOverride ? &*m_viewOverride : nullptr);
@@ -1387,6 +1475,9 @@ void Game::releaseDevices() {
 }
 
 void Game::onShutdown() {
+    if (config().profile) {
+        log::info("{}", m_profiler.report(1e9).text());
+    }
     for (const auto& tool : m_tools) {
         tool->onShutdown(*this);
     }
@@ -1396,6 +1487,9 @@ void Game::onShutdown() {
 }
 
 void Game::onPlatformEvent(const SDL_Event& event) {
+    if (handleProfilerKey(event)) {
+        return;
+    }
     SDL_Event copy = event;
     for (const auto& tool : m_tools) {
         if (tool->onEvent(*this, copy)) {

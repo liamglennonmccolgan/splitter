@@ -4,6 +4,7 @@
 #include "splitter/assets/AssetManager.hpp"
 #include "splitter/audio/Audio.hpp"
 #include "splitter/core/Application.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/net/Session.hpp"
 #include "splitter/physics/Contacts.hpp"
@@ -32,7 +33,8 @@ namespace splitter {
 ///       "startScene": "scenes/level1.json",
 ///       "input": "config/input.json",
 ///       "graphics": "3d",       (or "2d", with "gpu": true for GPU particles)
-///       "hotReload": true
+///       "hotReload": true,
+///       "profilerKey": "F3"      (shows the profiler; "" for no key, for example in a release)
 ///     }
 struct GameSettings {
     std::string assetRoot = ".";
@@ -50,6 +52,8 @@ struct GameSettings {
     bool useGpu = false;
     /// Watch asset files and reload them when they change on disk.
     bool hotReload = true;
+    /// Key that shows and hides the profiler. The game does not see it. Empty for none.
+    std::string profilerKey = "F3";
     /// Folder for save games. Empty uses the platform's per-user data folder.
     std::string saveDirectory;
     AudioBuses audioBuses;
@@ -80,6 +84,8 @@ struct GameSettings {
 ///       (see "Rebinding controls" in docs/ARCHITECTURE.md)
 ///   ui.rect(x, y, w, h [, color [, outline]])  (a screen rectangle in pixels, drawn
 ///       until the next simulation step; call it from update for a HUD)
+///   profiler.show([on]), profiler.visible(), profiler.begin(name), profiler.finish(),
+///   profiler.stats()   (see "Profiling" in docs/ARCHITECTURE.md)
 ///   ui.size() -> width, height                 (of the screen, in pixels)
 /// and, in 3D games:
 ///   camera.ray(x, y) -> origin, direction      (through a pixel)
@@ -130,6 +136,7 @@ class SplineShapes2D;
 class TerrainSystem;
 class FluidSystem;
 class FluidScene;
+class ProfilerOverlay;
 struct HyperStepResult;
 
 /// An add-on that watches and steers a running Game without the game's code
@@ -203,6 +210,14 @@ public:
     [[nodiscard]] UiSystem* ui() { return m_ui.get(); }
     [[nodiscard]] AssetCache<Sound>& sounds() { return *m_sounds; }
     [[nodiscard]] const GameSettings& settings() const { return m_settings; }
+
+    /// Where the time goes, on the CPU and the GPU. Measures while enabled:
+    /// showProfiler does that, or setEnabled to measure without showing it.
+    [[nodiscard]] Profiler& profiler() { return m_profiler; }
+    /// Shows the profiler over the game, and turns it on or off with it (it
+    /// stays on in games started with --profile).
+    void showProfiler(bool show);
+    [[nodiscard]] bool profilerVisible() const { return m_profilerOverlay != nullptr; }
 
     /// Replaces the world with a scene file and watches the file for changes.
     /// Takes effect at once outside a simulation step; scripts should use
@@ -320,6 +335,12 @@ private:
     /// Applies the player's saved bindings once the save folder is readable.
     void loadSavedBindings();
     void bindInputScripts();
+    void bindProfilerScripts();
+    /// True if the event was the profiler's key.
+    bool handleProfilerKey(const SDL_Event& event);
+    /// Ends the measured frame, and collects what the GPU has finished.
+    void endProfiledFrame();
+    void renderFrame();
     /// Frees GPU and audio resources while SDL is still running.
     void releaseDevices();
 
@@ -361,6 +382,8 @@ private:
     std::unique_ptr<AssetCache<Sound>> m_sounds;
     std::unique_ptr<ScriptEngine> m_scripts;
 
+    Profiler m_profiler;
+    std::unique_ptr<ProfilerOverlay> m_profilerOverlay; ///< exists while shown
     std::vector<std::unique_ptr<GameTool>> m_tools;
     std::optional<CameraView> m_viewOverride;
     std::optional<View3D> m_viewOverride3D;
