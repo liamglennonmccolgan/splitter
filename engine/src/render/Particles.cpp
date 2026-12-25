@@ -69,6 +69,8 @@ public:
         ok = ok && floatCurve(j, "speedOverLife", e.speedScale);
         ok = ok && color(j, "tint", e.tint);
         ok = ok && number(j, "emissive", e.emissive);
+        ok = ok && number(j, "lighting", e.lighting);
+        ok = ok && number(j, "softness", e.softness);
         ok = ok && string(j, "texture", e.texture);
         ok = ok && integer(j, "columns", e.columns);
         ok = ok && integer(j, "rows", e.rows);
@@ -84,6 +86,8 @@ public:
         e.rows = std::max(e.rows, 1);
         e.randomDirection = std::clamp(e.randomDirection, 0.0f, 1.0f);
         e.drag = std::max(e.drag, 0.0f);
+        e.lighting = std::clamp(e.lighting, 0.0f, 1.0f);
+        e.softness = std::max(e.softness, 0.0f);
         if (const auto it = j.find("simulation"); it != j.end()) {
             if (*it == "auto") {
                 e.simulation = ParticleEffect::Simulation::Auto;
@@ -1218,6 +1222,8 @@ void ParticleSystem::draw3D(Renderer3D& renderer, RenderAssets3D& assets) {
         }
         batch.additive = e.blend == ParticleEffect::Blend::Additive;
         batch.emissive = e.emissive;
+        batch.softness = e.softness;
+        batch.lighting = e.lighting;
         if (run.storage) {
             batch.simulation = run.takeSimulation();
             renderer.drawParticles(std::move(batch));

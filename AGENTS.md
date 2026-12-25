@@ -64,7 +64,7 @@ when they pass locally. Nothing reruns on main after a merge.
 - Scene lighting and the final look are components: `DirectionalLight`,
   `PointLight`, `SpotLight` (each with `shadows`), `Environment` (`sky`:
   "color", "gradient", or "image" for image-based lighting), and `PostProcess`
-  (exposure, tone mapping, bloom, ambient occlusion, FXAA). Render
+  (exposure, tone mapping, bloom, ambient occlusion, `msaa`, FXAA). Render
   passes go in `GpuBackend3D.cpp` as full-screen shaders.
 - Animated characters are glTF models with skins and clips, played by an
   `Animator` (`anim.play` in Lua), or by an `AnimationStateMachine` running a
@@ -78,7 +78,8 @@ when they pass locally. Nothing reruns on main after a merge.
   effects: a `*.particles.json` file in a game's `effects/` folder, played by a
   `ParticleEmitter` component or once with `particles.spawn(effect, position,
   normal)` from Lua. Don't animate many small entities with scripts. Effects with
-  many thousands (rain, snow, swarms) add `"simulation": "gpu"`. The CPU and GPU
+  many thousands (rain, snow, swarms) add `"simulation": "gpu"`. Smoke, dust, and
+  splashes add `"lighting": 1`, so that lights and shadows reach them. The CPU and GPU
   simulations follow the same rules: change `Particles.cpp` and `particle_*.comp` together.
 - Anything that follows a path (roads, fences, rails, rivers, moving platforms,
   patrols, camera moves) uses a `Spline`: `SplineFollower` moves an entity along
@@ -114,6 +115,9 @@ when they pass locally. Nothing reruns on main after a merge.
 - Geometry of more than three dimensions goes through `engine/include/splitter/ndim/`
   (`Polytope`, `HyperSpace`); games use the `HyperShape`, `HyperStructure`, and
   `HyperBody` components and Lua's `ndim` table rather than their own 4D math.
+- A shader that needs the scene's depth reads `sampledDepth()` in `GpuBackend3D.cpp`,
+  never `m_depth`: that one is multisampled by default. Anything new that is drawn in the
+  scene pass needs its pipeline in `ScenePipelines`, one for each sample count.
 - If you change a sample scene by hand, keep it canonical: the
   `test_platformer_sample` test fails otherwise and writes the canonical file
   into the build folder for you to copy.

@@ -9,5 +9,6 @@
   "gravity": {"x": 0.35, "y": 0.1, "z": 0.1},
   "drag": 0.3,
   "color": ["#d8d4cc00", "#c8c4bcb0", "#b8b4ac60", "#a8a49c00"],
-  "sizeOverLife": [0.6, 2.8]
+  "sizeOverLife": [0.6, 2.8],
+  "lighting": 1
 }

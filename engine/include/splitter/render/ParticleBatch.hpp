@@ -82,6 +82,12 @@ struct ParticleBatch3D {
     bool additive = false;
     /// Multiplies the color (above 1 blooms).
     float emissive = 1.0f;
+    /// How far in front of solid things particles fade out, in particle sizes. 0
+    /// cuts them off where they meet. The software backend always does.
+    float softness = 0.5f;
+    /// How much the scene's lights matter: 0 shows the colors as they are, 1 lights
+    /// them like a surface.
+    float lighting = 0.0f;
     std::vector<ParticleInstance> particles;
     /// Set instead of `particles` when the GPU simulates them; needs
     /// Renderer3D::simulatesParticles(). The GPU sorts these itself.

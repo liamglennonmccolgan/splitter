@@ -350,20 +350,73 @@ private:
                  shade(frame, world, normal, color, batch),
                  Vec2{uv.x * batch.surface.uvScale.x, uv.y * batch.surface.uvScale.y}});
         }
+        const bool sides = ground && batch.surface.groundSides && texture != nullptr;
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             if (m_triangles.size() >= kMaxTriangles) {
                 return;
             }
-            const ClipVertex tri[3] = {m_vertices[mesh.indices[i]], m_vertices[mesh.indices[i + 1]],
-                                       m_vertices[mesh.indices[i + 2]]};
+            ClipVertex tri[3] = {m_vertices[mesh.indices[i]], m_vertices[mesh.indices[i + 1]],
+                                 m_vertices[mesh.indices[i + 2]]};
             if (batch.surface.groundLayer > 0 &&
                 tri[0].color.a + tri[1].color.a + tri[2].color.a <= 0.0f) {
                 continue; // this layer is not here
+            }
+            if (sides) {
+                layFromSide(mesh, &mesh.indices[i], instance.world, batch.surface.uvScale, tri);
             }
             clipAndAdd(tri, region,
                        batch.transparent || batch.liquid() || batch.surface.pbr.twoSided, texture,
                        size);
         }
+    }
+
+    /// Terrain textures come from above, or for a steep triangle from the side it
+    /// faces most. The GPU backend blends the three.
+    static void layFromSide(const MeshData& mesh, const std::uint32_t* indices, const Mat4& world,
+                            Vec2 uvScale, ClipVertex (&tri)[3]) {
+        const Vec3 up{world.at(0, 1), world.at(1, 1), world.at(2, 1)};
+        const Vec3 along{world.at(0, 0), world.at(1, 0), world.at(2, 0)};
+        const float tall = length(up) / std::max(length(along), 1e-6f);
+        Vec3 p[3];
+        for (int k = 0; k < 3; ++k) {
+            p[k] = mesh.vertices[indices[k]].position;
+            p[k].y *= tall;
+        }
+        const Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
+        const float x = std::abs(n.x);
+        const float z = std::abs(n.z);
+        if (std::abs(n.y) >= std::max(x, z)) {
+            return;
+        }
+        for (int k = 0; k < 3; ++k) {
+            tri[k].uv = {(x > z ? p[k].z : p[k].x) * uvScale.x, -p[k].y * uvScale.y};
+        }
+    }
+
+    /// The scene's light on a particle, as in particle_scene.frag but without
+    /// shadows and for all of it at once.
+    [[nodiscard]] Vec3 lightOnParticle(const Frame3D& frame, Vec3 position) const {
+        const Vec3 n = normalize(frame.view.eye - position);
+        const auto wrapped = [](float ndl) { return std::max(ndl + 0.5f, 0.0f) / 2.25f; };
+        const Color& a = frame.view.ambient;
+        Vec3 light = m_environment != nullptr ? irradianceAt(m_environment->irradiance, n) *
+                                                    frame.view.environmentIntensity
+                                              : Vec3{a.r, a.g, a.b} * (0.65f + 0.35f * n.y);
+        const SunLight& sun = frame.sun;
+        light += Vec3{sun.color.r, sun.color.g, sun.color.b} *
+                 (sun.intensity * wrapped(-dot(n, sun.direction)));
+        for (const LocalLight3D& p : frame.lights) {
+            const Vec3 toLight = p.position - position;
+            const float d = length(toLight);
+            if (d >= p.range || d <= 1e-4f) {
+                continue;
+            }
+            const float fade = 1.0f - d / p.range;
+            light += Vec3{p.color.r, p.color.g, p.color.b} *
+                     (p.intensity * fade * fade * spotFactor(p, toLight / d) *
+                      wrapped(dot(n, toLight / d)));
+        }
+        return light;
     }
 
     /// Scattered copies, without wind, and each lit as one piece facing up.
@@ -461,6 +514,9 @@ private:
                     return;
                 }
                 Vec3 lit = Vec3{p.color.r, p.color.g, p.color.b} * batch.emissive;
+                if (batch.lighting > 0.0f) {
+                    lit = lerp(lit, mul(lit, lightOnParticle(frame, p.position)), batch.lighting);
+                }
                 float alpha = p.color.a;
                 if (view.fogDensity > 0.0f) {
                     const float visibility =

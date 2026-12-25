@@ -191,6 +191,8 @@ struct Model {
 /// exposure and tone mapping only.
 struct PostProcess3D {
     enum class Tonemap { None, Neutral, Aces, Reinhard };
+    /// What happens to jagged edges in the finished image. FXAA blurs along them; it
+    /// also finds those that `msaa` cannot, such as the rims of very bright things.
     enum class Antialiasing { None, Fxaa };
 
     /// Multiplies the scene's light before tone mapping (2 is one stop brighter).
@@ -208,6 +210,9 @@ struct PostProcess3D {
     /// How far, in meters, occluders count.
     float aoRadius = 0.5f;
     Antialiasing antialiasing = Antialiasing::Fxaa;
+    /// Samples per pixel along the edges of triangles: 1, 2, 4, or 8 (or as many
+    /// as the GPU can take). Smooths them, and keeps thin lines whole.
+    int msaa = 4;
 };
 
 /// Camera and environment for one frame.
@@ -310,6 +315,9 @@ struct Material3D {
     /// whose u is the layer's opacity. Layer 0 is opaque; higher ones blend over
     /// lower ones drawn with the same vertices. -1 for everything else.
     int groundLayer = -1;
+    /// Ground: lays textures on steep slopes from the side, so that they do not
+    /// stretch down cliffs.
+    bool groundSides = true;
     /// Set for liquids, which use `color` (deep liquid's), `emissive`, `roughness`, and
     /// `specular` besides, and no textures. Drawn after everything opaque.
     std::optional<Liquid3D> liquid;
@@ -335,6 +343,7 @@ struct Surface3D {
     PbrFactors pbr;
     Vec2 uvScale{1.0f, 1.0f};
     int groundLayer = -1;
+    bool groundSides = true;
     std::optional<Liquid3D> liquid;
 
     [[nodiscard]] bool operator<(const Surface3D& other) const;

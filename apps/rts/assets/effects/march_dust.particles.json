@@ -36,5 +36,6 @@
   "sizeOverLife": [
     0.5,
     1.6
-  ]
+  ],
+  "lighting": 1
 }

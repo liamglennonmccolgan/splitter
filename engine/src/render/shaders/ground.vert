@@ -1,5 +1,5 @@
-// Lit vertex shader for terrain: mesh.vert, but textures are laid on the ground
-// from above by the mesh's own x and z, and the texture coordinate's u is the
+// Lit vertex shader for terrain: mesh.vert, but textures are laid on the ground by
+// the mesh's own position (see ground.frag), and the texture coordinate's u is the
 // opacity of the layer being drawn. Every layer of a tile runs through here with
 // the same positions, so their depths match exactly.
 #version 450
@@ -23,6 +23,8 @@ layout(location = 1) out vec3 outNormal;
 layout(location = 2) out vec2 outUV;
 layout(location = 3) out vec4 outColor;
 layout(location = 4) out vec4 outLightPosition;
+layout(location = 5) out vec3 outGroundPosition;
+layout(location = 6) out vec3 outGroundNormal;
 
 invariant gl_Position;
 
@@ -33,6 +35,10 @@ void main() {
     outWorldPosition = world.xyz;
     outNormal = normalMatrix * inNormal;
     outUV = inPosition.xz;
+    // Heights in the meters that x and z are in, if the terrain is stretched upward.
+    float tall = length(model[1].xyz) / max(length(model[0].xyz), 1e-6);
+    outGroundPosition = inPosition * vec3(1.0, tall, 1.0);
+    outGroundNormal = inNormal / vec3(1.0, max(tall, 1e-6), 1.0);
     outColor = inColor * vec4(1.0, 1.0, 1.0, inUV.x);
     outLightPosition = frame.lightViewProjection * world;
     gl_Position = frame.viewProjection * world;

@@ -38,6 +38,9 @@ struct Terrain {
     std::string holes = "holes";
     /// How fine distant ground is. 2 keeps full detail about twice as far away.
     float detail = 1.0f;
+    /// Lays textures on steep ground from the side. Off, all are laid on from
+    /// above, which stretches them down cliffs.
+    bool cliffTextures = true;
 };
 
 /// Covers part of a terrain with the material of this entity's MeshRenderer.

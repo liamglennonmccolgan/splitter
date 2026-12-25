@@ -415,8 +415,9 @@ bool Surface3D::operator<(const Surface3D& o) const {
         return std::tie(s.texture, s.normalTexture, s.metallicRoughnessTexture, s.occlusionTexture,
                         s.emissiveTexture, s.unlit, s.specular, s.pbr.metallic, s.pbr.roughness,
                         s.pbr.emissive.x, s.pbr.emissive.y, s.pbr.emissive.z, s.pbr.normalScale,
-                        s.pbr.occlusionStrength, s.pbr.alphaCutoff, s.pbr.twoSided, s.uvScale.x,
-                        s.uvScale.y, s.groundLayer, s.liquid);
+                        s.pbr.occlusionStrength, s.pbr.alphaCutoff, s.pbr.twoSided,
+                        s.pbr.clampTexture, s.uvScale.x, s.uvScale.y, s.groundLayer, s.groundSides,
+                        s.liquid);
     };
     return key(*this) < key(o);
 }
@@ -446,6 +447,7 @@ Surface3D surfaceOf(const Material3D& m) {
     s.pbr.twoSided = m.twoSided;
     s.uvScale = m.uvScale;
     s.groundLayer = m.groundLayer;
+    s.groundSides = m.groundSides;
     s.liquid = m.liquid;
     return s;
 }
@@ -704,6 +706,7 @@ Batch3D Renderer3D::shadowBatch(const Draw& draw) {
         batch.surface.texture = draw.surface.texture;
         batch.surface.uvScale = draw.surface.uvScale;
         batch.surface.pbr.alphaCutoff = draw.surface.pbr.alphaCutoff;
+        batch.surface.pbr.clampTexture = draw.surface.pbr.clampTexture;
     }
     return batch;
 }

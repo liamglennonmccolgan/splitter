@@ -484,7 +484,8 @@ Lighting is computed in linear color, tone mapped, and gamma-encoded at the
 end; textures and colors people pick (clear color, sky colors) are treated as
 sRGB. A material can cut itself away where its texture's alpha is below
 `alphaCutoff` (leaves, wire fences; shadows too) and be seen from both sides
-(`twoSided`); glTF's `MASK` and `doubleSided` set these. Transparent objects (color alpha below 1) are drawn after
+(`twoSided`); glTF's `MASK` and `doubleSided` set these. A glTF
+base color texture that asks not to repeat (clamp to edge) does not. Transparent objects (color alpha below 1) are drawn after
 opaque ones, blended, without sorting between them.
 
 **Materials.** Surfaces use the metallic-roughness PBR model of glTF 2.0:
@@ -527,10 +528,23 @@ the FPS sample's tile maps.
   threshold), screen-space ambient occlusion (a depth prepass, 16 samples at
   half resolution, blurred, applied to ambient light only), and FXAA. Each
   pass is skipped when its strength is 0.
+- *Smooth edges*: `PostProcess.msaa` is how many samples a pixel has along the edges
+  of triangles (4 by default; 1 turns it off; 8, or whatever less the GPU can do). It
+  keeps lines thinner than a pixel whole, which FXAA cannot do because the missing pieces
+  were never drawn. FXAA stays on by default beside it, for what multisampling misses:
+  the rims of things much brighter than white, since SDL averages the samples before
+  tone mapping. Holes cut by `alphaCutoff` get smooth edges too (alpha to coverage).
+  - The scene pass draws into multisampled targets, which SDL resolves into the
+    ordinary HDR one; every later pass is unchanged. Pipelines depend on the sample
+    count, so each count's set (`ScenePipelines`) is made the first time it is used.
+  - Shaders cannot read SDL's multisampled textures. What needs the scene's depth
+    (liquids, soft particles, collisions of particles on the GPU) reads
+    `sampledDepth()`: with multisampling that is the ambient occlusion prepass, plus
+    whatever ambient occlusion leaves out, drawn only when somebody asks.
 - The software backend (and so the web build) applies exposure and tone
   mapping per vertex, lights with spot cones and sky light, and fills the
   background with the sky's color; it draws no shadows, sky image, bloom,
-  ambient occlusion, or FXAA.
+  ambient occlusion, multisampling, or FXAA.
 
 **Particles** (`render/Particles.hpp`). An effect is a plain JSON file
 (`*.particles.json`) describing emission (a `rate` per second, a
@@ -557,6 +571,16 @@ hot-reloads it without losing live particles.
   writing depth, alpha-blended (sorted far to near) or additive, faded by
   fog, so bloom and tone mapping apply. The software backend turns them into
   triangles sorted with the scene's.
+- *Soft* (3D): `softness` (0.5 by default) fades a particle out over that many times its
+  own size before it runs into something solid or a liquid, in place of the straight line
+  where its square would be cut. Counting in sizes lets one number suit sparks and smoke.
+  0 cuts. It costs one pass over the screen when any effect in sight uses it.
+- *Lit* (3D): `lighting` from 0 (the default: colors as they are) to 1 (lit by
+  the sky, the sun, lamps, and their shadows, as smoke, dust, and splashes should be; fire
+  and sparks should not). Each square is shaded as a ball that lets some light through,
+  with one shadow lookup per light (`particle_scene.frag`).
+- The software backend lights each particle as a whole, without shadows, and has no
+  soft ones.
 - *2D*: particles become screen triangles through
   `Renderer2D::drawScreenGeometry` (which now takes an `additive` flag), at
   the emitter's `layer` or the effect's.
@@ -585,8 +609,7 @@ hot-reloads it without losing live particles.
     collisions in 2D always run on the CPU, since there is no depth to hit.
   - `tools/compile_shaders.py` compiles `.comp` files twice, because Metal
     numbers buffers differently (`particles.glsl`).
-- Not yet: soft particles (fading where they meet surfaces),
-  lit particles, sub-emitters, trails/ribbons, and an effect editor panel
+- Not yet: sub-emitters, trails/ribbons, and an effect editor panel
   beyond the inspector (effects are edited as JSON, with hot reload).
 
 **Clip regions.** `Renderer3D::addClipRegion(planes)` registers up to
@@ -1330,8 +1353,11 @@ around each tile hides the cracks between steps, and tiles with holes stay at
 full detail. A layer is another mesh of the same vertices whose opacity is the
 layer's strength, blended over the ones below at exactly the same depth (the
 vertex shader's position is `invariant`); layers under one that covers the whole
-tile are skipped. Textures are laid on from above, repeating every meter times
-`uvScale`. Foliage is one buffer of instances for each tile that stays on the GPU
+tile are skipped. Textures repeat every meter times `uvScale`. They are laid on from
+above and, where the ground is steep, from the sides, blended by which way it faces
+(triplanar mapping, `ground.frag`), so cliffs do not stretch them. Level ground reads
+each texture once. `Terrain::cliffTextures` off lays everything from above. The software
+backend picks one side for each triangle. Foliage is one buffer of instances for each tile that stays on the GPU
 (`Renderer3D::createInstances`, `drawScattered`) and is drawn with one call. The
 vertex shader bends copies in the wind (`Environment.wind`, `Foliage::sway`) and
 shrinks them away over the last fifth of `drawDistance`.
@@ -1343,8 +1369,7 @@ tiles in place and wakes the bodies on them. Rays are also tested against
 triangles through, and a click there would be lost. Solid foliage is a compound of
 scaled copies of the entity's collider, also by tile.
 
-**Limits.** Steep cliffs stretch their texture, since it comes from above.
-Terrain edits are not sent over the network. A `Terrain` on a dynamic `RigidBody`
+**Limits.** Terrain edits are not sent over the network. A `Terrain` on a dynamic `RigidBody`
 is still a triangle surface, so it collides with solid shapes but not with other
 triangle meshes. Terrain is not drawn through hyperspace portals. Splines carry
 their own height, so a fence along one needs points that follow the ground.
@@ -1593,4 +1618,4 @@ All pinned in `cmake/Dependencies.cmake`.
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.
-8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures); faster scripting (number arrays between Lua and C++); particle effects editor; localization; Android, then iOS.
+8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++); particle effects editor; localization; Android, then iOS.

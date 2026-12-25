@@ -63,6 +63,7 @@ PostProcess3D postProcess3D(const PostProcess& post) {
     out.aoRadius = std::max(post.aoRadius, 0.01f);
     out.antialiasing = post.antialiasing == "none" ? PostProcess3D::Antialiasing::None
                                                    : PostProcess3D::Antialiasing::Fxaa;
+    out.msaa = std::clamp(post.msaa, 1, 8);
     return out;
 }
 

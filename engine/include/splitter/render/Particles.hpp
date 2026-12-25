@@ -127,6 +127,12 @@ struct ParticleEffect {
     Color tint;
     /// Brightness multiplier for 3D (above 1 makes particles bloom).
     float emissive = 1.0f;
+    /// 3D: how much the scene's lights and shadows matter, 0 to 1. Smoke, dust,
+    /// and splashes want 1; what glows by itself, such as fire and sparks, 0.
+    float lighting = 0.0f;
+    /// 3D: particles fade out this many times their size before they run into
+    /// something solid, instead of being cut off along a line. 0 cuts them off.
+    float softness = 0.5f;
     /// 2D draw order, as on Sprite (a ParticleEmitter's nonzero `layer` wins).
     int layer = 0;
 

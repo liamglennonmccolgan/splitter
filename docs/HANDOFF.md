@@ -12,14 +12,13 @@ gaps to the implementer's discretion.
    `GpuTimer` over if SDL gains them.
 2. Richer animation (blend spaces, layers and masks, morph targets; see
    [Skeletal animation](ARCHITECTURE.md#skeletal-animation)): done.
-3. Rendering quality: MSAA for jagged thin lines, soft and lit particles, terrain textures
-   that don't stretch on cliffs. **Next.**
-4. Faster scripting: number arrays passed straight between Lua and C++.
+3. Rendering quality (MSAA, soft and lit particles, terrain textures on cliffs): done.
+4. Faster scripting: number arrays passed straight between Lua and C++. **Next.**
 5. Particle effects editor.
 6. Localization.
 7. Android, then iOS.
 
-Updated 2026-12-24 for whoever picks up Splitter next (Codex, another agent,
+Updated 2026-12-25 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
 next, and how the owner (Liam) likes to work. Read `AGENTS.md` for the
 day-to-day rules and `docs/ARCHITECTURE.md` for the design; this file is the
@@ -156,8 +155,6 @@ from a Release build on a cloud CPU):
   prototype cut a 4x4 matrix call from 11.2 to 0.5 microseconds.
 - UI: tell scripts when a `UiDocument` hot-reloads. Scripts that cache what
   they last wrote otherwise leave the reloaded document showing its defaults.
-- Rendering (step 8, item 3): add multisample antialiasing (MSAA). FXAA is the only
-  antialiasing, and it leaves lines about two pixels wide jagged.
 - 4D shapes: split or clip edges that cross the 4D eye, which are now drawn
   straight through the shape. This applies to the `signedPerspective`
   projection, which is only in the unmerged Hypercube port.
@@ -183,7 +180,9 @@ Known flagged gaps left by step 5, any of which he might ask for:
   HDR skies are not compressed. Verified on Vulkan; ASTC only by unpacking.
 - Splines: no junctions between roads; `loop` on an open path teleports; a copy that anything
   moves, even a script that spins it, stops following its path.
-- Terrain: textures stretch on cliffs (laid on from above), layers blend by
+- Rendering: SDL averages multisampled pixels before tone mapping, so the rims of very
+  bright things rely on FXAA. Lit particles cast no shadows.
+- Terrain: layers blend by
   strength alone rather than by height, edits are not sent over the network,
   foliage grows only on terrain, and it is not drawn through hyperspace portals.
 - Fluids (Liam chose both free liquid and water surfaces): simulated on the CPU, not
@@ -191,7 +190,7 @@ Known flagged gaps left by step 5, any of which he might ask for:
   no spray, and the web and software renderers show liquids as an even color.
 - Lighting: software and web paths get tonemapping, spot lights and sky
   light only (no point or spot shadows, bloom, SSAO).
-- Particles: no soft or lit particles, no sub-emitters or trails, no editor panel
+- Particles: no sub-emitters or trails, no editor panel
   for effects. On the GPU, world collisions hit only what the camera sees, and 2D ones
   stay on the CPU; the web has no GPU simulation. Speed on a real GPU, and
   Direct3D 12 and Metal in a window, are unverified.

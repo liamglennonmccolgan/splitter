@@ -1,5 +1,6 @@
-// What mesh.frag and liquid.frag share: the lights, their shadows, the sky, and
-// how surfaces reflect them.
+// What mesh.glsl, liquid.frag, and particle_scene.frag share: the lights, their
+// shadows, the sky, and how surfaces reflect them. Particles have no surface: they
+// define NO_SURFACE, and declare their own inputs.
 
 layout(set = 2, binding = 0) uniform sampler2D albedoTexture;
 layout(set = 2, binding = 1) uniform sampler2DShadow shadowMap;
@@ -30,7 +31,8 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 sky;           // rgb: the sky's color (linear), for reflections
     vec4 counts;        // x: number of lights; y: number of clip planes; z: alpha cutoff; w: 1 if two-sided
     vec4 environment;   // x: 1 with an environment map; y: its intensity; z: its last mip; w: 1 with SSAO
-    vec4 screen;        // xy: 1 / target size
+    vec4 screen;        // xy: 1 / target size; z: 1 if alpha says how much of a pixel is covered;
+                        // w: 1 if ground textures are laid on slopes from the side
     vec4 irradiance[9]; // rgb: spherical harmonics of diffuse ambient light
     vec4 lightPosition[kMaxLights];  // xyz: position; w: range
     vec4 lightColor[kMaxLights];     // rgb: color * intensity; w: first shadow view, or -1
@@ -40,20 +42,28 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 clipPlanes[kMaxClipPlanes]; // keep where dot(xyz, p) + w >= 0
 } lighting;
 
+#ifndef NO_SURFACE
 layout(location = 0) in vec3 inWorldPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUV;
 layout(location = 3) in vec4 inColor;
 layout(location = 4) in vec4 inLightPosition;
+#endif
+
+// Where to look in the sun's shadow map (xy), and how deep (z). False outside it.
+bool sunShadowPoint(vec4 lightPosition, out vec3 p) {
+    p = lightPosition.xyz / lightPosition.w;
+    p.xy = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    return p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0 && p.z <= 1.0;
+}
 
 // How much of the sun reaches a spot, given where it is in the shadow map.
 float sunShadow(vec3 normal, vec3 toSun, vec4 lightPosition) {
     if (lighting.sunDirection.w < 0.5) {
         return 1.0;
     }
-    vec3 p = lightPosition.xyz / lightPosition.w;
-    vec2 uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z > 1.0) {
+    vec3 p;
+    if (!sunShadowPoint(lightPosition, p)) {
         return 1.0;
     }
     // Steeper surfaces need more bias to avoid acne.
@@ -64,7 +74,7 @@ float sunShadow(vec3 normal, vec3 toSun, vec4 lightPosition) {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             // Level 0 explicitly: no derivatives, so it is legal inside branches.
-            sum += textureLod(shadowMap, vec3(uv + vec2(x, y) * texel, depth), 0.0);
+            sum += textureLod(shadowMap, vec3(p.xy + vec2(x, y) * texel, depth), 0.0);
         }
     }
     return sum / 9.0;
@@ -72,25 +82,35 @@ float sunShadow(vec3 normal, vec3 toSun, vec4 lightPosition) {
 
 const float kPi = 3.14159265;
 
-// Shadow from a point or spot light's tile in the atlas (tile = view index).
-float localShadow(int view, vec3 position) {
+// Where to look in the atlas for a shadow view's tile (tile = view index), and how
+// deep. False in front of or behind what the view covers.
+bool localShadowPoint(int view, vec3 position, out vec3 point) {
     vec4 c = lighting.shadowViews[view] * vec4(position, 1.0);
     vec3 p = c.xyz / c.w;
+    point = vec3(0.0);
     if (c.w <= 0.0 || p.z <= 0.0 || p.z >= 1.0) {
-        return 1.0;
+        return false;
     }
     vec2 uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    float texel = lighting.shadowParams.z;
-    float tileTexels = 1.0 / (texel * float(kAtlasTiles));
+    float tileTexels = 1.0 / (lighting.shadowParams.z * float(kAtlasTiles));
     // Keep the 3x3 filter inside the tile.
     uv = clamp(uv, vec2(1.5 / tileTexels), vec2(1.0 - 1.5 / tileTexels));
     vec2 origin = vec2(float(view % kAtlasTiles), float(view / kAtlasTiles));
-    vec2 atlas = (origin + uv) / float(kAtlasTiles);
-    float depth = p.z - 0.0002;
+    point = vec3((origin + uv) / float(kAtlasTiles), p.z - 0.0002);
+    return true;
+}
+
+// Shadow from a point or spot light.
+float localShadow(int view, vec3 position) {
+    vec3 p;
+    if (!localShadowPoint(view, position, p)) {
+        return 1.0;
+    }
+    float texel = lighting.shadowParams.z;
     float sum = 0.0;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            sum += textureLod(lightShadowMap, vec3(atlas + vec2(x, y) * texel, depth), 0.0);
+            sum += textureLod(lightShadowMap, vec3(p.xy + vec2(x, y) * texel, p.z), 0.0);
         }
     }
     return sum / 9.0;
@@ -204,15 +224,15 @@ vec3 reflection(vec3 direction) {
                smoothstep(-0.15, 0.25, direction.y));
 }
 
-// Point or spot light i at this fragment: its light, fading with distance and at the
-// edge of the cone, and shadowed. `l` is the way to it.
-vec3 localLight(int i, vec3 n, out vec3 l) {
+// Point or spot light i at this fragment, if nothing is in the way: how much of it
+// is left at this distance and this near the edge of its cone. `l` is the way to it.
+float localFalloff(int i, out vec3 l, out float dist) {
     vec3 toLight = lighting.lightPosition[i].xyz - inWorldPosition;
-    float dist = length(toLight);
+    dist = length(toLight);
     l = vec3(0.0);
     float range = lighting.lightPosition[i].w;
     if (dist >= range) {
-        return vec3(0.0);
+        return 0.0;
     }
     l = toLight / max(dist, 1e-4);
     float falloff = 1.0 - dist / range;
@@ -225,6 +245,14 @@ vec3 localLight(int i, vec3 n, out vec3 l) {
                        ? smoothstep(cosOuter, cosInner, cosAngle)
                        : step(cosOuter, cosAngle);
     }
+    return falloff;
+}
+
+#ifndef NO_SURFACE
+// Point or spot light i on this fragment's surface, shadowed. `l` is the way to it.
+vec3 localLight(int i, vec3 n, out vec3 l) {
+    float dist;
+    float falloff = localFalloff(i, l, dist);
     if (falloff <= 0.0 || dot(n, l) <= 0.0) {
         return vec3(0.0);
     }
@@ -237,6 +265,7 @@ vec3 localLight(int i, vec3 n, out vec3 l) {
     }
     return lighting.lightColor[i].rgb * falloff;
 }
+#endif
 
 vec3 withFog(vec3 color) {
     float density = lighting.fog.a;

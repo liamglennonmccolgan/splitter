@@ -135,7 +135,7 @@ void compareTimedPicture() {
         total += pass.ms;
     }
     CHECK(names == std::vector<std::string>{"Uploads", "Sun shadows", "Point and spot shadows",
-                                            "Ambient occlusion", "Scene", "Liquids",
+                                            "Ambient occlusion", "Scene depth", "Scene", "Liquids",
                                             "Particle drawing", "Bloom", "Tone mapping and FXAA"});
     CHECK(total > 0.0);
 
