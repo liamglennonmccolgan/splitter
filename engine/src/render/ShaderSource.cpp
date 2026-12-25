@@ -41,8 +41,8 @@ std::optional<ShaderCode> shaderCode(SDL_GPUDevice* device, const ShaderSource& 
 }
 
 SDL_GPUShader* makeShader(SDL_GPUDevice* device, const ShaderSource& source,
-                          SDL_GPUShaderStage stage, std::uint32_t samplers,
-                          std::uint32_t uniforms) {
+                          SDL_GPUShaderStage stage, std::uint32_t samplers, std::uint32_t uniforms,
+                          std::uint32_t storageBuffers) {
     const auto code =
         shaderCode(device, source, stage == SDL_GPU_SHADERSTAGE_VERTEX ? "vs_5_1" : "ps_5_1");
     if (!code) {
@@ -52,6 +52,7 @@ SDL_GPUShader* makeShader(SDL_GPUDevice* device, const ShaderSource& source,
     info.stage = stage;
     info.num_samplers = samplers;
     info.num_uniform_buffers = uniforms;
+    info.num_storage_buffers = storageBuffers;
     info.format = code->format;
     info.code = code->code;
     info.code_size = code->size;

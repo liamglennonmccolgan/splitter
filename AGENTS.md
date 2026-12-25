@@ -69,7 +69,10 @@ when they pass locally. Nothing reruns on main after a merge.
 - Animated characters are glTF models with skins and clips, played by an
   `Animator` (`anim.play` in Lua), or by an `AnimationStateMachine` running a
   `*.anim.json` graph (`anim.set`/`anim.trigger` from Lua) once there are more
-  than a couple of clips; things held or worn are child entities with a
+  than a couple of clips. Moving in all directions is a state with two `blendBy`
+  parameters; doing two things at once (run and aim, walk and wave, blink) is a
+  layer, not a combined clip. Faces are morph targets (`MorphTargets`,
+  `anim.morph`). Things held or worn are child entities with a
   `BoneAttachment`. Don't move bones or pick clips by hand each frame.
 - Sparks, smoke, dust, rain, explosions, and other effects are particle
   effects: a `*.particles.json` file in a game's `effects/` folder, played by a

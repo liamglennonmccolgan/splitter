@@ -43,7 +43,7 @@ constexpr const char* kScript = R"(
 local Robot = {}
 function Robot:start()
     local clips = anim.clips(self.entity)
-    assert(#clips == 3 and clips[1] == "idle", "clips")
+    assert(#clips == 9 and clips[1] == "idle", "clips")
     assert(anim.length(self.entity, "walk") == 1)
     assert(anim.length(self.entity) == 2) -- the clip playing: idle
     assert(anim.play(self.entity, "dance") == false)

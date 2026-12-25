@@ -440,9 +440,7 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
             if (lengthSquared(mr.offset) > 0.0f) {
                 matrix = matrix * Mat4::translation(mr.offset);
             }
-            const bool posed = model->rig &&
-                               (world.has<Animator>(e) || world.has<AnimationStateMachine>(e)) &&
-                               animatedPose(world, e, *model->rig, alpha, pose);
+            const bool posed = model->rig && animatedPose(world, e, *model->rig, alpha, pose);
             hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
         });
         drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);

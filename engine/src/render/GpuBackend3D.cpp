@@ -38,6 +38,7 @@ namespace {
 #include "render/shaders/generated/ground_vert.inl"
 #include "render/shaders/generated/liquid_frag.inl"
 #include "render/shaders/generated/mesh_frag.inl"
+#include "render/shaders/generated/mesh_morphed_vert.inl"
 #include "render/shaders/generated/mesh_skinned_vert.inl"
 #include "render/shaders/generated/mesh_vert.inl"
 #include "render/shaders/generated/post_frag.inl"
@@ -45,6 +46,7 @@ namespace {
 #include "render/shaders/generated/scene_depth_frag.inl"
 #include "render/shaders/generated/shadow_cutout_frag.inl"
 #include "render/shaders/generated/shadow_frag.inl"
+#include "render/shaders/generated/shadow_morphed_vert.inl"
 #include "render/shaders/generated/shadow_scatter_vert.inl"
 #include "render/shaders/generated/shadow_skinned_vert.inl"
 #include "render/shaders/generated/shadow_vert.inl"
@@ -63,6 +65,16 @@ constexpr std::uint32_t kAtlasSize =
 /// Vertex uniforms (mesh_skinned.vert `Skin`), std140.
 struct SkinUniforms {
     Mat4 joints[kMaxSkinJoints];
+};
+
+/// Vertex uniforms (morph.glsl `Morph`), std140.
+struct MorphUniforms {
+    /// How many targets are active, and the vertices per target.
+    std::uint32_t count = 0;
+    std::uint32_t vertices = 0;
+    std::uint32_t unused[2] = {};
+    /// Two targets each: number, weight, number, weight.
+    Vec4 targets[kMaxActiveMorphs / 2];
 };
 
 /// Vertex uniforms (mesh.vert and shadow.vert `Frame`), std140.
@@ -166,10 +178,29 @@ struct GpuEnvironment {
     std::array<Vec3, 9> irradiance{};
 };
 
+/// A mesh's morph targets as morph.glsl reads them.
+std::vector<float> packMorphs(const MeshData& mesh) {
+    std::vector<float> out;
+    out.reserve(mesh.morphs.size() * mesh.vertices.size() * 6);
+    for (const MorphTarget& target : mesh.morphs) {
+        for (std::size_t v = 0; v < mesh.vertices.size(); ++v) {
+            const Vec3 p = v < target.positions.size() ? target.positions[v] : Vec3{};
+            const Vec3 n = v < target.normals.size() ? target.normals[v] : Vec3{};
+            out.insert(out.end(), {p.x, p.y, p.z, n.x, n.y, n.z});
+        }
+    }
+    return out;
+}
+
 struct GpuMesh {
     SDL_GPUBuffer* vertices = nullptr;
-    /// Joint indices and weights, for skinned meshes only.
+    /// Joint indices and weights, for skinned and morphed meshes only.
     SDL_GPUBuffer* skin = nullptr;
+    /// Six floats (position and normal change) per vertex, target after target.
+    SDL_GPUBuffer* morphs = nullptr;
+    std::uint32_t vertexCount = 0;
+    /// The farthest each morph target moves a vertex.
+    std::vector<float> morphReach;
     SDL_GPUBuffer* indices = nullptr;
     std::uint32_t indexCount = 0;
 };
@@ -191,6 +222,9 @@ public:
             SDL_ReleaseGPUBuffer(m_device, mesh.indices);
             if (mesh.skin != nullptr) {
                 SDL_ReleaseGPUBuffer(m_device, mesh.skin);
+            }
+            if (mesh.morphs != nullptr) {
+                SDL_ReleaseGPUBuffer(m_device, mesh.morphs);
             }
         }
         for (auto& [id, texture] : m_textures) {
@@ -223,7 +257,7 @@ public:
         std::vector<SDL_GPUGraphicsPipeline*> pipelines{m_sky,       m_ssao,    m_aoBlur,
                                                         m_bloomDown, m_bloomUp, m_post,
                                                         m_fxaa,      m_liquid,  m_sceneDepth};
-        for (const PipelineSet* set : {&m_rigid, &m_skinned, &m_scattered, &m_ground}) {
+        for (const PipelineSet* set : {&m_rigid, &m_skinned, &m_morphed, &m_scattered, &m_ground}) {
             pipelines.insert(pipelines.end(),
                              {set->opaque, set->blended, set->shadow, set->depthOnly});
         }
@@ -285,9 +319,17 @@ public:
         const auto vbSize = static_cast<std::uint32_t>(data->vertices.size() * sizeof(Vertex3D));
         const auto ibSize =
             static_cast<std::uint32_t>(data->indices.size() * sizeof(std::uint32_t));
-        const bool skinned = data->skin.size() == data->vertices.size();
+        const bool morphed = !data->morphs.empty();
+        // Morphed meshes are drawn as skinned ones; a rigid one follows a single joint.
+        std::vector<SkinWeights> skin = data->skin;
+        if (morphed && skin.size() != data->vertices.size()) {
+            skin.assign(data->vertices.size(), SkinWeights{});
+        }
+        const bool skinned = skin.size() == data->vertices.size();
         const auto skinSize =
-            skinned ? static_cast<std::uint32_t>(data->skin.size() * sizeof(SkinWeights)) : 0u;
+            skinned ? static_cast<std::uint32_t>(skin.size() * sizeof(SkinWeights)) : 0u;
+        const std::vector<float> morphs = packMorphs(*data);
+        const auto morphSize = static_cast<std::uint32_t>(morphs.size() * sizeof(float));
         GpuMesh mesh;
         if (skinned) {
             mesh.skin = makeBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, skinSize);
@@ -295,6 +337,16 @@ public:
                 return false;
             }
         }
+        if (morphed) {
+            mesh.morphs = makeBuffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, morphSize);
+            if (mesh.morphs == nullptr) {
+                return false;
+            }
+            for (const MorphTarget& target : data->morphs) {
+                mesh.morphReach.push_back(target.reach);
+            }
+        }
+        mesh.vertexCount = static_cast<std::uint32_t>(data->vertices.size());
         mesh.vertices = makeBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, vbSize);
         mesh.indices = makeBuffer(SDL_GPU_BUFFERUSAGE_INDEX, ibSize);
         mesh.indexCount = static_cast<std::uint32_t>(data->indices.size());
@@ -303,7 +355,7 @@ public:
         }
         SDL_GPUTransferBufferCreateInfo info{};
         info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        info.size = vbSize + ibSize + skinSize;
+        info.size = vbSize + ibSize + skinSize + morphSize;
         SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(m_device, &info);
         if (transfer == nullptr) {
             return false;
@@ -313,7 +365,10 @@ public:
         std::memcpy(mapped, data->vertices.data(), vbSize);
         std::memcpy(mapped + vbSize, data->indices.data(), ibSize);
         if (skinned) {
-            std::memcpy(mapped + vbSize + ibSize, data->skin.data(), skinSize);
+            std::memcpy(mapped + vbSize + ibSize, skin.data(), skinSize);
+        }
+        if (morphed) {
+            std::memcpy(mapped + vbSize + ibSize + skinSize, morphs.data(), morphSize);
         }
         SDL_UnmapGPUTransferBuffer(m_device, transfer);
 
@@ -328,6 +383,11 @@ public:
         if (skinned) {
             src.offset = vbSize + ibSize;
             dst = {mesh.skin, 0, skinSize};
+            SDL_UploadToGPUBuffer(copy, &src, &dst, false);
+        }
+        if (morphed) {
+            src.offset = vbSize + ibSize + skinSize;
+            dst = {mesh.morphs, 0, morphSize};
             SDL_UploadToGPUBuffer(copy, &src, &dst, false);
         }
         SDL_EndGPUCopyPass(copy);
@@ -348,6 +408,9 @@ public:
         }
         if (it->second.skin != nullptr) {
             SDL_ReleaseGPUBuffer(m_device, it->second.skin);
+        }
+        if (it->second.morphs != nullptr) {
+            SDL_ReleaseGPUBuffer(m_device, it->second.morphs);
         }
         m_meshes.erase(it);
     }
@@ -572,8 +635,9 @@ private:
     }
 
     SDL_GPUShader* makeShader(const ShaderSource& source, SDL_GPUShaderStage stage,
-                              std::uint32_t samplers, std::uint32_t uniforms) {
-        return detail::makeShader(m_device, source, stage, samplers, uniforms);
+                              std::uint32_t samplers, std::uint32_t uniforms,
+                              std::uint32_t storageBuffers = 0) {
+        return detail::makeShader(m_device, source, stage, samplers, uniforms, storageBuffers);
     }
 
     /// The pipelines for one pair of vertex shaders.
@@ -589,14 +653,15 @@ private:
                    depthOnly != nullptr;
         }
     };
-    /// Rigid: mesh.vert. Skinned: with joints. Scattered: foliage, two-sided
+    /// Rigid: mesh.vert. Skinned: with joints. Morphed: with joints and morph
+    /// targets. Scattered: foliage, two-sided
     /// meshes, and textures with holes. Ground: terrain, whose blended pipeline
     /// lays one layer over another.
-    enum class Kind { Rigid, Skinned, Scattered, Ground };
+    enum class Kind { Rigid, Skinned, Morphed, Scattered, Ground };
 
     PipelineSet createPipelineSet(SDL_GPUShader* meshVert, SDL_GPUShader* meshFrag,
                                   SDL_GPUShader* shadowVert, SDL_GPUShader* shadowFrag, Kind kind) {
-        const bool skinned = kind == Kind::Skinned;
+        const bool skinned = kind == Kind::Skinned || kind == Kind::Morphed;
         const SDL_GPUCullMode cull =
             kind == Kind::Scattered ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK;
         // Slot 0: per-vertex mesh data. Slot 1: per-instance matrix and color.
@@ -733,6 +798,10 @@ private:
         };
         SDL_GPUShader* meshVert = vertex(SPLITTER_SHADER(kMeshVert), 1);
         SDL_GPUShader* skinnedVert = vertex(SPLITTER_SHADER(kMeshSkinnedVert), 2);
+        SDL_GPUShader* morphedVert =
+            makeShader(SPLITTER_SHADER(kMeshMorphedVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 3, 1);
+        SDL_GPUShader* morphedShadowVert =
+            makeShader(SPLITTER_SHADER(kShadowMorphedVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 3, 1);
         SDL_GPUShader* scatterVert = vertex(SPLITTER_SHADER(kScatterVert), 2);
         SDL_GPUShader* groundVert = vertex(SPLITTER_SHADER(kGroundVert), 1);
         SDL_GPUShader* meshFrag = fragment(SPLITTER_SHADER(kMeshFrag), 9, 1);
@@ -762,10 +831,13 @@ private:
         if (ok && !make(m_skinned, skinnedVert, skinnedShadowVert, shadowFrag, Kind::Skinned)) {
             log::warn("Skinned mesh pipelines unavailable; skinned models draw at rest");
         }
+        if (ok && !make(m_morphed, morphedVert, morphedShadowVert, shadowFrag, Kind::Morphed)) {
+            log::warn("Morphed mesh pipelines unavailable; morph targets have no effect");
+        }
         m_liquid = ok ? createLiquidPipeline(meshVert, liquidFrag) : nullptr;
-        for (SDL_GPUShader* sh :
-             {liquidFrag, meshVert, skinnedVert, scatterVert, groundVert, meshFrag, shadowVert,
-              skinnedShadowVert, scatterShadowVert, shadowFrag, cutoutFrag}) {
+        for (SDL_GPUShader* sh : {liquidFrag, meshVert, skinnedVert, morphedVert, morphedShadowVert,
+                                  scatterVert, groundVert, meshFrag, shadowVert, skinnedShadowVert,
+                                  scatterShadowVert, shadowFrag, cutoutFrag}) {
             if (sh != nullptr) {
                 SDL_ReleaseGPUShader(m_device, sh);
             }
@@ -1291,12 +1363,16 @@ private:
         }
     }
 
-    [[nodiscard]] Kind kindOf(const Batch3D& batch) const {
+    [[nodiscard]] Kind kindOf(const Frame3D& frame, const Batch3D& batch) const {
         if (batch.scatter >= 0) {
             return Kind::Scattered;
         }
         if (batch.palette >= 0 && m_skinned.complete()) {
             const auto it = m_meshes.find(batch.mesh);
+            if (it != m_meshes.end() && it->second.morphs != nullptr && m_morphed.complete() &&
+                !morphsOf(frame, batch).empty()) {
+                return Kind::Morphed;
+            }
             if (it != m_meshes.end() && it->second.skin != nullptr) {
                 return Kind::Skinned;
             }
@@ -1315,12 +1391,57 @@ private:
 
     enum class Pass { Color, Shadow, Depth };
 
+    /// The weights of the batch's morph targets, or none.
+    [[nodiscard]] static const std::vector<float>& morphsOf(const Frame3D& frame,
+                                                            const Batch3D& batch) {
+        static const std::vector<float> none;
+        const auto i = static_cast<std::size_t>(batch.palette);
+        return batch.palette >= 0 && i < frame.morphs.size() ? frame.morphs[i] : none;
+    }
+
+    /// Gives the vertex shader a mesh's morph targets and which of them to add.
+    void bindMorphs(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const GpuMesh& mesh,
+                    const std::vector<float>& weights) {
+        std::vector<std::pair<std::uint32_t, float>> active;
+        for (std::size_t t = 0; t < weights.size() && t < mesh.morphReach.size(); ++t) {
+            if (weights[t] != 0.0f) {
+                active.emplace_back(static_cast<std::uint32_t>(t), weights[t]);
+            }
+        }
+        if (active.size() > kMaxActiveMorphs) {
+            const auto moves = [&](const auto& m) {
+                return std::abs(m.second) * mesh.morphReach[m.first];
+            };
+            std::partial_sort(
+                active.begin(), active.begin() + static_cast<std::ptrdiff_t>(kMaxActiveMorphs),
+                active.end(), [&](const auto& a, const auto& b) { return moves(a) > moves(b); });
+            active.resize(kMaxActiveMorphs);
+        }
+        MorphUniforms u;
+        u.count = static_cast<std::uint32_t>(active.size());
+        u.vertices = mesh.vertexCount;
+        for (std::size_t i = 0; i < active.size(); ++i) {
+            const auto number = static_cast<float>(active[i].first);
+            Vec4& pair = u.targets[i / 2];
+            if (i % 2 == 0) {
+                pair.x = number;
+                pair.y = active[i].second;
+            } else {
+                pair.z = number;
+                pair.w = active[i].second;
+            }
+        }
+        SDL_PushGPUVertexUniformData(cmd, 2, &u, sizeof(u));
+        SDL_BindGPUVertexStorageBuffers(pass, 0, &mesh.morphs, 1);
+    }
+
     /// Binds the batch's pipeline for a pass (if it changed), and what its vertex
     /// shader needs: joints, or how scattered copies are placed.
     void bindFor(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Frame3D& frame,
                  const Batch3D& batch, Pass purpose, SDL_GPUGraphicsPipeline*& bound) {
-        const Kind kind = kindOf(batch);
+        const Kind kind = kindOf(frame, batch);
         const PipelineSet& set = kind == Kind::Skinned     ? m_skinned
+                                 : kind == Kind::Morphed   ? m_morphed
                                  : kind == Kind::Scattered ? m_scattered
                                  : kind == Kind::Ground    ? m_ground
                                                            : m_rigid;
@@ -1332,12 +1453,15 @@ private:
             SDL_BindGPUGraphicsPipeline(pass, pipeline);
             bound = pipeline;
         }
-        if (kind == Kind::Skinned) {
+        if (kind == Kind::Skinned || kind == Kind::Morphed) {
             const auto& palette = frame.palettes[static_cast<std::size_t>(batch.palette)];
             const std::size_t count = std::min(palette.size(), kMaxSkinJoints);
             std::copy(palette.begin(), palette.begin() + static_cast<std::ptrdiff_t>(count),
                       m_skinUniforms.joints);
             SDL_PushGPUVertexUniformData(cmd, 1, &m_skinUniforms, sizeof(m_skinUniforms));
+            if (kind == Kind::Morphed) {
+                bindMorphs(cmd, pass, m_meshes.at(batch.mesh), morphsOf(frame, batch));
+            }
         } else if (kind == Kind::Scattered) {
             const Vec3 eye = frame.view.eye;
             ScatterUniforms u{Mat4::identity(), {1.0f, 1.0f, 1.0f, 1.0f}, {}, {}, {}};
@@ -1386,7 +1510,9 @@ private:
         const GpuMesh& mesh = it->second;
         const SDL_GPUBufferBinding vertexBuffers[3] = {
             {mesh.vertices, 0}, instances, {mesh.skin, 0}};
-        SDL_BindGPUVertexBuffers(pass, 0, vertexBuffers, kindOf(batch) == Kind::Skinned ? 3 : 2);
+        const Kind kind = kindOf(frame, batch);
+        const bool skinned = kind == Kind::Skinned || kind == Kind::Morphed;
+        SDL_BindGPUVertexBuffers(pass, 0, vertexBuffers, skinned ? 3 : 2);
         const SDL_GPUBufferBinding indices{mesh.indices, 0};
         SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         SDL_DrawGPUIndexedPrimitives(pass, mesh.indexCount, count, 0, 0, 0);
@@ -1820,6 +1946,7 @@ private:
     SDL_GPUTextureFormat m_depthFormat = SDL_GPU_TEXTUREFORMAT_INVALID;
     PipelineSet m_rigid;
     PipelineSet m_skinned;
+    PipelineSet m_morphed;
     PipelineSet m_scattered;
     PipelineSet m_ground;
     SDL_GPUGraphicsPipeline* m_sky = nullptr;

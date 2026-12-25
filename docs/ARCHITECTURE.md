@@ -381,11 +381,12 @@ wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `ndim` (see
 `world.spawnPrefab`, `input.captureMouse`, `ui`
 (rect, text, measureText, size: screen rectangles and text for a HUD, drawn
 until the next step; and the document functions in "Game UI"), and in 3D games `camera` (ray, pickGround,
-toScreen) and `anim` (play, clips, length, bone, set, trigger, get, state; see "Skeletal animation"). Every game gets `physics` (raycast, overlap, impulse, gravity,
+toScreen) and `anim` (play, clips, length, bone, set, trigger, get, state, morph, morphs; see "Skeletal animation"). Every game gets `physics` (raycast, overlap, impulse, gravity,
 setGravity), taking {x, y} vectors in 2D games and {x, y, z} in 3D. A script whose entity starts touching another body, or enters a
 trigger, gets `self:onContact(other)`. A clip that ends without looping calls
 `self:onAnimationEnd({clip = name})` (with `state` for state machines), and a state machine that
-changes state calls `self:onAnimationState({state = new, previous = old})`. An
+changes state calls `self:onAnimationState({state = new, previous = old})`; both have a `layer`
+name when it happened in a layer. An
 entity that reaches the end of its spline gets `self:onSplineEnd({spline = name})`
 (see "Splines" for these and the `spline` functions). Kits add their own (the platformer kit adds
 `platformer.overlaps`).
@@ -622,8 +623,9 @@ keeps only its own pose, so a hundred walkers cost one rig.
   reports clips that ended without looping (`onAnimationEnd` in Lua).
   Rendering samples between the last two steps, like transforms, so motion is
   smooth at any frame rate. Translation, rotation (slerp), and scale channels
-  with step, linear, and cubic spline keys are supported; morph targets are not
-  yet. Scripts call `anim.play(e, "walk", {blend = 0.2, speed = 1, loop = true})`,
+  with step, linear, and cubic spline keys are supported, and so are the weights of
+  morph targets. A bone that only one of two blended clips moves fades to or
+  from its place at rest. Scripts call `anim.play(e, "walk", {blend = 0.2, speed = 1, loop = true})`,
   which keeps a clip that is already playing, so it can run every frame.
 - **Skinning.** Skinned parts are kept in bind space. The GPU backend skins in
   the vertex shader (`mesh_skinned.vert`, `shadow_skinned.vert`) from a palette
@@ -639,22 +641,63 @@ keeps only its own pose, so a hundred walkers cost one rig.
 - **State machines.** For anything past a clip or two, an
   `AnimationStateMachine` (`graph`, `state`, `speed`) runs a graph file
   (`*.anim.json`, plain JSON) in place of an Animator. The file declares
-  parameters (numbers, booleans, triggers), states (one clip, or clips placed
-  along a parameter with `blendBy`, blended two at a time with their cycles in
-  step so feet stay in time; `speedBy` scales playback by a parameter), and
+  parameters (numbers, booleans, triggers), states (one clip, or a blend space
+  of several; `speedBy` scales playback by a parameter), and
   transitions (`from` a state or any, `to`, `when` conditions on parameters,
   `exitTime` or `atEnd`, `blend` seconds). The first transition whose
   conditions hold fires each step; triggers stay set until a transition uses
-  them. Two parameters are built in and need no script: `$speed` and
-  `$verticalSpeed`, measured from the entity's movement, so a character moved
-  by navigation, physics, or a script walks and idles by itself. Scripts call
+  them. Some parameters are built in and need no script: `$speed`,
+  `$verticalSpeed`, `$forwardSpeed` and `$rightSpeed` (along the way the entity
+  faces and to its right, negative the other way), and `$turnSpeed` (degrees per
+  second, positive to the left). They are measured from the entity's movement,
+  so a character moved by navigation, physics, the network, or a script walks and
+  idles by itself, and averaged over the component's `smoothing` seconds (0.1).
+  Scripts call
   `anim.set`, `anim.trigger`, `anim.get`, and `anim.state`; setting the
   component's `state` (or `anim.play(e, state)`) jumps to a state. Graph files
   hot-reload, keeping parameter values by name. The current state is saved
-  with the scene; parameter values are not (scripts own them).
+  with the scene; parameter values and the layers' states are not (scripts own them).
+- **Blend spaces.** A state with several `clips` and a `blendBy` parameter places
+  each clip `at` a value of it and blends the two nearest. With a list of
+  parameters, `at` is a list too:
+  `"blendBy": ["$rightSpeed", "$forwardSpeed"]` and `{"clip": "strafe", "at": [2, 0]}`.
+  The clips may sit anywhere, on any number of axes. Their cycles stay in step so
+  feet stay in time, and a clip with a negative `speed` plays backwards, so one
+  strafe and one walk cover all directions. With two or more parameters the
+  shares come from gradient bands (see `motionWeights`), which need no
+  triangulation and never jump. On an axis, the outermost clips hold beyond their
+  place.
+- **Layers.** `layers` play more states at the same time, in the file's order
+  over the graph's own: legs run while the arms aim, and a recoil comes on top.
+  Each layer has its own `states`, `start`, and `transitions`, and shares the
+  parameters (a trigger can start something in several layers in one step). A layer
+  replaces only the bones its clips move, so a wave needs no mask; a state
+  without a clip (`"none": {}`) lets everything below show. `mask` limits it to
+  some bones and all below them: `["spine", "!head"]`, or weights
+  `{"spine": 0.5, "arm.R": 1}`, inline or by a name from the file's `masks`.
+  `"additive": true` adds how its clips differ from `relativeTo` instead of
+  replacing: `"rest"` (the default), `"start"` (each clip's own first frame), or
+  a clip's name, as for an aim up and down around `"aim"`. `weight` (times the
+  parameter `weightBy`) sets how much of it shows, changing over `fade` seconds
+  (0.2 for true/false parameters, 0 for numbers). In Lua, `anim.play(e, state,
+  {layer = "gesture"})` and `anim.state(e, "gesture")` reach a layer. Names of
+  clips and bones that the model lacks are logged once.
+- **Morph targets** (blend shapes, for faces). A mesh's glTF targets load with
+  their names; clips can animate the weights, through states and layers like
+  bones. `MorphTargets` (`targets`, `weights`) holds chosen ones at a weight over
+  whatever plays, or on a model with no animation; in Lua, `anim.morph(e,
+  "smile", 0.8)`, and `false` lets go again. The Inspector shows a slider for each. A clip's weights
+  belong to the node that holds the mesh, all of its targets together: name that
+  node in a mask, and use an additive layer for a blink over other
+  expressions. The GPU backend reads the targets from a storage buffer in the
+  vertex shader (`morph.glsl`), up to 128 with a weight at once out of any number;
+  the software backend bends meshes on the CPU. A mesh with every weight at zero
+  costs what it did without targets; one that is bent is a draw of its own.
 - **Sample.** The village's hero and villagers are `models/robot.gltf`, a
-  13-joint robot with "idle", "walk", and "wave" clips, run by
-  `anims/robot.anim.json` (locomotion blended by `$speed`, a `wave` trigger). It is generated by
+  13-joint robot run by `anims/robot.anim.json` (locomotion blended by `$speed`,
+  a layer for waving while walking, and an additive one for blinking). In the
+  first-person sample it is the other player, run by `anims/fighter.anim.json`: a
+  blend space for the legs, and layers to aim, look up and down, and recoil. It is generated by
   `tools/make_robot_gltf.py`, so it is free to use and easy to change.
 
 ## N-dimensional geometry
@@ -1489,7 +1532,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
 4. `assets`: asset paths, handles, caches, hot reload.
    - `terrain`: `TerrainData`, its files and brushes, and `TerrainSystem`. It uses `assets`, `spline`, and `ecs`; drawing it is in `render`, colliding with it in `physics`.
    - `fluid`: liquids. The solvers and their meshes (`ParticleFluid`, `WaterGrid`, `FluidSurface`, `WaterSurface`) use only `core` and are built on their own, optimized even in Debug; `FluidSystem` runs the components. `physics` implements its `FluidSolids`, and drawing is in `render`.
-5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`), particles (`ParticleEmitter`, `ParticleSystem`), spline geometry (`SplineMesh`, `SplineShape2D`), 3D components.
+5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`, `MorphTargets`), particles (`ParticleEmitter`, `ParticleSystem`), spline geometry (`SplineMesh`, `SplineShape2D`), 3D components.
 6. `camera`, `physics`, `audio`, `script`: independent of each other.
 7. `nav`: navmesh, crowds, and tilemap paths. Reads physics colliders as level geometry.
 8. `scene`: serialization of worlds to and from JSON.
@@ -1550,3 +1593,4 @@ All pinned in `cmake/Dependencies.cmake`.
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.
+8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures); faster scripting (number arrays between Lua and C++); particle effects editor; localization; Android, then iOS.

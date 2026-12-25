@@ -3,7 +3,7 @@
 -- walls, the gate, and other walkers are steered around, and the mud patch
 -- (a NavArea that costs more to cross) is avoided when there is a way round.
 -- The robot's animation graph (anims/robot.anim.json) blends idle and walk by
--- how fast the hero moves; F pulls its "wave" trigger.
+-- how fast the hero moves; F pulls its "wave" trigger, also while walking.
 local Hero = {}
 
 local CLICK_RANGE = 500    -- meters along the camera ray

@@ -691,20 +691,20 @@ const Model* Game::animatedModel(Entity e) {
 void Game::bindAnimationScripts() {
     // anim.play(entity, clip [, options]): cross-fades to a clip; false if the model has none
     // by that name. Options: blend (seconds), speed, loop; each kept until changed again.
-    // With an AnimationStateMachine, anim.play(entity, state) goes to that state instead.
+    // With an AnimationStateMachine, anim.play(entity, state [, {layer = name}]) goes to that
+    // state instead, of the graph itself or of one of its layers.
     m_scripts->bind("anim", "play", [this](ScriptCall& call) {
         const Entity e = call.entity(1);
         const std::string clip = call.string(2);
         if (call.failed()) {
             return;
         }
-        if (auto* sm = m_world.get<AnimationStateMachine>(e)) {
-            const AnimationGraph* graph = animationGraphOf(m_world, *m_renderAssets3D, e);
-            const bool found = graph != nullptr && graph->state(clip) >= 0;
-            if (found) {
-                sm->state = clip;
+        if (m_world.has<AnimationStateMachine>(e)) {
+            const std::string layer = call.optString(3, "layer").value_or("");
+            if (!call.failed()) {
+                call.push(m_renderAssets3D &&
+                          playAnimationState(m_world, *m_renderAssets3D, e, clip, layer));
             }
-            call.push(found);
             return;
         }
         const Model* model = animatedModel(e);
@@ -816,13 +816,15 @@ void Game::bindAnimationScripts() {
             call.push(*value != 0.0f);
         }
     });
-    // anim.state(entity): the current state (or Animator clip) and how far through it is, 0 to 1.
+    // anim.state(entity [, layer]): the current state (or Animator clip) and how far through it
+    // is, 0 to 1. With a layer's name, that layer's state.
     m_scripts->bind("anim", "state", [this](ScriptCall& call) {
         const Entity e = call.entity(1);
+        const std::string layer = call.isNil(2) ? std::string() : call.string(2);
         if (call.failed() || !m_renderAssets3D) {
             return;
         }
-        if (const auto state = animationState(m_world, *m_renderAssets3D, e)) {
+        if (const auto state = animationState(m_world, *m_renderAssets3D, e, layer)) {
             call.push(std::string_view(state->first));
             call.push(static_cast<double>(state->second));
             return;
@@ -831,12 +833,71 @@ void Game::bindAnimationScripts() {
         const Model* model = animatedModel(e);
         const AnimationClip* clip =
             a != nullptr && model != nullptr ? model->rig->clip(a->clip) : nullptr;
-        if (clip == nullptr) {
+        if (clip == nullptr || !layer.empty()) {
             call.pushNil();
             return;
         }
         call.push(std::string_view(a->clip));
         call.push(static_cast<double>(clip->duration > 0.0f ? a->time / clip->duration : 0.0f));
+    });
+    // anim.morphs(entity): the names of the model's morph targets (blend shapes).
+    m_scripts->bind("anim", "morphs", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        json::Value names = json::Value::array();
+        if (const Model* model = call.failed() ? nullptr : animatedModel(e)) {
+            for (const ModelMorph& morph : model->rig->morphs) {
+                if (std::find(names.begin(), names.end(), morph.name) == names.end()) {
+                    names.push_back(morph.name);
+                }
+            }
+        }
+        call.pushJson(json::write(names));
+    });
+    // anim.morph(entity, name, weight): holds a morph target at a weight (0 to 1), whatever the
+    // animation does with it; false if the model has none by that name. A weight of false gives
+    // it back to the animation. anim.morph(entity, name): its weight in the current pose, or nil.
+    m_scripts->bind("anim", "morph", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        const std::string name = call.string(2);
+        const Model* model = call.failed() ? nullptr : animatedModel(e);
+        const auto value = call.isNil(3) ? std::nullopt : json::parse(call.json(3));
+        if (call.failed()) {
+            return;
+        }
+        std::size_t index = 0;
+        while (model != nullptr && index < model->rig->morphs.size() &&
+               model->rig->morphs[index].name != name) {
+            ++index;
+        }
+        const bool found = model != nullptr && index < model->rig->morphs.size();
+        if (!value) {
+            if (!found) {
+                call.pushNil();
+                return;
+            }
+            ModelPose pose;
+            if (!animatedPose(m_world, e, *model->rig, 1.0f, pose)) {
+                restPose(*model->rig, pose);
+            }
+            call.push(static_cast<double>(pose.morphs[index]));
+            return;
+        }
+        const bool release = value->is_boolean() && !value->get<bool>();
+        if (!release && !value->is_number()) {
+            call.fail("anim.morph: the weight must be a number, or false to let go");
+            return;
+        }
+        call.push(found);
+        if (!found) {
+            return;
+        }
+        if (!release && !m_world.has<MorphTargets>(e)) {
+            m_world.add<MorphTargets>(e);
+        }
+        if (auto* morphs = m_world.get<MorphTargets>(e)) {
+            setMorphTarget(*morphs, name,
+                           release ? std::nullopt : std::optional(value->get<float>()));
+        }
     });
     // anim.bone(entity, name): a bone's world position and rotation in the current pose.
     m_scripts->bind("anim", "bone", [this](ScriptCall& call) {
@@ -1231,10 +1292,17 @@ void Game::onFixedUpdate(double step) {
                 if (!event.state.empty()) {
                     fields.emplace_back("state", event.state);
                 }
+                if (!event.layer.empty()) {
+                    fields.emplace_back("layer", event.layer);
+                }
                 m_scripts->send(event.entity, "onAnimationEnd", fields);
             } else {
-                m_scripts->send(event.entity, "onAnimationState",
-                                {{"state", event.state}, {"previous", event.previous}});
+                std::vector<std::pair<std::string, std::string>> fields{
+                    {"state", event.state}, {"previous", event.previous}};
+                if (!event.layer.empty()) {
+                    fields.emplace_back("layer", event.layer);
+                }
+                m_scripts->send(event.entity, "onAnimationState", fields);
             }
         }
     }

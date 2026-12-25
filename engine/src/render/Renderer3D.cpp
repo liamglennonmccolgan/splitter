@@ -360,6 +360,7 @@ void Renderer3D::beginFrame(const View3D& view) {
     m_frame.scatters.clear();
     m_draws.clear();
     m_palettes.clear();
+    m_morphs.clear();
 }
 
 std::uint32_t Renderer3D::addClipRegion(std::vector<Plane> planes) {
@@ -509,6 +510,40 @@ void Renderer3D::drawScattered(const Model& model, const Instances3D& instances,
     }
 }
 
+namespace {
+
+/// The weight of each morph target of a part, or none if they are all zero.
+std::vector<float> morphWeights(const Model& model, const Model::Part& part,
+                                const ModelPose* pose) {
+    const std::size_t count = part.mesh.data().morphs.size();
+    if (count == 0 || !model.rig || part.node < 0) {
+        return {};
+    }
+    const std::vector<ModelMorph>& morphs = model.rig->morphs;
+    const auto first =
+        static_cast<std::size_t>(model.rig->nodes[static_cast<std::size_t>(part.node)].firstMorph);
+    if (first + count > morphs.size()) {
+        return {};
+    }
+    const bool posed = pose != nullptr && pose->morphs.size() == morphs.size();
+    std::vector<float> weights(count);
+    bool any = false;
+    for (std::size_t t = 0; t < count; ++t) {
+        weights[t] = posed ? pose->morphs[first + t] : morphs[first + t].weight;
+        any = any || weights[t] != 0.0f;
+    }
+    return any ? weights : std::vector<float>{};
+}
+
+/// A box with room for a mesh's vertices to move as far as its morph targets take them.
+Aabb grown(Aabb box, float reach) {
+    box.min -= Vec3{reach, reach, reach};
+    box.max += Vec3{reach, reach, reach};
+    return box;
+}
+
+} // namespace
+
 void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& material,
                       const ModelPose* pose) {
     const bool posed =
@@ -516,6 +551,11 @@ void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& m
     for (const Model::Part& part : model.parts) {
         const Surface3D surface = partSurface(model, part, material);
         const auto triangles = part.mesh.data().triangleCount();
+        std::vector<float> morphs = morphWeights(model, part, posed ? pose : nullptr);
+        float reach = 0.0f;
+        for (std::size_t t = 0; t < morphs.size(); ++t) {
+            reach += std::abs(morphs[t]) * part.mesh.data().morphs[t].reach;
+        }
         if (part.skin >= 0 && static_cast<std::size_t>(part.skin) < model.restPalettes.size()) {
             const auto skin = static_cast<std::size_t>(part.skin);
             std::vector<Mat4> palette;
@@ -528,18 +568,19 @@ void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& m
             Aabb bounds;
             for (std::size_t j = 0; j < palette.size() && j < part.jointBounds.size(); ++j) {
                 if (!part.jointBounds[j].empty()) {
-                    const Aabb moved = transformAabb(palette[j], part.jointBounds[j]);
+                    const Aabb moved = transformAabb(palette[j], grown(part.jointBounds[j], reach));
                     bounds.add(moved.min);
                     bounds.add(moved.max);
                 }
             }
             if (bounds.empty()) {
-                bounds = part.mesh.bounds();
+                bounds = grown(part.mesh.bounds(), reach);
             }
             if (palette.size() > kMaxSkinJoints) {
                 palette.assign(kMaxSkinJoints, Mat4::identity());
             }
             m_palettes.push_back(std::move(palette));
+            m_morphs.push_back(std::move(morphs));
             addDraw(part.mesh.id(), bounds, triangles, world, material, part.color, surface,
                     static_cast<int>(m_palettes.size() - 1));
             continue;
@@ -550,8 +591,15 @@ void Renderer3D::draw(const Model& model, const Mat4& world, const Material3D& m
             const auto n = static_cast<std::size_t>(part.node);
             partWorld = world * pose->world[n] * model.rig->restInverse[n];
         }
-        addDraw(part.mesh.id(), part.mesh.bounds(), triangles, partWorld, material, part.color,
-                surface);
+        int palette = -1;
+        if (!morphs.empty()) {
+            // Bent meshes are drawn like skinned ones, here with a joint that does nothing.
+            palette = static_cast<int>(m_palettes.size());
+            m_palettes.push_back({Mat4::identity()});
+            m_morphs.push_back(std::move(morphs));
+        }
+        addDraw(part.mesh.id(), grown(part.mesh.bounds(), reach), triangles, partWorld, material,
+                part.color, surface, palette);
     }
 }
 
@@ -690,6 +738,7 @@ void Renderer3D::endFrame() {
     // Main pass: visible draws grouped by mesh and material.
     // Skinned draws carry their own joints, so each is a batch (the palette is in the key).
     m_frame.palettes.clear();
+    m_frame.morphs.clear();
     std::map<int, int> paletteIndex; // draw palette -> frame palette
     auto framePalette = [&](int palette) {
         if (palette < 0) {
@@ -699,6 +748,7 @@ void Renderer3D::endFrame() {
             paletteIndex.try_emplace(palette, static_cast<int>(m_frame.palettes.size()));
         if (added) {
             m_frame.palettes.push_back(m_palettes[static_cast<std::size_t>(palette)]);
+            m_frame.morphs.push_back(m_morphs[static_cast<std::size_t>(palette)]);
         }
         return it->second;
     };

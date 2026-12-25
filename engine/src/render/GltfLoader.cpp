@@ -3,6 +3,7 @@
 #include <cgltf.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -183,6 +184,49 @@ bool readSkinWeights(const cgltf_primitive& prim, MeshData& mesh) {
     return true;
 }
 
+/// Reads a primitive's morph targets into `mesh.morphs`. `transform` is the
+/// one the mesh's vertices were moved by.
+void readMorphTargets(const cgltf_primitive& prim, const Mat4& transform, MeshData& mesh) {
+    const std::size_t count = mesh.vertices.size();
+    const Mat4 normalMatrix = transpose(inverse(transform));
+    // Unpacking, unlike reading one element, also handles sparse accessors, which
+    // exporters use here because most targets move few vertices.
+    const auto unpack = [&](const cgltf_accessor& accessor) {
+        std::vector<float> values;
+        if (accessor.type == cgltf_type_vec3 && accessor.count == count) {
+            values.resize(count * 3);
+            if (cgltf_accessor_unpack_floats(&accessor, values.data(), values.size()) == 0) {
+                values.clear();
+            }
+        }
+        return values;
+    };
+    for (cgltf_size t = 0; t < prim.targets_count; ++t) {
+        MorphTarget target;
+        target.positions.resize(count);
+        for (cgltf_size a = 0; a < prim.targets[t].attributes_count; ++a) {
+            const cgltf_attribute& attr = prim.targets[t].attributes[a];
+            if (attr.type == cgltf_attribute_type_position) {
+                const std::vector<float> values = unpack(*attr.data);
+                for (std::size_t v = 0; v * 3 < values.size(); ++v) {
+                    const Vec3 d = transformDirection(
+                        transform, {values[v * 3], values[v * 3 + 1], values[v * 3 + 2]});
+                    target.positions[v] = d;
+                    target.reach = std::max(target.reach, length(d));
+                }
+            } else if (attr.type == cgltf_attribute_type_normal) {
+                const std::vector<float> values = unpack(*attr.data);
+                target.normals.resize(values.size() / 3);
+                for (std::size_t v = 0; v * 3 < values.size(); ++v) {
+                    target.normals[v] = transformDirection(
+                        normalMatrix, {values[v * 3], values[v * 3 + 1], values[v * 3 + 2]});
+                }
+            }
+        }
+        mesh.morphs.push_back(std::move(target));
+    }
+}
+
 bool readPrimitive(const cgltf_primitive& prim, const Mat4& transform, ModelPart& part,
                    bool skinned = false) {
     if (prim.type != cgltf_primitive_type_triangles) {
@@ -253,10 +297,12 @@ bool readPrimitive(const cgltf_primitive& prim, const Mat4& transform, ModelPart
     }
     if (skinned && readSkinWeights(prim, local)) {
         local.computeBounds(); // bind space: the joints place it
+        readMorphTargets(prim, Mat4::identity(), local);
         part.mesh = std::move(local);
         return true;
     }
     part.mesh.append(local, transform);
+    readMorphTargets(prim, transform, part.mesh);
     return true;
 }
 
@@ -279,6 +325,30 @@ void restTransform(const cgltf_node& node, ModelNode& out) {
     }
 }
 
+/// Notes the names and rest weights of the morph targets on a node's mesh.
+void readMorphNames(const cgltf_node& node, int index, ModelNode& out, ModelRig& rig) {
+    if (node.mesh == nullptr || node.mesh->primitives_count == 0) {
+        return;
+    }
+    const cgltf_mesh& mesh = *node.mesh;
+    out.firstMorph = static_cast<int>(rig.morphs.size());
+    // Every primitive has the same targets, says glTF.
+    out.morphCount = static_cast<int>(mesh.primitives[0].targets_count);
+    for (cgltf_size t = 0; t < mesh.primitives[0].targets_count; ++t) {
+        ModelMorph morph;
+        morph.node = index;
+        morph.name = t < mesh.target_names_count && mesh.target_names[t] != nullptr
+                         ? std::string(mesh.target_names[t])
+                         : std::to_string(t);
+        if (t < node.weights_count) {
+            morph.weight = node.weights[t];
+        } else if (t < mesh.weights_count) {
+            morph.weight = mesh.weights[t];
+        }
+        rig.morphs.push_back(std::move(morph));
+    }
+}
+
 /// Copies the node tree, parents before children, and returns each glTF
 /// node's index in it.
 std::map<const cgltf_node*, int> readNodes(const cgltf_data& data, ModelRig& rig) {
@@ -298,6 +368,7 @@ std::map<const cgltf_node*, int> readNodes(const cgltf_data& data, ModelRig& rig
         }
         out.parent = node->parent != nullptr ? index.at(node->parent) : -1;
         restTransform(*node, out);
+        readMorphNames(*node, static_cast<int>(rig.nodes.size()), out, rig);
         index[node] = static_cast<int>(rig.nodes.size());
         rig.nodes.push_back(std::move(out));
         for (cgltf_size c = node->children_count; c > 0; --c) {
@@ -332,8 +403,13 @@ void readAnimations(const cgltf_data& data, const std::map<const cgltf_node*, in
             case cgltf_animation_path_type_scale:
                 out.path = AnimationChannel::Path::Scale;
                 break;
+            case cgltf_animation_path_type_weights:
+                out.path = AnimationChannel::Path::Weights;
+                width = static_cast<std::size_t>(
+                    rig.nodes[static_cast<std::size_t>(out.node)].morphCount);
+                break;
             default:
-                continue; // morph target weights are not supported
+                continue;
             }
             switch (ch.sampler->interpolation) {
             case cgltf_interpolation_type_step:
@@ -350,13 +426,20 @@ void readAnimations(const cgltf_data& data, const std::map<const cgltf_node*, in
             const cgltf_accessor* output = ch.sampler->output;
             out.times.resize(input->count);
             cgltf_accessor_unpack_floats(input, out.times.data(), input->count);
-            out.values.resize(output->count * width);
-            for (cgltf_size k = 0; k < output->count; ++k) {
-                cgltf_accessor_read_float(output, k, &out.values[k * width], width);
+            if (out.path == AnimationChannel::Path::Weights) {
+                // One number per element: every target's weight for the first key, then the next.
+                out.values.resize(output->count);
+                cgltf_accessor_unpack_floats(output, out.values.data(), output->count);
+            } else {
+                out.values.resize(output->count * width);
+                for (cgltf_size k = 0; k < output->count; ++k) {
+                    cgltf_accessor_read_float(output, k, &out.values[k * width], width);
+                }
             }
             const std::size_t perKey =
                 out.interpolation == AnimationChannel::Interpolation::CubicSpline ? 3 : 1;
-            if (out.times.empty() || out.values.size() != out.times.size() * width * perKey) {
+            if (out.times.empty() || width == 0 ||
+                out.values.size() != out.times.size() * width * perKey) {
                 continue;
             }
             clip.duration = std::max(clip.duration, out.times.back());
@@ -514,8 +597,18 @@ std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view asset
                     }
                 }
             }
-            model.bounds.add(placed.min);
-            model.bounds.add(placed.max);
+            // Weights at rest other than zero bend the mesh already.
+            const ModelNode& holder = rig.nodes[static_cast<std::size_t>(part.node)];
+            float reach = 0.0f;
+            for (std::size_t t = 0; t < part.mesh.morphs.size(); ++t) {
+                const auto m = static_cast<std::size_t>(holder.firstMorph) + t;
+                reach += m < rig.morphs.size()
+                             ? std::abs(rig.morphs[m].weight) * part.mesh.morphs[t].reach
+                             : 0.0f;
+            }
+            const Vec3 grow{reach, reach, reach};
+            model.bounds.add(placed.min - grow);
+            model.bounds.add(placed.max + grow);
             model.parts.push_back(std::move(part));
         }
     }

@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -27,6 +28,16 @@ struct SkinWeights {
     std::array<float, 4> weights{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
+/// One morph target (blend shape) of a mesh: how far each vertex moves at
+/// weight 1, in the same space as the mesh's vertices.
+struct MorphTarget {
+    std::vector<Vec3> positions;
+    /// Changes to the normals; empty if the target leaves them alone.
+    std::vector<Vec3> normals;
+    /// The farthest any vertex moves.
+    float reach = 0.0f;
+};
+
 /// An indexed triangle list. Triangles wind counter-clockwise when seen from
 /// the front, as in glTF.
 struct MeshData {
@@ -36,10 +47,13 @@ struct MeshData {
     /// For skinned meshes, one entry per vertex (indices into the model skin's
     /// joints); empty for rigid meshes. Skinned vertices are in bind space.
     std::vector<SkinWeights> skin;
+    /// Shapes the mesh can be bent toward, by weights set when it is drawn.
+    std::vector<MorphTarget> morphs;
 
     /// Recomputes `bounds` from the vertices.
     void computeBounds();
-    /// Appends another mesh, transformed by `transform`. Skin weights are dropped.
+    /// Appends another mesh, transformed by `transform`. Skin weights and
+    /// morph targets are dropped.
     void append(const MeshData& other, const Mat4& transform = Mat4::identity());
     [[nodiscard]] std::size_t triangleCount() const { return indices.size() / 3; }
 };

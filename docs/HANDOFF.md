@@ -5,9 +5,19 @@
 terrain and foliage tools (done), dynamic fluid physics (done), GPU particles (done). He left other
 gaps to the implementer's discretion.
 
-After step 7 came a profiler overlay (F3 or `--profile`, see
-[Profiling](ARCHITECTURE.md#profiling)). Its GPU times come from fences, because SDL's GPU
-API has no timestamp queries: switch `GpuTimer` over if SDL gains them.
+**Step 8 is under way**, in the order Liam approved on 2026-12-23:
+
+1. Profiler overlay (F3 or `--profile`, see [Profiling](ARCHITECTURE.md#profiling)): done.
+   Its GPU times come from fences, because SDL's GPU API has no timestamp queries: switch
+   `GpuTimer` over if SDL gains them.
+2. Richer animation (blend spaces, layers and masks, morph targets; see
+   [Skeletal animation](ARCHITECTURE.md#skeletal-animation)): done.
+3. Rendering quality: MSAA for jagged thin lines, soft and lit particles, terrain textures
+   that don't stretch on cliffs. **Next.**
+4. Faster scripting: number arrays passed straight between Lua and C++.
+5. Particle effects editor.
+6. Localization.
+7. Android, then iOS.
 
 Updated 2026-12-24 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
@@ -136,19 +146,17 @@ reverb, which completed the step.
 
 None of this has an order.
 
-- Finish Android and then add iOS support.
-- Add localization.
 - Explore console support once NDA SDKs are available.
 
 Engine items from the 2026-12-22 review of the Hypercube port (timings are
 from a Release build on a cloud CPU):
 
-- Scripting: pass number arrays between Lua and native functions directly
+- Scripting (step 8, item 4): pass number arrays between Lua and native functions directly
   instead of through JSON text (`ScriptCall::json` and `pushJson`). A
   prototype cut a 4x4 matrix call from 11.2 to 0.5 microseconds.
 - UI: tell scripts when a `UiDocument` hot-reloads. Scripts that cache what
   they last wrote otherwise leave the reloaded document showing its defaults.
-- Rendering: add multisample antialiasing (MSAA). FXAA is the only
+- Rendering (step 8, item 3): add multisample antialiasing (MSAA). FXAA is the only
   antialiasing, and it leaves lines about two pixels wide jagged.
 - 4D shapes: split or clip edges that cross the 4D eye, which are now drawn
   straight through the shape. This applies to the `signedPerspective`
@@ -164,9 +172,10 @@ Known flagged gaps left by step 5, any of which he might ask for:
   inside RmlUi.
 - Prefabs and saves: script state is saved only through `onSave`.
 - Skeletal animation: one draw per skinned mesh (no instancing), 128-joint
-  cap, no morph targets.
-- State machines: 1D blends only (no 2D blend spaces, layers or masks);
-  parameters aren't saved.
+  cap. Morphed and skinned parts are always one-sided. A transition that interrupts
+  another starts from the newer state alone.
+- State machines: parameters and layers' states aren't saved. No panel edits graphs. No
+  inverse kinematics (feet on slopes, hands on objects).
 - PBR: tangents derived in the shader (glTF TANGENT ignored); the software
   backend ignores texture maps.
 - Texture compression: 2D-only games without `"gpu": true` unpack to RGBA8 (`SDL_Renderer`

@@ -8,6 +8,7 @@
 
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/editor/EditorCamera.hpp>
+#include <splitter/render/Animation.hpp>
 
 #include <doctest/doctest.h>
 #include <imgui.h>
@@ -119,6 +120,33 @@ TEST_CASE("clicking in the scene view selects what is under the mouse") {
                        checked = true;
                    }},
               });
+    CHECK(checked);
+}
+
+TEST_CASE("the inspector draws morph target sliders and leaves the weights alone") {
+    const auto settings = GameSettings::load(test::sourceDir() + "/apps/crpg/assets");
+    REQUIRE(settings.has_value());
+    Game game(test::headlessConfig(*settings, 8), *settings);
+    bool checked = false;
+    EditorOptions options;
+    options.select = "hero";
+    test::runWithEditor(game,
+                        {
+                            {3,
+                             [&](Game& g, EditorState& ed) {
+                                 g.world().add<MorphTargets>(ed.selected());
+                                 setMorphTarget(*g.world().get<MorphTargets>(ed.selected()),
+                                                "surprise", 0.5f);
+                             }},
+                            {6,
+                             [&](Game& g, EditorState& ed) {
+                                 const auto& morphs = *g.world().get<MorphTargets>(ed.selected());
+                                 CHECK(heldMorphTarget(morphs, "surprise") == 0.5f);
+                                 CHECK_FALSE(heldMorphTarget(morphs, "blink").has_value());
+                                 checked = true;
+                             }},
+                        },
+                        options);
     CHECK(checked);
 }
 

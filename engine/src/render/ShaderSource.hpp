@@ -40,6 +40,7 @@ std::optional<ShaderCode> shaderCode(SDL_GPUDevice* device, const ShaderSource& 
 
 /// A vertex or fragment shader; nullptr (and a log) on failure.
 SDL_GPUShader* makeShader(SDL_GPUDevice* device, const ShaderSource& source,
-                          SDL_GPUShaderStage stage, std::uint32_t samplers, std::uint32_t uniforms);
+                          SDL_GPUShaderStage stage, std::uint32_t samplers, std::uint32_t uniforms,
+                          std::uint32_t storageBuffers = 0);
 
 } // namespace splitter::detail

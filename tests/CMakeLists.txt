@@ -48,6 +48,7 @@ add_executable(splitter_tests
     runtime/test_hierarchy_game.cpp
     runtime/test_animation_game.cpp
     runtime/test_animation_graph_game.cpp
+    runtime/test_animation_layers_game.cpp
     runtime/test_hyperspace_game.cpp
     runtime/test_spline_game.cpp
     runtime/test_terrain_game.cpp

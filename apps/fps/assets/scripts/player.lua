@@ -102,10 +102,38 @@ function Player:startNetwork()
     world.set(self.guest, "CharacterController", {})
   end
   -- Only draw the other player. The local camera sits inside its own body.
+  -- Its look (pitch and shots) comes in messages, the rest with Transform3D.
   self.other = client and self.entity or self.guest
   self.seats = {}
   self.timeout = 0
   self.cooldown = 0
+  self.shots = 0
+end
+
+-- The other player's body: a robot whose legs follow how it moves, while its
+-- arms aim and fire (anims/fighter.anim.json).
+function Player:showOther(visible)
+  if visible == world.has(self.other, "MeshRenderer") then
+    return
+  end
+  if visible then
+    world.set(self.other, "MeshRenderer", {mesh = "models/robot.gltf"})
+    world.set(self.other, "AnimationStateMachine", {graph = "anims/fighter.anim.json"})
+    self.gun = world.spawnPrefab("prefabs/gun.json")
+    world.setParent(self.gun, self.other, false)
+  else
+    world.destroy(self.gun)
+    world.remove(self.other, "AnimationStateMachine")
+    world.remove(self.other, "MeshRenderer")
+  end
+end
+
+-- Turns the other player's arms toward `pitch`, evening out what arrives in steps.
+function Player:aimOther(pitch, dt)
+  local now = anim.get(self.other, "pitch")
+  if now then
+    anim.set(self.other, "pitch", now + (pitch - now) * math.min(1, dt * 15))
+  end
 end
 
 local function bounded(value, limit)
@@ -117,8 +145,20 @@ function Player:networkStep(dt)
   local peers = net.peers()
   local peer = peers[1]
   if self.role == "client" then
-    local sender, seat = net.receive()
-    if sender then self.seat = seat end
+    while true do
+      local sender, message = net.receive()
+      if not sender then break end
+      if type(message) == "string" then
+        self.seat = message
+      elseif type(message) == "table" then
+        self.hostPitch = bounded(message.pitch, 1.55)
+        -- A count, so that a lost message does not lose a shot.
+        local shots = bounded(message.shots, math.huge)
+        if self.hostShots and shots > self.hostShots then anim.trigger(self.other, "fire") end
+        self.hostShots = shots
+      end
+    end
+    self:aimOther(self.hostPitch or 0, dt)
     if peer and self.seat == "playing" then
       local view = world.get(self.camera, "FirstPersonCamera")
       local fire, jump = input.pressed("fire"), input.pressed("jump")
@@ -165,21 +205,25 @@ function Player:networkStep(dt)
     local scale = speed / math.max(1, math.sqrt(x*x + z*z))
     local move = math3d.rotate(math3d.euler(0, yaw), {x = x*scale, y = 0, z = z*scale})
     world.set(self.guest, "CharacterController", {move = move, jump = jump})
+    world.set(self.guest, "Transform3D", {rotation = math3d.euler(0, yaw)})
+    self:aimOther(bounded(cmd.pitch, 1.55), dt)
+    -- The host's own body faces where its camera does, for the guests to see.
+    local view = world.get(self.camera, "FirstPersonCamera")
+    world.set(self.entity, "Transform3D", {rotation = math3d.euler(0, view.yaw)})
+    for _, id in ipairs(peers) do
+      net.send(id, {pitch = view.pitch, shots = self.shots})
+    end
     local p = world.get(self.guest, "Transform3D").position
     if p.y < FALL_LIMIT then
       world.set(self.guest, "Transform3D", {position = self.guestSpawn})
     elseif fire and self.cooldown <= 0 then
       self.cooldown = 0.1
+      anim.trigger(self.guest, "fire")
       self:shoot({position = {x = p.x, y = p.y + 1.6, z = p.z},
                   rotation = math3d.euler(bounded(cmd.pitch, 1.55), yaw)}, self.guest)
     end
   end
-  if peer and not world.has(self.other, "MeshRenderer") then
-    world.set(self.other, "MeshRenderer", {mesh = "capsule", offset = {x = 0, y = 0.9, z = 0},
-              color = {r = 0.1, g = 0.6, b = 0.95, a = 1}})
-  elseif not peer then
-    world.remove(self.other, "MeshRenderer")
-  end
+  self:showOther(peer ~= nil)
   local status = peer and (self.seat or "connected") or "waiting"
   ui.text(16, 16, self.role .. " / " .. status, {size = 18})
 end
@@ -188,7 +232,10 @@ function Player:update(dt)
   if self.role ~= "offline" then self:networkStep(dt) end
   if input.pressed("fire") then
     input.captureMouse(true)
-    if self.role ~= "client" then self:shoot() end
+    if self.role ~= "client" then
+      self.shots = (self.shots or 0) + 1
+      self:shoot()
+    end
   end
   if input.pressed("release") then
     input.captureMouse(false)

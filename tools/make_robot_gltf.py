@@ -3,10 +3,19 @@
 
     python3 tools/make_robot_gltf.py [output.gltf]
 
-The default output is apps/crpg/assets/models/robot.gltf. The robot is made of
+The default is the copy in each sample that uses it (apps/crpg and apps/fps,
+under assets/models/robot.gltf). The robot is made of
 boxes, each moved by one joint, except the torso, whose lower half follows the
-hips and upper half the spine, so it bends smoothly. It has three clips:
-"idle", "walk" (one stride per second), and "wave" (made to play once).
+hips and upper half the spine, so it bends smoothly. Its clips:
+
+  idle, walk, strafe   whole body; one stride per second, strafe steps right
+  wave                 one arm and the face, made to play once
+  aim                  arms held out in front (one pose)
+  aim_up, aim_down     the same, 60 degrees up and down (one pose each)
+  recoil               a kick through arms and spine, to add over the others
+  blink                every four seconds, to add over the others
+
+Its visor has two morph targets, "blink" and "surprise".
 It faces -Z, the engine's forward, with its feet at the origin.
 
 Everything is generated here, so the file is free to use and easy to change:
@@ -21,7 +30,7 @@ import struct
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT / "apps" / "crpg" / "assets" / "models" / "robot.gltf"
+DEFAULT_OUTS = [ROOT / "apps" / app / "assets" / "models" / "robot.gltf" for app in ("crpg", "fps")]
 
 # Joints: name, parent, rest translation relative to the parent.
 JOINTS = [
@@ -70,6 +79,16 @@ BOXES = [
 ]
 
 
+VISOR, ANTENNA = 2, 3  # indices in BOXES
+
+# Morph targets: name -> {box: how far one of its corners moves at weight 1}.
+MORPHS = {
+    "blink": {VISOR: lambda p: (0.0, (1.8 - p[1]) * 0.85, 0.0)},
+    "surprise": {VISOR: lambda p: (0.0, (p[1] - 1.8) * 0.9, 0.0),
+                 ANTENNA: lambda p: (0.0, 0.08 if p[1] > 2.0 else 0.0, 0.0)},
+}
+
+
 def quat_axis(axis, degrees):
     half = math.radians(degrees) / 2.0
     s = math.sin(half)
@@ -90,6 +109,7 @@ def quat_mul(a, b):
 X, Y, Z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 
 # Clips: name -> (duration, {joint: {"rotation": [(t, quat)], "translation": [(t, xyz)]}}).
+# The joint "robot" is the node with the mesh: its "weights" are [(t, (blink, surprise))].
 # Positive rotation about X tips a limb's lower end toward -Z (forward).
 
 
@@ -139,10 +159,62 @@ def wave():
         "arm.L": {"rotation": swing(Z, raise_arm)},
         "forearm.L": {"rotation": swing(Z, wag)},
         "head": {"rotation": swing(Y, [(0.0, 0), (0.3, -15), (1.2, -15), (1.5, 0)])},
+        "robot": {"weights": [(0.0, (0, 0)), (0.25, (0, 1)), (1.2, (0, 1)), (1.5, (0, 0))]},
     }
 
 
-CLIPS = [("idle", idle()), ("walk", walk()), ("wave", wave())]
+def strafe():
+    # Positive rotation about Z swings a leg's lower end to the right (+X).
+    lead = [(0.0, 0), (0.25, 20), (0.5, 4), (0.75, -8), (1.0, 0)]
+    trail = [(0.0, 0), (0.25, 8), (0.5, -4), (0.75, -20), (1.0, 0)]
+    lift = [(0.0, -5), (0.15, -40), (0.35, -5), (1.0, -5)]
+    lift_other = [(0.0, -5), (0.5, -5), (0.75, -40), (0.9, -5), (1.0, -5)]
+    bob = [(t, (0.0, 0.95 - 0.03 * math.sin(2 * math.pi * t) ** 2, 0.0)) for t in
+           [i / 8 for i in range(9)]]
+    arms = [(0.0, 8), (0.5, 14), (1.0, 8)]
+    return 1.0, {
+        "leg.R": {"rotation": swing(Z, lead)},
+        "leg.L": {"rotation": swing(Z, trail)},
+        "shin.R": {"rotation": swing(X, lift)},
+        "shin.L": {"rotation": swing(X, lift_other)},
+        "arm.R": {"rotation": swing(Z, arms)},
+        "arm.L": {"rotation": swing(Z, [(t, -d) for t, d in arms])},
+        "forearm.R": {"rotation": swing(X, [(0.0, 20), (1.0, 20)])},
+        "forearm.L": {"rotation": swing(X, [(0.0, 20), (1.0, 20)])},
+        "hips": {"translation": bob},
+        "spine": {"rotation": swing(X, [(0.0, 4), (1.0, 4)])},
+    }
+
+
+def aim(pitch):
+    """Both arms forward, hands together, looking `pitch` degrees up."""
+    def pose(q):
+        return {"rotation": [(0.0, q)]}
+    arms = 85 + 0.6 * pitch
+    return 0.0, {
+        "spine": pose(quat_axis(X, 0.4 * pitch)),
+        "head": pose(quat_axis(X, 0.6 * pitch)),
+        "arm.R": pose(quat_mul(quat_axis(Y, 14), quat_axis(X, arms))),
+        "arm.L": pose(quat_mul(quat_axis(Y, -42), quat_axis(X, arms))),
+        "forearm.R": pose(quat_axis(X, 5)),
+        "forearm.L": pose(quat_axis(X, 5)),
+    }
+
+
+def recoil():
+    def kick(degrees):
+        return {"rotation": swing(X, [(0.0, 0), (0.04, degrees), (0.25, 0)])}
+    return 0.25, {"arm.R": kick(16), "arm.L": kick(16), "spine": kick(5), "head": kick(-4)}
+
+
+def blink():
+    return 4.0, {"robot": {"weights": [(0.0, (0, 0)), (3.7, (0, 0)), (3.8, (1, 0)),
+                                       (3.87, (1, 0)), (4.0, (0, 0))]}}
+
+
+CLIPS = [("idle", idle()), ("walk", walk()), ("wave", wave()), ("strafe", strafe()),
+         ("aim", aim(0)), ("aim_up", aim(60)), ("aim_down", aim(-60)), ("recoil", recoil()),
+         ("blink", blink())]
 
 
 class Buffer:
@@ -167,6 +239,24 @@ class Buffer:
             columns = [values[i::width] for i in range(width)]
             accessor["min"] = [min(c) for c in columns]
             accessor["max"] = [max(c) for c in columns]
+        self.accessors.append(accessor)
+        return len(self.accessors) - 1
+
+    def add_sparse(self, moved, count):
+        """Positions that are zero except for `moved` ({vertex: xyz}), as glTF exporters write them."""
+        accessor = {"componentType": FLOAT, "count": count, "type": "VEC3"}
+        corners = list(moved.values()) + ([(0.0, 0.0, 0.0)] if len(moved) < count else [])
+        accessor["min"] = [min(c) for c in zip(*corners)]
+        accessor["max"] = [max(c) for c in zip(*corners)]
+        if moved:
+            # add() makes an accessor for each run; only its buffer view is wanted here.
+            self.add("H", list(moved), USHORT, "SCALAR", len(moved))
+            indices = self.accessors.pop()["bufferView"]
+            self.add("f", [x for v in moved.values() for x in v], FLOAT, "VEC3", len(moved))
+            values = self.accessors.pop()["bufferView"]
+            accessor["sparse"] = {"count": len(moved),
+                                  "indices": {"bufferView": indices, "componentType": USHORT},
+                                  "values": {"bufferView": values}}
         self.accessors.append(accessor)
         return len(self.accessors) - 1
 
@@ -199,7 +289,7 @@ def box_faces(center, size):
 
 
 def main():
-    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_OUT
+    outs = [pathlib.Path(sys.argv[1])] if len(sys.argv) > 1 else DEFAULT_OUTS
     names = [j[0] for j in JOINTS]
     index = {name: i for i, name in enumerate(names)}
     # Model-space rest positions (joints are only translated at rest).
@@ -212,13 +302,17 @@ def main():
     primitives = []
     for material in range(len(MATERIALS)):
         positions, normals, joints, weights, indices = [], [], [], [], []
-        for center, size, mat, joint in BOXES:
+        morphs = {name: {} for name in MORPHS}
+        for box, (center, size, mat, joint) in enumerate(BOXES):
             if mat != material:
                 continue
             bottom = center[1] - size[1] / 2
             for corners, n in box_faces(center, size):
                 base = len(positions) // 3
-                for p in corners:
+                for corner, p in enumerate(corners):
+                    for name, boxes in MORPHS.items():
+                        if box in boxes:
+                            morphs[name][base + corner] = boxes[box](p)
                     positions += p
                     normals += n
                     if isinstance(joint, tuple):
@@ -240,6 +334,7 @@ def main():
             },
             "indices": buf.add("H", indices, USHORT, "SCALAR", len(indices), 34963),
             "material": material,
+            "targets": [{"POSITION": buf.add_sparse(morphs[name], count)} for name in MORPHS],
         })
 
     inverse_bind = []
@@ -256,6 +351,7 @@ def main():
             node["children"] = children
         nodes.append(node)
 
+    node_index = {node["name"]: i for i, node in enumerate(nodes)}
     animations = []
     for clip_name, (duration, tracks) in CLIPS:
         samplers, channels = [], []
@@ -263,15 +359,15 @@ def main():
             for path, keys in paths.items():
                 times = [t for t, _ in keys]
                 values = [x for _, v in keys for x in v]
-                width = 4 if path == "rotation" else 3
+                type_ = {"rotation": "VEC4", "translation": "VEC3", "weights": "SCALAR"}[path]
                 samplers.append({
                     "input": buf.add("f", times, FLOAT, "SCALAR", len(times), None, True),
-                    "output": buf.add("f", values, FLOAT, "VEC4" if width == 4 else "VEC3",
-                                      len(times)),
+                    "output": buf.add("f", values, FLOAT, type_,
+                                      len(values) if path == "weights" else len(times)),
                     "interpolation": "LINEAR",
                 })
                 channels.append({"sampler": len(samplers) - 1,
-                                 "target": {"node": index[joint] + 1, "path": path}})
+                                 "target": {"node": node_index[joint], "path": path}})
         animations.append({"name": clip_name, "samplers": samplers, "channels": channels})
 
     doc = {
@@ -279,7 +375,8 @@ def main():
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": nodes,
-        "meshes": [{"name": "robot", "primitives": primitives}],
+        "meshes": [{"name": "robot", "primitives": primitives, "weights": [0.0] * len(MORPHS),
+                    "extras": {"targetNames": list(MORPHS)}}],
         "skins": [{"joints": [i + 1 for i in range(len(JOINTS))], "inverseBindMatrices": ibm,
                    "skeleton": 1}],
         "materials": [{"name": n,
@@ -295,8 +392,10 @@ def main():
             "uri": "data:application/octet-stream;base64," + base64.b64encode(buf.data).decode(),
         }],
     }
-    out.write_text(json.dumps(doc, indent=1) + "\n")
-    print(f"wrote {out} ({len(buf.data)} bytes of data)")
+    for out in outs:
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(json.dumps(doc, indent=1) + "\n")
+        print(f"wrote {out} ({len(buf.data)} bytes of data)")
 
 
 if __name__ == "__main__":
