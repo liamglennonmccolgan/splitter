@@ -92,6 +92,8 @@ private:
         Vec3 planned; ///< the same, around others and walls
         Vec3 shift;
         float wantedSpeed = 0.0f;
+        /// Seconds of hardly moving while walking, less those of moving since.
+        float heldUp = 0.0f;
 
         dtPathCorridor corridor;
         dtLocalBoundary walls;
@@ -134,6 +136,8 @@ private:
     void steer(Tools& tools, Agent& agent, float dt);
     void avoid(Tools& tools, Agent& agent) const;
     void keepApart(Agent& agent, int self) const;
+    /// Whether an agent held up for long squeezes past this one, which stands still.
+    [[nodiscard]] static bool squeezesPast(const Agent& agent, const Agent& other);
 
     const dtNavMesh* m_mesh;
     dtQueryFilter m_filter;

@@ -1140,7 +1140,9 @@ until an agent exists or a script queries the navmesh.
 avoidance, altered to run on several threads, to look at the six nearest neighbors,
 and to skip agents at rest. The same orders give the same movement whatever the number of
 threads. At most 128 orders are planned per step, first come first served, so ordering a
-whole army costs a few steps of delay for the last ones rather than a stall. An agent with a `CharacterController` drives it (`move` is set from the
+whole army costs a few steps of delay for the last ones rather than a stall. An agent held up
+for a second squeezes past those who stand still, who step aside, so that the last of a group is not
+shut out by the first. An agent with a `CharacterController` drives it (`move` is set from the
 crowd's velocity before physics runs, and the agent follows the controller's
 real position), so gravity, slopes, and collisions still apply; without one,
 the agent moves its transform along the navmesh. Each order is planned when it

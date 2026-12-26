@@ -277,6 +277,33 @@ TEST_CASE("an army sent off at once gets there, the same way every time") {
     CHECK(ends[0] == ends[1]);
 }
 
+TEST_CASE("an agent gets past others who stand in its way for good") {
+    World world;
+    setUp(world);
+    floor(world);
+    NavWorld nav;
+    // Two rings standing shoulder to shoulder around the place to go.
+    std::vector<std::pair<Entity, Vec3>> ring;
+    for (const auto& [count, radius] : {std::pair{14, 2.0f}, std::pair{21, 3.0f}}) {
+        for (int i = 0; i < count; ++i) {
+            const float angle = 6.2832f * static_cast<float>(i) / static_cast<float>(count);
+            const Vec3 at{std::cos(angle) * radius, 0.0f, std::sin(angle) * radius};
+            ring.emplace_back(agentAt(world, at), at);
+        }
+    }
+    const Entity last = agentAt(world, {-8.0f, 0.0f, 0.0f});
+    run(nav, world, 10);
+    world.get<NavAgent>(last)->destination = {0.0f, 0.0f, 0.0f};
+    world.get<NavAgent>(last)->moving = true;
+    run(nav, world, 60 * 10);
+    CHECK(world.get<NavAgent>(last)->state == "arrived");
+    CHECK(flatDistance(world.get<Transform3D>(last)->position, {}) < 0.5f);
+    // They made room, and no more than that.
+    for (const auto& [entity, at] : ring) {
+        CHECK(flatDistance(world.get<Transform3D>(entity)->position, at) < 1.0f);
+    }
+}
+
 TEST_CASE("an agent told to stop, or sent elsewhere, forgets its old order") {
     World world;
     setUp(world);

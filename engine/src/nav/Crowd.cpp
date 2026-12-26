@@ -46,6 +46,13 @@ constexpr float kSeparation = 2.0f;
 constexpr float kPart = 0.7f;
 /// Slower than this is standing, in meters per second.
 constexpr float kStill = 1e-3f;
+/// A walking agent slower than this share of its speed is held up.
+constexpr float kHeldUpSpeed = 0.25f;
+/// Seconds of being held up before an agent stops going around those who stand still, and
+/// pushes between them instead. Otherwise the last of a group to arrive can wait behind the
+/// first forever.
+constexpr float kPatience = 1.0f;
+constexpr float kMostHeldUp = 2.0f;
 
 struct Point {
     explicit Point(Vec3 p) : v{p.x, p.y, p.z} {}
@@ -344,6 +351,10 @@ void Crowd::findNeighbors(Agent& a, int self) {
     a.neighborCount = found;
 }
 
+bool Crowd::squeezesPast(const Agent& agent, const Agent& other) {
+    return agent.heldUp > kPatience && !other.walking;
+}
+
 /// The velocity that takes an agent along its path, and a little away from others.
 void Crowd::steer(Tools& tools, Agent& a, float dt) {
     a.wanted = {};
@@ -387,9 +398,10 @@ void Crowd::steer(Tools& tools, Agent& a, float dt) {
     Vec3 apart;
     int count = 0;
     for (std::size_t n = 0; n < a.neighborCount; ++n) {
-        const Vec3 away = flat(a.position - at(a.neighbors[n]).position);
+        const Agent& other = at(a.neighbors[n]);
+        const Vec3 away = flat(a.position - other.position);
         const float far = length(away);
-        if (far * far < 1e-5f || far > range) {
+        if (far * far < 1e-5f || far > range || squeezesPast(a, other)) {
             continue;
         }
         apart += away * (kSeparation * (1.0f - far * far / (range * range)) / far);
@@ -439,6 +451,9 @@ void Crowd::avoid(Tools& tools, Agent& a) const {
     tools.avoidance.reset();
     for (const int n : neighbors) {
         const Agent& other = at(n);
+        if (squeezesPast(a, other)) {
+            continue;
+        }
         tools.avoidance.addCircle(Point(other.position), other.params.radius, Point(other.velocity),
                                   Point(other.wanted));
     }
@@ -464,7 +479,16 @@ void Crowd::keepApart(Agent& a, int self) const {
         Vec3 away = flat(a.position - other.position);
         const float touching = a.params.radius + other.params.radius;
         const float far = length(away);
-        if (far > touching) {
+        if (far > touching || squeezesPast(a, other)) {
+            continue;
+        }
+        if (squeezesPast(other, a)) {
+            // Step out of its way to the side, rather than being pushed along in front.
+            const Vec3 way = direction(flat(other.wanted));
+            const Vec3 aside{way.z, 0.0f, -way.x};
+            const float off = dot(away, aside);
+            a.shift += aside * ((off < 0.0f ? -1.0f : 1.0f) * (touching - far) * 0.5f * kPart);
+            ++count;
             continue;
         }
         float share = 0.01f;
@@ -523,6 +547,9 @@ void Crowd::step(float dt) {
         const float amount = length(change);
         const float most = a.params.acceleration * dt;
         a.velocity += amount > most ? change * (most / amount) : change;
+        const float slow = kHeldUpSpeed * a.params.speed;
+        const bool held = a.walking && lengthSquared(a.velocity) < slow * slow;
+        a.heldUp = a.walking ? std::clamp(a.heldUp + (held ? dt : -dt), 0.0f, kMostHeldUp) : 0.0f;
         if (lengthSquared(a.velocity) > 1e-8f) {
             a.position += a.velocity * dt;
         } else {
