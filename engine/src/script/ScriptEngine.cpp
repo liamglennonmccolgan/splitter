@@ -624,12 +624,17 @@ void ScriptEngine::Impl::reportError(const std::string& what, const char* messag
     log::error("Script error in {}: {}", what, message != nullptr ? message : "?");
 }
 
-bool ScriptEngine::Impl::call(int args, int results, const std::string& what) {
+bool ScriptEngine::Impl::call(int args, int results, std::string_view where,
+                              std::string_view method) {
     const int base = lua_gettop(L) - args; // index of the function
     lua_pushcfunction(L, &traceback);
     lua_insert(L, base);
     const int status = lua_pcall(L, args, results, base);
     if (status != LUA_OK) {
+        std::string what(where);
+        if (!method.empty()) {
+            what.append(":").append(method);
+        }
         reportError(what, lua_tostring(L, -1));
         lua_pop(L, 1);
     }
@@ -921,7 +926,8 @@ void ScriptEngine::update(float dt) {
         if (script == nullptr || script->path.empty()) {
             continue;
         }
-        auto [it, created] = impl.instances.try_emplace(e.toBits());
+        const std::uint64_t bits = e.toBits();
+        auto [it, created] = impl.instances.try_emplace(bits);
         Impl::Instance& instance = it->second;
         if (created) {
             instance.path = script->path;
@@ -951,7 +957,6 @@ void ScriptEngine::update(float dt) {
 
         const ProfileScope scope(script->path);
         const char* method = instance.started ? "update" : "start";
-        const std::string where = instance.path + ":" + method;
         lua_rawgeti(L, LUA_REGISTRYINDEX, instance.ref);
         lua_getfield(L, -1, method);
         if (lua_isfunction(L, -1)) {
@@ -961,7 +966,7 @@ void ScriptEngine::update(float dt) {
                 lua_pushnumber(L, static_cast<lua_Number>(dt));
                 args = 2;
             }
-            if (!impl.call(args, 0, where)) {
+            if (!impl.call(args, 0, instance.path, method)) {
                 // Stop calling a broken script until its file changes.
                 instance.failed = true;
                 continue;
@@ -969,15 +974,15 @@ void ScriptEngine::update(float dt) {
         } else {
             lua_pop(L, 2);
         }
-        // Map entries stay put while others are added, so `instance` is still valid here.
+        // `instance` is still valid if the script made others be added; `it` may not be.
         const bool justStarted = !instance.started;
         instance.started = true;
         if (justStarted) {
-            if (const auto r = impl.restore.find(it->first); r != impl.restore.end()) {
+            if (const auto r = impl.restore.find(bits); r != impl.restore.end()) {
                 const std::string state = std::move(r->second);
                 impl.restore.erase(r);
                 std::string onLoad;
-                if (pushEventMethod(impl, Entity::fromBits(it->first), "onLoad", onLoad)) {
+                if (pushEventMethod(impl, e, "onLoad", onLoad)) {
                     if (const auto value = json::parse(state)) {
                         pushJsonValue(L, *value);
                     } else {

@@ -356,11 +356,26 @@ bool readField(lua_State* L, int index, const FieldInfo& field, void* component)
 }
 
 const ComponentInfo* componentArg(lua_State* L, int index) {
-    const char* name = lua_tostring(L, index);
-    if (name == nullptr) {
+    if (lua_type(L, index) != LUA_TSTRING) {
         return nullptr;
     }
-    return impl(L).world.registry().find(name);
+    const ScriptEngine::Impl& engine = impl(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, engine.componentsByName);
+    lua_pushvalue(L, index);
+    lua_rawget(L, -2);
+    const auto* info = static_cast<const ComponentInfo*>(lua_touserdata(L, -1));
+    lua_pop(L, 1);
+    if (info == nullptr) {
+        // Components keep their address once registered, even if registered again.
+        info = engine.world.registry().find(lua_tostring(L, index));
+        if (info != nullptr) {
+            lua_pushvalue(L, index);
+            lua_pushlightuserdata(L, const_cast<ComponentInfo*>(info));
+            lua_rawset(L, -3);
+        }
+    }
+    lua_pop(L, 1);
+    return info;
 }
 
 // --- world.* ------------------------------------------------------------------------
@@ -639,6 +654,8 @@ void setFunctions(lua_State* L, ScriptEngine::Impl& engine, const luaL_Reg* func
 
 void openEngineApi(ScriptEngine::Impl& engine) {
     lua_State* L = engine.L;
+    lua_newtable(L);
+    engine.componentsByName = luaL_ref(L, LUA_REGISTRYINDEX);
 
     static const luaL_Reg kWorld[] = {
         {"find", worldFind},

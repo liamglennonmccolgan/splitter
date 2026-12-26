@@ -292,3 +292,47 @@ TEST_CASE("native functions build tables and lists without JSON") {
     )"));
     CHECK(f.scripts.errorCount() == 0);
 }
+
+TEST_CASE("scripts that spawn many others while they run stay intact") {
+    Fixture f("script-spawns");
+    f.dir.write("scripts/leaf.lua", R"(
+        local L = {}
+        function L:start() leaves = (leaves or 0) + 1 end
+        function L:onLoad(state) loaded = state.n end
+        return L
+    )");
+    f.dir.write("scripts/tree.lua", R"(
+        local T = {}
+        function T:start()
+          for i = 1, 500 do world.set(world.spawn(), "Script", {path = "scripts/leaf.lua"}) end
+          self.ok = true
+        end
+        function T:onLoad(state) assert(self.ok) loaded = state.n end
+        function T:update() assert(self.ok) end
+        return T
+    )");
+    const Entity tree = f.world.create("tree");
+    f.world.add<Script>(tree).path = "scripts/tree.lua";
+    f.scripts.restoreState(tree, R"({"n": 7})");
+    for (int i = 0; i < 3; ++i) {
+        f.scripts.update(0.1f);
+    }
+    CHECK(f.scripts.run("assert(leaves == 500 and loaded == 7)"));
+    CHECK(f.scripts.errorCount() == 0);
+}
+
+TEST_CASE("components registered after a script looked for them are found") {
+    struct Late {
+        float value = 3.0f;
+    };
+    Fixture f("script-late");
+    f.world.create("e");
+    CHECK(f.scripts.run("assert(not world.has(world.find('e'), 'Late'))"));
+    f.world.registry().add<Late>("Late").field("value", &Late::value);
+    CHECK(f.scripts.run(R"(
+        local e = world.find("e")
+        world.set(e, "Late", {})
+        assert(world.get(e, "Late").value == 3 and world.has(e, "Late"))
+    )"));
+    CHECK(f.scripts.errorCount() == 0);
+}
