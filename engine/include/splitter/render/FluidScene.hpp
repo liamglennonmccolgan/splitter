@@ -30,6 +30,7 @@ public:
 private:
     struct Built {
         Mesh mesh;
+        MeshData spare; ///< the memory of the mesh before, for the next one
         /// What it was built from.
         std::vector<Vec3> positions;
         float detail = 0.0f;

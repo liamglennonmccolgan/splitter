@@ -1,0 +1,38 @@
+{
+  "entities": [
+    {
+      "name": "camera",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 14.0, "z": 34.0},
+        "rotation": {"x": -22.0, "y": 0.0, "z": 0.0}
+      },
+      "Camera3D": {
+        "fieldOfView": 50.0,
+        "clearColor": {"r": 0.6, "g": 0.72, "b": 0.85, "a": 1.0}
+      }
+    },
+    {
+      "name": "sun",
+      "Transform3D": {"rotation": {"x": -55.0, "y": -35.0, "z": 0.0}},
+      "DirectionalLight": {"shadowDistance": 70.0}
+    },
+    {
+      "name": "environment",
+      "Environment": {
+        "fogColor": {"r": 0.6, "g": 0.72, "b": 0.85, "a": 1.0},
+        "fogDensity": 0.002
+      }
+    },
+    {
+      "name": "ground",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -0.5, "z": 0.0},
+        "scale": {"x": 120.0, "y": 1.0, "z": 120.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.5, "g": 0.58, "b": 0.36, "a": 1.0}},
+      "Collider": {}
+    },
+    {"name": "navmesh", "NavMeshSettings": {"tileSize": 32}},
+    {"name": "director", "Script": {"path": "scripts/horde.lua"}}
+  ]
+}

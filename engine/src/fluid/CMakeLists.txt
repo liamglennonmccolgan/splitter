@@ -3,13 +3,7 @@
 # too, or games with water could not be played while they are being made.
 #
 # This is its own folder so the optimization flags below stay local to it.
-# Assigned rather than appended, because MSVC's default Debug flags
-# (/Ob0 /Od /RTC1) cannot be combined with /O2.
-if(MSVC)
-    set(CMAKE_CXX_FLAGS_DEBUG "/O2 /Ob2")
-else()
-    set(CMAKE_CXX_FLAGS_DEBUG "-g -O2")
-endif()
+splitter_optimize_in_debug()
 
 add_library(splitter_fluid_solvers STATIC
     FluidSurface.cpp
@@ -24,12 +18,17 @@ target_include_directories(splitter_fluid_solvers
 target_compile_features(splitter_fluid_solvers PUBLIC cxx_std_20)
 set_target_properties(splitter_fluid_solvers PROPERTIES POSITION_INDEPENDENT_CODE ON)
 splitter_set_warnings(splitter_fluid_solvers)
+# The engine needs the CPU features that Jolt does. They round numbers in one instruction.
+target_compile_options(splitter_fluid_solvers
+    PRIVATE $<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>)
 
-# Lets the compiler work on several neighbors of a particle at a time.
+# Lets the compiler work on several neighbors of a particle, or nodes of a grid, at a time.
 if(MSVC)
     set_source_files_properties(ParticleFluid.cpp PROPERTIES COMPILE_OPTIONS "/fp:fast")
 else()
     set_source_files_properties(ParticleFluid.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
+    set_source_files_properties(FluidSurface.cpp WaterGrid.cpp ../render/FluidMeshData.cpp
+                                PROPERTIES COMPILE_OPTIONS "-O3")
 endif()
 
 if(NOT EMSCRIPTEN)

@@ -1,0 +1,7 @@
+{
+  "title": "Splitter Stress Scenes",
+  "window": {"width": 1280, "height": 720},
+  "graphics": "3d",
+  "startScene": "scenes/battle.json",
+  "hotReload": true
+}

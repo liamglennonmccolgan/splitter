@@ -35,6 +35,7 @@ class Renderer3D;
 
 namespace detail {
 class Backend3D;
+class DrawList;
 class GpuTimer;
 } // namespace detail
 
@@ -61,7 +62,7 @@ private:
 
     Renderer3D* m_owner = nullptr;
     std::uint32_t m_id = 0;
-    std::shared_ptr<const MeshData> m_data = std::make_shared<MeshData>();
+    std::shared_ptr<MeshData> m_data = std::make_shared<MeshData>();
 };
 
 /// A texture for 3D materials. Move-only, like Mesh.
@@ -346,7 +347,7 @@ struct Surface3D {
     bool groundSides = true;
     std::optional<Liquid3D> liquid;
 
-    [[nodiscard]] bool operator<(const Surface3D& other) const;
+    friend bool operator==(const Surface3D&, const Surface3D&) = default;
 };
 
 /// A convex region of space: the points on the positive side of every plane
@@ -384,12 +385,13 @@ struct Scatter3D {
 };
 
 /// Draws that share a mesh and material, rendered with one instanced call.
-/// A skinned or morphed draw is a batch of its own, with its joint matrices
-/// and morph target weights.
+/// Skinned draws share a batch in different poses. A morphed one is a batch of its own,
+/// with its morph target weights.
 struct Batch3D {
     std::uint32_t mesh = 0;
-    /// Index into Frame3D::palettes (and morphs) for a skinned or morphed mesh, or -1.
-    int palette = -1;
+    /// For a skinned or morphed mesh, each instance's index into Frame3D::palettes (and
+    /// morphs). Otherwise empty.
+    std::vector<int> palettes;
     Surface3D surface;
     bool transparent = false;
     /// Index into Frame3D::clipRegions plus one; 0 for none.
@@ -474,6 +476,10 @@ public:
     [[nodiscard]] std::string backendName() const;
 
     [[nodiscard]] Mesh createMesh(MeshData data);
+    /// Gives a mesh other vertices and triangles, or makes it. For shapes that change
+    /// all the time: it keeps their memory, here and on the GPU. In return `data` gets
+    /// what the mesh had before, to be filled again. Not for skinned or morphed meshes.
+    void updateMesh(Mesh& mesh, MeshData& data);
     /// Uploads an image with its smaller mip levels: generated for RGBA8
     /// pixels, or taken from a KTX2 file, which stays compressed on the GPU.
     [[nodiscard]] Texture3D createTexture(const ImageData& image);
@@ -549,26 +555,9 @@ private:
     [[nodiscard]] static Surface3D partSurface(const Model& model, const Model::Part& part,
                                                const Material3D& material);
     void addDraw(std::uint32_t mesh, const Aabb& bounds, std::size_t triangles, const Mat4& world,
-                 const Material3D& material, Color tint, const Surface3D& surface,
-                 int palette = -1);
+                 const Material3D& material, Color tint, const Surface3D& surface, int palette = -1,
+                 int scatter = -1);
     [[nodiscard]] Mat4 fitSunShadow() const;
-
-    struct Draw {
-        std::uint32_t mesh = 0;
-        Surface3D surface;
-        Aabb worldBounds;
-        std::size_t triangles = 0;
-        Instance3D instance;
-        bool castShadows = true;
-        int palette = -1;
-        std::uint32_t clipRegion = 0;
-        int scatter = -1;
-
-        [[nodiscard]] bool castsShadow() const {
-            return castShadows && instance.color.a >= 0.999f && surface.groundLayer <= 0;
-        }
-    };
-    [[nodiscard]] static Batch3D shadowBatch(const Draw& draw);
 
     std::unique_ptr<detail::Backend3D> m_backend;
     /// Off screen only, and only while timing.
@@ -578,11 +567,7 @@ private:
     Renderer2D* m_output = nullptr;
     Vec2 m_offscreenSize{1280.0f, 720.0f};
     std::uint32_t m_nextId = 1;
-    std::vector<Draw> m_draws;
-    /// Joint matrices of this frame's skinned draws (Draw::palette indexes it).
-    std::vector<std::vector<Mat4>> m_palettes;
-    /// Their morph target weights, one list per palette.
-    std::vector<std::vector<float>> m_morphs;
+    std::unique_ptr<detail::DrawList> m_draws;
     Frame3D m_frame;
     RenderStats3D m_stats;
 };

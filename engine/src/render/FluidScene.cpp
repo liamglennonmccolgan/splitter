@@ -1,6 +1,7 @@
 #include "splitter/render/FluidScene.hpp"
 
 #include "render/FluidMeshData.hpp"
+#include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
 #include "splitter/fluid/FluidSystem.hpp"
@@ -60,10 +61,12 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
         renderer.draw(built.mesh, Mat4::identity(), materialOf(look, water, seconds));
     };
     const auto keep = [&](Built& built) {
+        const ProfileScope profile("Upload");
         if (m_mesh.indices.empty()) {
             built.mesh = {};
         } else {
-            built.mesh = renderer.createMesh(detail::meshDataOf(m_mesh));
+            detail::toMeshData(m_mesh, built.spare);
+            renderer.updateMesh(built.mesh, built.spare);
         }
     };
     for (const Entity e : world.query<Fluid>()) {
@@ -76,8 +79,11 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
         Built& built = m_built[e.toBits()];
         built.seen = true;
         if (built.positions != m_positions || built.detail != look->detail) {
-            buildFluidSurface(m_positions, particles->velocities(), particles->settings().spacing,
-                              look->detail, false, m_mesh);
+            {
+                const ProfileScope profile("Particles to surface");
+                buildFluidSurface(m_positions, particles->velocities(),
+                                  particles->settings().spacing, look->detail, false, m_mesh);
+            }
             keep(built);
             built.positions = m_positions;
             built.detail = look->detail;
@@ -102,7 +108,10 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
         built.seen = true;
         if (fresh || water->waveHeight > 0.0f || built.revision != water->grid.revision() ||
             built.corner != water->corner || built.axisX != water->axisX) {
-            buildWaterSurface(*water, (alpha - 1.0f) * kStep, m_mesh);
+            {
+                const ProfileScope profile("Water to surface");
+                buildWaterSurface(*water, (alpha - 1.0f) * kStep, m_mesh);
+            }
             keep(built);
             built.revision = water->grid.revision();
             built.corner = water->corner;

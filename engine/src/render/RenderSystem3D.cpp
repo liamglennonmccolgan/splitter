@@ -1,6 +1,7 @@
 #include "splitter/render/RenderSystem3D.hpp"
 
 #include "splitter/core/Log.hpp"
+#include "splitter/core/Parallel.hpp"
 #include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/ecs/World.hpp"
@@ -14,9 +15,9 @@
 #include "render/TerrainScene.hpp"
 
 #include <algorithm>
-#include <functional>
-
 #include <format>
+#include <functional>
+#include <span>
 
 namespace splitter {
 
@@ -26,7 +27,9 @@ Transform3D blended(World& world, Entity e, const Transform3D& now, float alpha)
     Transform3D t = now;
     if (const auto* prev = world.get<PreviousTransform3D>(e)) {
         t.position = lerp(prev->position, now.position, alpha);
-        t.rotation = nlerp(prev->rotation, now.rotation, alpha);
+        if (!(prev->rotation == now.rotation)) {
+            t.rotation = nlerp(prev->rotation, now.rotation, alpha);
+        }
     }
     return t;
 }
@@ -293,7 +296,7 @@ const Mesh* RenderAssets3D::dynamicMesh(std::uint64_t key, MeshData data) {
     }
     data.computeBounds();
     Mesh& mesh = m_dynamic[key];
-    mesh = m_renderer.createMesh(std::move(data));
+    m_renderer.updateMesh(mesh, data);
     return &mesh;
 }
 
@@ -424,10 +427,18 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
         renderer.addLight(l);
     });
 
-    ModelPose pose;
     HyperFrame hyperFrame(world, renderer, hyper);
     {
         const ProfileScope scope("Models");
+        struct Animated {
+            Entity entity;
+            const Model* model;
+            Mat4 matrix;
+            Material3D material;
+            bool posed;
+            ModelPose pose;
+        };
+        std::vector<Animated> animated;
         world.each<MeshRenderer, Transform3D>([&](Entity e, MeshRenderer& mr, Transform3D& now) {
             if (!mr.visible) {
                 return;
@@ -441,9 +452,22 @@ bool renderWorld3D(World& world, Renderer3D& renderer, RenderAssets3D& assets, f
             if (lengthSquared(mr.offset) > 0.0f) {
                 matrix = matrix * Mat4::translation(mr.offset);
             }
-            const bool posed = model->rig && animatedPose(world, e, *model->rig, alpha, pose);
-            hyperFrame.draw(e, *model, matrix, material, posed ? &pose : nullptr);
+            if (model->rig && (world.has<Animator>(e) || world.has<AnimationStateMachine>(e) ||
+                               world.has<MorphTargets>(e))) {
+                animated.push_back({e, model, matrix, material, false, {}});
+            } else {
+                hyperFrame.draw(e, *model, matrix, material);
+            }
         });
+        // Posing a character takes a while, and only reads the world.
+        parallelFor(animated.size(), 8, [&](std::size_t begin, std::size_t end) {
+            for (Animated& a : std::span(animated).subspan(begin, end - begin)) {
+                a.posed = animatedPose(world, a.entity, *a.model->rig, alpha, a.pose);
+            }
+        });
+        for (const Animated& a : animated) {
+            hyperFrame.draw(a.entity, *a.model, a.matrix, a.material, a.posed ? &a.pose : nullptr);
+        }
         drawHyperGeometry(world, renderer, assets, alpha, hyperFrame);
     }
     {

@@ -340,8 +340,11 @@ std::string prefabPathOf(const Value& entity) {
 /// scene loading, prefab instancing, and the prefab baseline used when saving.
 class Applier {
 public:
-    Applier(const ComponentRegistry& registry, const LoadOptions& options)
-        : m_registry(registry), m_options(options) {}
+    using Prefabs = std::map<std::string, Value, std::less<>>;
+
+    /// `cache` keeps parsed prefabs for others. Null keeps them for this one alone.
+    Applier(const ComponentRegistry& registry, const LoadOptions& options, Prefabs* cache = nullptr)
+        : m_registry(registry), m_options(options), m_cache(cache != nullptr ? *cache : m_own) {}
 
     /// Parsed and validated prefab, or null with error() set.
     const Value* prefab(const std::string& path) {
@@ -463,7 +466,8 @@ private:
     static constexpr int kMaxDepth = 16;
     const ComponentRegistry& m_registry;
     const LoadOptions& m_options;
-    std::map<std::string, Value> m_cache;
+    Prefabs m_own;
+    Prefabs& m_cache;
     std::string m_error;
 };
 
@@ -770,11 +774,22 @@ bool load(World& world, std::string_view text, std::string* error, const LoadOpt
     return true;
 }
 
+struct PrefabCache::Impl {
+    Applier::Prefabs prefabs;
+};
+
+PrefabCache::PrefabCache() : m_impl(std::make_unique<Impl>()) {}
+PrefabCache::~PrefabCache() = default;
+
+void PrefabCache::clear() {
+    m_impl->prefabs.clear();
+}
+
 Entity instantiate(World& world, std::string_view prefabPath, const PrefabReader& prefabs,
-                   std::string* error) {
+                   std::string* error, PrefabCache* cache) {
     LoadOptions options;
     options.prefabs = prefabs;
-    Applier applier(world.registry(), options);
+    Applier applier(world.registry(), options, cache != nullptr ? &cache->impl().prefabs : nullptr);
     Value doc = Value::object();
     doc["Prefab"] = Value{{"path", std::string(prefabPath)}};
     const Entity e = world.create();

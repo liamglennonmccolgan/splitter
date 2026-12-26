@@ -1,0 +1,43 @@
+{
+  "entities": [
+    {
+      "name": "camera",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": 20.0, "z": 38.0},
+        "rotation": {"x": -28.0, "y": 0.0, "z": 0.0}
+      },
+      "Camera3D": {
+        "fieldOfView": 50.0,
+        "clearColor": {"r": 0.6, "g": 0.72, "b": 0.85, "a": 1.0}
+      }
+    },
+    {
+      "name": "sun",
+      "Transform3D": {"rotation": {"x": -55.0, "y": -35.0, "z": 0.0}},
+      "DirectionalLight": {"shadowDistance": 70.0}
+    },
+    {
+      "name": "environment",
+      "Environment": {
+        "fogColor": {"r": 0.6, "g": 0.72, "b": 0.85, "a": 1.0},
+        "fogDensity": 0.002
+      }
+    },
+    {
+      "name": "bed",
+      "Transform3D": {
+        "position": {"x": 0.0, "y": -3.5, "z": 0.0},
+        "scale": {"x": 64.0, "y": 1.0, "z": 64.0}
+      },
+      "MeshRenderer": {"color": {"r": 0.6, "g": 0.55, "b": 0.42, "a": 1.0}},
+      "Collider": {}
+    },
+    {
+      "name": "lake",
+      "Transform3D": {"position": {"x": 0.0, "y": -1.5, "z": 0.0}},
+      "Water": {"size": {"x": 60.0, "y": 60.0}, "depth": 3.0, "rise": 1.5},
+      "LiquidSurface": {"color": {"r": 0.04, "g": 0.2, "b": 0.24, "a": 1.0}}
+    },
+    {"name": "director", "Script": {"path": "scripts/flood.lua"}}
+  ]
+}

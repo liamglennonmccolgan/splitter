@@ -1,0 +1,8 @@
+{
+  "name": "bullet",
+  "Transform2D": {"scale": {"x": 0.2, "y": 0.2}},
+  "Sprite": {"color": {"r": 1.0, "g": 0.95, "b": 0.5, "a": 1.0}, "layer": 2},
+  "Collider2D": {"shape": "circle", "trigger": true},
+  "RigidBody2D": {"gravityScale": 0.0},
+  "Script": {"path": "scripts/bullet.lua"}
+}

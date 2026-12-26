@@ -6,10 +6,6 @@
 
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUV;
-layout(location = 3) in vec4 inModel0;
-layout(location = 4) in vec4 inModel1;
-layout(location = 5) in vec4 inModel2;
-layout(location = 6) in vec4 inModel3;
 layout(location = 7) in vec4 inColor;
 
 layout(set = 1, binding = 0, std140) uniform Frame {
@@ -24,7 +20,7 @@ layout(location = 3) out vec4 outColor;
 layout(location = 4) out vec4 outLightPosition;
 
 void main() {
-    mat4 model = mat4(inModel0, inModel1, inModel2, inModel3) * skinMatrix();
+    mat4 model = instanceMatrix() * skinMatrix();
     vec4 world = model * vec4(morphed(inPosition, 0u), 1.0);
     mat3 normalMatrix = transpose(inverse(mat3(model)));
     outWorldPosition = world.xyz;

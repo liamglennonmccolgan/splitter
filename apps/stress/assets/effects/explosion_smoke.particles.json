@@ -1,0 +1,16 @@
+{
+  "loop": false,
+  "duration": 0.3,
+  "bursts": [{"time": 0.05, "count": 24}],
+  "lifetime": [1.5, 3],
+  "speed": [1, 3.5],
+  "size": [0.8, 1.6],
+  "rotation": [0, 360],
+  "spin": [-30, 30],
+  "shape": {"type": "hemisphere", "radius": 0.6},
+  "drag": 1.8,
+  "gravity": {"x": 0, "y": 0.8, "z": 0},
+  "color": ["#3a3530d0", "#5a5550a0", "#6a666000"],
+  "sizeOverLife": [0.6, 2.2],
+  "lighting": 1
+}

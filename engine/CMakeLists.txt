@@ -1,12 +1,21 @@
 add_subdirectory(src/fluid)
 
-# Sources are listed by module, in dependency order (see docs/ARCHITECTURE.md).
+# Third-party libraries are PRIVATE except SDL3, which apps need for SDL_main.
+# Public headers never include any of them.
+set(engine_libraries
+    nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf
+    splitter_basis_transcoder splitter_fluid_solvers Jolt box2d
+    Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf RmlUi::Core)
+
+# What runs for every entity or draw in every frame: optimized in Debug builds too.
+add_subdirectory(optimized)
+
+# Sources are listed by module, in dependency order (see docs/ARCHITECTURE.md). The ones
+# missing here are in optimized/CMakeLists.txt.
 add_library(splitter_engine
     # core
     src/core/Application.cpp
     src/core/Log.cpp
-    src/core/Math3D.cpp
-    src/core/Profiler.cpp
     # json (private helpers, no public header)
     src/json/Json.cpp
     # platform
@@ -14,8 +23,6 @@ add_library(splitter_engine
     src/platform/Input.cpp
     src/platform/InputBindings.cpp
     # ecs
-    src/ecs/World.cpp
-    src/ecs/Hierarchy.cpp
     src/ecs/Reflection.cpp
     # ndim
     src/ndim/VecN.cpp
@@ -38,59 +45,36 @@ add_library(splitter_engine
     src/terrain/TerrainFile.cpp
     src/terrain/TerrainBrush.cpp
     src/terrain/Terrain.cpp
-    src/terrain/Foliage.cpp
     src/terrain/TerrainSystem.cpp
     # fluid (the simulations themselves are in src/fluid/CMakeLists.txt)
-    src/fluid/FluidSystem.cpp
-    src/fluid/FluidSystemQueries.cpp
     # render
     src/render/Image.cpp
     src/render/GpuTexture.cpp
     src/render/GpuTimer.cpp
     src/render/Texture.cpp
     src/render/Components.cpp
-    src/render/Renderer2D.cpp
-    src/render/RenderSystem.cpp
     src/render/Text.cpp
     src/render/TextSystem.cpp
     src/render/Mesh.cpp
     src/render/GltfLoader.cpp
-    src/render/Animation.cpp
-    src/render/AnimationGraph.cpp
     src/render/Components3D.cpp
-    src/render/Renderer3D.cpp
-    src/render/Particles.cpp
     src/render/Sky.cpp
-    src/render/GpuBackend3D.cpp
     src/render/GpuParticles.cpp
-    src/render/ParticleLayers2D.cpp
     src/render/ShaderSource.cpp
     src/render/SoftwareBackend3D.cpp
     src/render/ShaderCompilerD3D.cpp
-    src/render/RenderSystem3D.cpp
     src/render/HyperRender.cpp
     src/render/SplineMesh.cpp
-    src/render/TerrainScene.cpp
     src/render/SplineShape2D.cpp
-    src/render/FluidScene.cpp
     # camera
     src/camera/CameraRigs.cpp
-    # physics
-    src/physics/Physics.cpp
-    src/physics/JoltFluidSolids.cpp
-    src/physics/Box2DFluidSolids.cpp
-    src/physics/Physics2D.cpp
     # nav
     src/nav/NavMesh.cpp
-    src/nav/Navigation.cpp
     src/nav/GridNav.cpp
     # audio
     src/audio/Audio.cpp
     src/audio/Stream.cpp
     src/audio/Components.cpp
-    # script
-    src/script/ScriptEngine.cpp
-    src/script/LuaBindings.cpp
     # scene
     src/scene/Scene.cpp
     src/scene/SplineCopies.cpp
@@ -127,14 +111,10 @@ target_include_directories(splitter_engine
     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-# Third-party libraries are PRIVATE except SDL3, which apps need for SDL_main.
-# Public headers never include any of them.
-target_link_libraries(splitter_engine
-    PUBLIC  SDL3::SDL3
-    PRIVATE nlohmann_json::nlohmann_json splitter_lua splitter_stb splitter_cgltf
-            splitter_basis_transcoder splitter_fluid_solvers Jolt box2d
-            Recast Detour DetourCrowd SDL3_ttf::SDL3_ttf RmlUi::Core)
+target_sources(splitter_engine PRIVATE $<TARGET_OBJECTS:splitter_engine_hot>)
+target_link_libraries(splitter_engine PUBLIC SDL3::SDL3 PRIVATE ${engine_libraries})
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
+target_compile_definitions(splitter_engine PUBLIC ${SPLITTER_DEBUG_DEFINITIONS})
 splitter_set_warnings(splitter_engine)
 if(EMSCRIPTEN)
     # Save games persist in the browser's IndexedDB (see runtime/SaveStore.cpp).
