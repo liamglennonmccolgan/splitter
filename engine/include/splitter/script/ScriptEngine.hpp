@@ -3,13 +3,16 @@
 #include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/Entity.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -38,6 +41,8 @@ struct Script {
 
 void registerScriptComponents(ComponentRegistry& registry);
 
+class ScriptTable;
+
 /// Argument and result access for a native function called from Lua.
 /// Reading an argument of the wrong type records an error, which Lua raises
 /// once the native function returns.
@@ -59,7 +64,18 @@ public:
     Quat quat(int index);
     /// A table {r, g, b, a} with components 0 to 1; missing keys are 1.
     Color color(int index);
+    /// A list of numbers, {1.5, 2, 3}, copied straight out of the Lua table: use it for
+    /// matrices, samples, weights, and points of any dimension.
+    std::vector<double> numbers(int index);
+    /// The same for a list of exactly out.size() numbers, without allocating. Records an
+    /// error and returns false for anything else.
+    bool numbers(int index, std::span<double> out);
+    bool numbers(int index, std::span<float> out);
+    /// A list of strings.
+    std::vector<std::string> strings(int index);
     [[nodiscard]] bool isNil(int index) const;
+    [[nodiscard]] bool isNumber(int index) const;
+    [[nodiscard]] bool isBoolean(int index) const;
     [[nodiscard]] bool isTable(int index) const;
 
     /// Fields of an options table at `index`, such as `{size = 32}`. nullopt
@@ -71,28 +87,56 @@ public:
     std::optional<Vec2> optVec2(int index, const char* key);
     std::optional<Vec3> optVec3(int index, const char* key);
     std::optional<Color> optColor(int index, const char* key);
+    std::optional<std::vector<double>> optNumbers(int index, const char* key);
     /// The argument (a table, number, string, or boolean) as JSON text.
     /// Tables with keys 1..n become arrays, other tables objects; functions
     /// and other non-data values are left out. Records an error for
     /// tables nested more than 64 deep (or containing themselves).
+    /// Goes through text, so it is for data that is stored or sent. It is far
+    /// slower than numbers() and the opt...() functions.
     std::string json(int index);
 
     void push(double value);
     void push(bool value);
+    /// Whole numbers stay integers in Lua: 3 rather than 3.0.
+    template <std::integral T>
+        requires(!std::same_as<T, bool>)
+    void push(T value) {
+        pushInteger(static_cast<std::int64_t>(value));
+    }
     void push(std::string_view value);
+    void push(const char* value) { push(std::string_view(value)); }
     void push(Entity entity);
     void push(Vec2 value);
     void push(Vec3 value);
     void push(Quat value);
     /// Pushes JSON text as Lua values (objects and arrays become tables).
-    /// Pushes nil if the text is not valid JSON.
+    /// Pushes nil if the text is not valid JSON. For text that already exists,
+    /// such as a file: to return new values, pushTable() and pushList() are far faster.
     void pushJson(std::string_view json);
     /// An array of entities.
     void push(const std::vector<Entity>& entities);
     /// A list of {x, y} or {x, y, z} tables (paths, polygons).
     void push(const std::vector<Vec2>& points);
     void push(const std::vector<Vec3>& points);
+    /// A list of numbers, copied straight into a Lua table. Takes vectors and arrays.
+    void push(std::span<const double> numbers);
+    void push(std::span<const float> numbers);
+    void push(const std::vector<std::string>& strings);
     void pushNil();
+    /// Pushes an empty table, to fill in through the returned ScriptTable.
+    ScriptTable pushTable();
+    /// A list of `count` items. `pushItem(i)`, with i from 0, pushes one item:
+    ///
+    ///     call.pushList(cells.size(), [&](std::size_t i) { call.push(cells[i].name); });
+    template <std::invocable<std::size_t> F> void pushList(std::size_t count, F&& pushItem) {
+        const int list = beginTable(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const int before = m_results;
+            pushItem(i);
+            storeItem(list, i, before);
+        }
+    }
 
     /// Raises a Lua error with this message after the native function returns.
     void fail(std::string message);
@@ -102,10 +146,50 @@ public:
     [[nodiscard]] const std::string& errorMessage() const { return m_error; }
 
 private:
+    friend class ScriptTable;
+
+    void pushInteger(std::int64_t value);
+    /// Pushes a table with room for `items` and returns its stack index.
+    int beginTable(std::size_t items);
+    /// Leaves exactly one value above the `before` results there were (nil if there is none).
+    void keepOneResult(int before);
+    /// Moves the value on top into the table.
+    void storeItem(int table, std::size_t item, int before);
+    void storeField(int table, const char* key, int before);
+
     lua_State* m_state;
     int m_results = 0;
     bool m_failed = false;
     std::string m_error;
+};
+
+/// A table being returned to Lua, from ScriptCall::pushTable:
+///
+///     ScriptTable out = call.pushTable();
+///     out.set("depth", depth);         // anything that ScriptCall::push takes
+///     out.set("velocity", velocity);
+///     out.set("cells", [&] { call.pushList(...); }); // or a function that pushes the value
+///
+/// Fill it in before pushing the next result.
+class ScriptTable {
+public:
+    template <typename T> ScriptTable& set(const char* key, T&& value) {
+        const int before = m_call.m_results;
+        if constexpr (std::is_invocable_v<T&>) {
+            value();
+        } else {
+            m_call.push(std::forward<T>(value));
+        }
+        m_call.storeField(m_table, key, before);
+        return *this;
+    }
+
+private:
+    friend class ScriptCall;
+    ScriptTable(ScriptCall& call, int table) : m_call(call), m_table(table) {}
+
+    ScriptCall& m_call;
+    int m_table;
 };
 
 using NativeFunction = std::function<void(ScriptCall&)>;

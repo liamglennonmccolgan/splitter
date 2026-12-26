@@ -9,6 +9,12 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
 using namespace splitter;
 
 namespace {
@@ -179,4 +185,154 @@ TEST_CASE("native functions can return lists of entities and read colors") {
     CHECK(seen.g == 0.25f);
     CHECK(seen.b == 1.0f);
     CHECK(seen.a == 1.0f);
+}
+
+TEST_CASE("number lists pass straight between Lua and native functions") {
+    Fixture f("script-numbers");
+    std::vector<double> any;
+    std::array<double, 4> four{};
+    std::array<float, 2> two{};
+    std::optional<std::vector<double>> weights;
+    f.scripts.bind("test", "any", [&](ScriptCall& call) {
+        any = call.numbers(1);
+        call.push(any);
+    });
+    f.scripts.bind("test", "four", [&](ScriptCall& call) {
+        if (call.numbers(1, four) && call.numbers(2, two)) {
+            call.push(four);
+            call.push(two);
+        }
+    });
+    f.scripts.bind("test", "options", [&](ScriptCall& call) {
+        weights = call.optNumbers(1, "weights");
+        call.push(weights.has_value());
+    });
+    CHECK(f.scripts.run(R"(
+        local back = test.any({0.1, -2, 3e300, 1/0})
+        assert(#back == 4 and back[1] == 0.1 and back[2] == -2)
+        assert(back[3] == 3e300 and back[4] == 1/0)
+        assert(#test.any({}) == 0)
+        local nan = test.any({0/0})[1]
+        assert(nan ~= nan)
+        local a, b = test.four({1, 2, 3, 4}, {0.5, 0.25})
+        assert(#a == 4 and a[4] == 4 and #b == 2 and b[2] == 0.25)
+        assert(test.options({weights = {1, 2}}))
+        assert(not test.options({}) and not test.options())
+
+        local function refuses(message, fn, ...)
+          local ok, err = pcall(fn, ...)
+          assert(not ok and err:find(message, 1, true), tostring(err))
+        end
+        refuses("argument 1 must be a list of numbers", test.any, "1, 2")
+        refuses("item 2 is a string", test.any, {1, "2"})
+        refuses("item 2 is a nil", test.any, {1, nil, 3})
+        refuses("argument 1 must be a list of 4 numbers, but has 3", test.four, {1, 2, 3}, {1, 2})
+        refuses("argument 2 must be a list of 2 numbers", test.four, {1, 2, 3, 4})
+        refuses("option 'weights' must be a list of numbers", test.options, {weights = 1})
+        -- Lists are read raw, so a script's metamethods cannot raise an error through C++.
+        refuses("must be a list of 4 numbers", test.four,
+                setmetatable({}, {__index = error, __len = error}), {1, 2})
+    )"));
+    CHECK(four == std::array<double, 4>{1.0, 2.0, 3.0, 4.0});
+    CHECK(two == std::array<float, 2>{0.5f, 0.25f});
+    CHECK(f.scripts.errorCount() == 0);
+}
+
+TEST_CASE("native functions build tables and lists without JSON") {
+    Fixture f("script-tables");
+    const Entity hero = f.world.create("hero");
+    f.scripts.bind("test", "table", [&](ScriptCall& call) {
+        call.push("first");
+        ScriptTable out = call.pushTable();
+        out.set("entity", hero).set("nobody", kNullEntity).set("count", 3).set("half", 0.5f);
+        out.set("on", true).set("name", "text").set("point", Vec3{1.0f, 2.0f, 3.0f});
+        out.set("numbers", std::vector<double>{1.0, 2.5});
+        out.set("rows", [&] {
+            call.pushList(3, [&](std::size_t row) {
+                call.pushList(row, [&](std::size_t i) { call.push(row * 10 + i); });
+            });
+        });
+        out.set("nested", [&] { call.pushTable().set("deep", "yes"); });
+        out.set("nothing", [] {});
+        out.set("last", [&] {
+            call.push(1);
+            call.push(2);
+        });
+        call.push(7);
+    });
+    f.scripts.bind("test", "words", [](ScriptCall& call) { call.push(call.strings(1)); });
+    f.scripts.bind("test", "fails", [](ScriptCall& call) {
+        call.pushTable().set(
+            "list", [&] { call.pushList(2, [&](std::size_t) { call.fail("no such thing"); }); });
+    });
+    // As deep as Lua's stack has to grow for.
+    f.scripts.bind("test", "deep", [](ScriptCall& call) {
+        const std::function<void(int)> nest = [&](int left) {
+            call.pushList(1, [&](std::size_t) { left > 0 ? nest(left - 1) : call.push(1); });
+        };
+        nest(200);
+    });
+    CHECK(f.scripts.run(R"(
+        local first, t, seven = test.table()
+        assert(first == "first" and seven == 7)
+        assert(t.entity == world.find("hero") and t.nobody == nil)
+        assert(math.type(t.count) == "integer" and t.count == 3 and t.half == 0.5)
+        assert(t.on == true and t.name == "text" and t.point.z == 3)
+        assert(#t.numbers == 2 and t.numbers[2] == 2.5)
+        assert(#t.rows == 3 and #t.rows[1] == 0 and t.rows[3][2] == 21)
+        assert(t.nested.deep == "yes" and t.nothing == nil and t.last == 1)
+        local words = test.words({"a", "", "c"})
+        assert(#words == 3 and words[2] == "" and words[3] == "c")
+        assert(not pcall(test.words, {"a", 1}) and not pcall(test.words, "a"))
+        local ok, err = pcall(test.fails)
+        assert(not ok and err:find("no such thing", 1, true))
+        local deep, levels = test.deep(), 0
+        while type(deep) == "table" do deep, levels = deep[1], levels + 1 end
+        assert(levels == 201 and deep == 1)
+    )"));
+    CHECK(f.scripts.errorCount() == 0);
+}
+
+TEST_CASE("scripts that spawn many others while they run stay intact") {
+    Fixture f("script-spawns");
+    f.dir.write("scripts/leaf.lua", R"(
+        local L = {}
+        function L:start() leaves = (leaves or 0) + 1 end
+        function L:onLoad(state) loaded = state.n end
+        return L
+    )");
+    f.dir.write("scripts/tree.lua", R"(
+        local T = {}
+        function T:start()
+          for i = 1, 500 do world.set(world.spawn(), "Script", {path = "scripts/leaf.lua"}) end
+          self.ok = true
+        end
+        function T:onLoad(state) assert(self.ok) loaded = state.n end
+        function T:update() assert(self.ok) end
+        return T
+    )");
+    const Entity tree = f.world.create("tree");
+    f.world.add<Script>(tree).path = "scripts/tree.lua";
+    f.scripts.restoreState(tree, R"({"n": 7})");
+    for (int i = 0; i < 3; ++i) {
+        f.scripts.update(0.1f);
+    }
+    CHECK(f.scripts.run("assert(leaves == 500 and loaded == 7)"));
+    CHECK(f.scripts.errorCount() == 0);
+}
+
+TEST_CASE("components registered after a script looked for them are found") {
+    struct Late {
+        float value = 3.0f;
+    };
+    Fixture f("script-late");
+    f.world.create("e");
+    CHECK(f.scripts.run("assert(not world.has(world.find('e'), 'Late'))"));
+    f.world.registry().add<Late>("Late").field("value", &Late::value);
+    CHECK(f.scripts.run(R"(
+        local e = world.find("e")
+        world.set(e, "Late", {})
+        assert(world.get(e, "Late").value == 3 and world.has(e, "Late"))
+    )"));
+    CHECK(f.scripts.errorCount() == 0);
 }

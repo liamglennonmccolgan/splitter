@@ -16,6 +16,8 @@ extern "C" {
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace splitter {
@@ -29,6 +31,9 @@ struct ScriptEngine::Impl {
     lua_State* L = nullptr;
     std::vector<std::unique_ptr<NativeFunction>> natives;
     std::size_t errors = 0;
+    /// Registry reference to a table from component names to their ComponentInfo. Lua
+    /// compares interned strings by address, so this beats the registry's own lookup.
+    int componentsByName = LUA_NOREF;
 
     /// A loaded script file: the table it returned, kept in the Lua registry.
     struct ScriptClass {
@@ -44,13 +49,16 @@ struct ScriptEngine::Impl {
         bool started = false;
         bool failed = false;
     };
-    std::map<std::uint64_t, Instance> instances;
+    /// References stay valid while others are added; iterators do not.
+    std::unordered_map<std::uint64_t, Instance> instances;
     /// State from a saved game, handed to `onLoad` once the entity's script starts.
     std::map<std::uint64_t, std::string> restore;
 
     /// lua_pcall with a traceback. Pops the function and args; on success
-    /// leaves `results` values, on failure logs and leaves nothing.
-    bool call(int args, int results, const std::string& what);
+    /// leaves `results` values, on failure logs and leaves nothing. Errors name
+    /// `where`, or `where:method`; it is only put together when there is one, because
+    /// this runs for every script on every step.
+    bool call(int args, int results, std::string_view where, std::string_view method = {});
     /// Loads (or reloads) a script file and stores the table it returns.
     bool loadClass(const std::string& path);
     void reportError(const std::string& what, const char* message);

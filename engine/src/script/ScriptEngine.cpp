@@ -7,6 +7,7 @@
 #include "splitter/ecs/World.hpp"
 #include "json/Json.hpp"
 
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -28,6 +29,14 @@ bool ScriptCall::isTable(int index) const {
 
 bool ScriptCall::isNil(int index) const {
     return lua_isnoneornil(m_state, index);
+}
+
+bool ScriptCall::isNumber(int index) const {
+    return lua_type(m_state, index) == LUA_TNUMBER;
+}
+
+bool ScriptCall::isBoolean(int index) const {
+    return lua_type(m_state, index) == LUA_TBOOLEAN;
 }
 
 std::string ScriptCall::string(int index) {
@@ -201,6 +210,110 @@ std::optional<Color> ScriptCall::optColor(int index, const char* key) {
         return std::nullopt;
     }
     return c;
+}
+
+namespace {
+
+/// Copies the list at `index` into `out`, which has one place for each item. Returns an
+/// error to follow "argument 1 " or "option 'x' ", or an empty string. Reads raw, so no
+/// metamethod can raise a Lua error past the C++ caller.
+template <typename T> std::string readNumbers(lua_State* L, int index, std::span<T> out) {
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const int type = lua_rawgeti(L, index, static_cast<lua_Integer>(i + 1));
+        out[i] = static_cast<T>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        if (type != LUA_TNUMBER) {
+            return "must be a list of numbers, but item " + std::to_string(i + 1) + " is a " +
+                   lua_typename(L, type);
+        }
+    }
+    return {};
+}
+
+std::string readNumbers(lua_State* L, int index, std::vector<double>& out) {
+    if (!lua_istable(L, index)) {
+        return "must be a list of numbers";
+    }
+    out.resize(static_cast<std::size_t>(lua_rawlen(L, index)));
+    return readNumbers(L, index, std::span<double>(out));
+}
+
+template <typename T> std::string readExactly(lua_State* L, int index, std::span<T> out) {
+    if (!lua_istable(L, index)) {
+        return "must be a list of " + std::to_string(out.size()) + " numbers";
+    }
+    if (const auto length = lua_rawlen(L, index); length != out.size()) {
+        return "must be a list of " + std::to_string(out.size()) + " numbers, but has " +
+               std::to_string(length);
+    }
+    return readNumbers(L, index, out);
+}
+
+} // namespace
+
+std::vector<double> ScriptCall::numbers(int index) {
+    std::vector<double> out;
+    if (const std::string error = readNumbers(m_state, index, out); !error.empty()) {
+        fail("argument " + std::to_string(index) + " " + error);
+        out.clear();
+    }
+    return out;
+}
+
+bool ScriptCall::numbers(int index, std::span<double> out) {
+    const std::string error = readExactly(m_state, index, out);
+    if (!error.empty()) {
+        fail("argument " + std::to_string(index) + " " + error);
+    }
+    return error.empty();
+}
+
+bool ScriptCall::numbers(int index, std::span<float> out) {
+    const std::string error = readExactly(m_state, index, out);
+    if (!error.empty()) {
+        fail("argument " + std::to_string(index) + " " + error);
+    }
+    return error.empty();
+}
+
+std::optional<std::vector<double>> ScriptCall::optNumbers(int index, const char* key) {
+    const int field = pushOption(m_state, index, key);
+    if (field == 0) {
+        return std::nullopt;
+    }
+    std::vector<double> out;
+    const std::string error = readNumbers(m_state, field, out);
+    lua_pop(m_state, 1);
+    if (!error.empty()) {
+        fail(std::string("option '") + key + "' " + error);
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::vector<std::string> ScriptCall::strings(int index) {
+    std::vector<std::string> out;
+    if (!lua_istable(m_state, index)) {
+        fail("argument " + std::to_string(index) + " must be a list of strings");
+        return out;
+    }
+    const auto count = static_cast<std::size_t>(lua_rawlen(m_state, index));
+    out.reserve(count);
+    for (std::size_t i = 1; i <= count; ++i) {
+        const int type = lua_rawgeti(m_state, index, static_cast<lua_Integer>(i));
+        if (type == LUA_TSTRING) {
+            std::size_t length = 0;
+            const char* text = lua_tolstring(m_state, -1, &length);
+            out.emplace_back(text, length);
+        }
+        lua_pop(m_state, 1);
+        if (type != LUA_TSTRING) {
+            fail("argument " + std::to_string(index) + " must be a list of strings, but item " +
+                 std::to_string(i) + " is a " + lua_typename(m_state, type));
+            return {};
+        }
+    }
+    return out;
 }
 
 namespace {
@@ -394,6 +507,66 @@ void ScriptCall::push(const std::vector<Vec3>& points) {
     }
     ++m_results;
 }
+
+namespace {
+
+template <typename T> void pushNumbers(lua_State* L, std::span<const T> numbers) {
+    lua_createtable(L, static_cast<int>(numbers.size()), 0);
+    lua_Integer i = 1;
+    for (const T n : numbers) {
+        lua_pushnumber(L, static_cast<lua_Number>(n));
+        lua_rawseti(L, -2, i++);
+    }
+}
+
+} // namespace
+
+void ScriptCall::push(std::span<const double> numbers) {
+    pushNumbers(m_state, numbers);
+    ++m_results;
+}
+void ScriptCall::push(std::span<const float> numbers) {
+    pushNumbers(m_state, numbers);
+    ++m_results;
+}
+void ScriptCall::push(const std::vector<std::string>& strings) {
+    pushList(strings.size(), [&](std::size_t i) { push(std::string_view(strings[i])); });
+}
+void ScriptCall::pushInteger(std::int64_t value) {
+    lua_pushinteger(m_state, static_cast<lua_Integer>(value));
+    ++m_results;
+}
+
+ScriptTable ScriptCall::pushTable() {
+    return ScriptTable(*this, beginTable(0));
+}
+
+int ScriptCall::beginTable(std::size_t items) {
+    // Lua gives a native function 20 free slots, which deep nesting could use up.
+    lua_checkstack(m_state, 20);
+    lua_createtable(m_state, static_cast<int>(items), 0);
+    ++m_results;
+    return lua_gettop(m_state);
+}
+
+void ScriptCall::keepOneResult(int before) {
+    if (m_results == before) {
+        pushNil();
+    }
+    lua_pop(m_state, m_results - before - 1);
+    m_results = before;
+}
+
+void ScriptCall::storeItem(int table, std::size_t item, int before) {
+    keepOneResult(before);
+    lua_rawseti(m_state, table, static_cast<lua_Integer>(item + 1));
+}
+
+void ScriptCall::storeField(int table, const char* key, int before) {
+    keepOneResult(before);
+    lua_setfield(m_state, table, key);
+}
+
 void ScriptCall::pushNil() {
     lua_pushnil(m_state);
     ++m_results;
@@ -451,12 +624,17 @@ void ScriptEngine::Impl::reportError(const std::string& what, const char* messag
     log::error("Script error in {}: {}", what, message != nullptr ? message : "?");
 }
 
-bool ScriptEngine::Impl::call(int args, int results, const std::string& what) {
+bool ScriptEngine::Impl::call(int args, int results, std::string_view where,
+                              std::string_view method) {
     const int base = lua_gettop(L) - args; // index of the function
     lua_pushcfunction(L, &traceback);
     lua_insert(L, base);
     const int status = lua_pcall(L, args, results, base);
     if (status != LUA_OK) {
+        std::string what(where);
+        if (!method.empty()) {
+            what.append(":").append(method);
+        }
         reportError(what, lua_tostring(L, -1));
         lua_pop(L, 1);
     }
@@ -748,7 +926,8 @@ void ScriptEngine::update(float dt) {
         if (script == nullptr || script->path.empty()) {
             continue;
         }
-        auto [it, created] = impl.instances.try_emplace(e.toBits());
+        const std::uint64_t bits = e.toBits();
+        auto [it, created] = impl.instances.try_emplace(bits);
         Impl::Instance& instance = it->second;
         if (created) {
             instance.path = script->path;
@@ -778,7 +957,6 @@ void ScriptEngine::update(float dt) {
 
         const ProfileScope scope(script->path);
         const char* method = instance.started ? "update" : "start";
-        const std::string where = instance.path + ":" + method;
         lua_rawgeti(L, LUA_REGISTRYINDEX, instance.ref);
         lua_getfield(L, -1, method);
         if (lua_isfunction(L, -1)) {
@@ -788,7 +966,7 @@ void ScriptEngine::update(float dt) {
                 lua_pushnumber(L, static_cast<lua_Number>(dt));
                 args = 2;
             }
-            if (!impl.call(args, 0, where)) {
+            if (!impl.call(args, 0, instance.path, method)) {
                 // Stop calling a broken script until its file changes.
                 instance.failed = true;
                 continue;
@@ -796,15 +974,15 @@ void ScriptEngine::update(float dt) {
         } else {
             lua_pop(L, 2);
         }
-        // Map entries stay put while others are added, so `instance` is still valid here.
+        // `instance` is still valid if the script made others be added; `it` may not be.
         const bool justStarted = !instance.started;
         instance.started = true;
         if (justStarted) {
-            if (const auto r = impl.restore.find(it->first); r != impl.restore.end()) {
+            if (const auto r = impl.restore.find(bits); r != impl.restore.end()) {
                 const std::string state = std::move(r->second);
                 impl.restore.erase(r);
                 std::string onLoad;
-                if (pushEventMethod(impl, Entity::fromBits(it->first), "onLoad", onLoad)) {
+                if (pushEventMethod(impl, e, "onLoad", onLoad)) {
                     if (const auto value = json::parse(state)) {
                         pushJsonValue(L, *value);
                     } else {

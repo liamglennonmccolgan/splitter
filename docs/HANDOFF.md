@@ -13,8 +13,9 @@ gaps to the implementer's discretion.
 2. Richer animation (blend spaces, layers and masks, morph targets; see
    [Skeletal animation](ARCHITECTURE.md#skeletal-animation)): done.
 3. Rendering quality (MSAA, soft and lit particles, terrain textures on cliffs): done.
-4. Faster scripting: number arrays passed straight between Lua and C++. **Next.**
-5. Particle effects editor.
+4. Faster scripting (number lists and tables passed straight between Lua and C++, and less
+   work around each script call; see [Scripting](ARCHITECTURE.md#scripting)): done.
+5. Particle effects editor. **Next.**
 6. Localization.
 7. Android, then iOS.
 
@@ -38,6 +39,8 @@ horde from 147 to 7, demolition from 417 to 4, the city from 118 to 6, the flood
 22, the storm from 62 to 3, the swarm from 352 to 11, the village from 14 to 5, and the FPS sample
 from 13 to 4 (CPU work; before in a window, after headless). The GPU needs under 2 ms a
 frame in every 3D scene, and 4x MSAA under 0.2 ms of that.
+
+Item 4 then took the swarm's scripts from 5.5 ms to 3.7 on the cloud machine.
 
 What is left: the flood is particle fluid and its skin, demolition is mostly Jolt itself,
 and the swarm is mostly Lua. Only the 8 nearest point and spot lights are drawn, so a
@@ -175,9 +178,6 @@ None of this has an order.
 Engine items from the 2026-12-22 review of the Hypercube port (timings are
 from a Release build on a cloud CPU):
 
-- Scripting (step 8, item 4): pass number arrays between Lua and native functions directly
-  instead of through JSON text (`ScriptCall::json` and `pushJson`). A
-  prototype cut a 4x4 matrix call from 11.2 to 0.5 microseconds.
 - UI: tell scripts when a `UiDocument` hot-reloads. Scripts that cache what
   they last wrote otherwise leave the reloaded document showing its defaults.
 - 4D shapes: split or clip edges that cross the 4D eye, which are now drawn

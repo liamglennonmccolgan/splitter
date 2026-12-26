@@ -47,7 +47,9 @@ when they pass locally. Nothing reruns on main after a merge.
   header), registered in that module's `register...Components` function. Once
   registered it works in scene files and Lua with no other code.
 - New Lua function: `ScriptEngine::bind("module", "name", fn)` from the module
-  or game that owns the feature (see `runtime/Game.cpp`).
+  or game that owns the feature (see `runtime/Game.cpp`). Take and return lists and
+  tables with `numbers`, `strings`, `pushList`, and `pushTable`, not `json` and
+  `pushJson`, which are a hundred times slower and meant for saved or sent text.
 - Game rules for a sample belong in its `assets/` (JSON and Lua), not in C++.
 - Text goes through `TextRenderer` (`render/Text.hpp`), or the `Text`, `ScreenText`,
   and `Label3D` components; never call SDL_ttf from elsewhere.

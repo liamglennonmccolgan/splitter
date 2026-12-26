@@ -3,7 +3,6 @@
 #include "splitter/core/Log.hpp"
 #include "splitter/runtime/Game.hpp"
 #include "splitter/runtime/SaveStore.hpp"
-#include "json/Json.hpp"
 
 #include <optional>
 #include <string>
@@ -30,14 +29,6 @@ std::optional<InputBinding> bindingArgument(ScriptCall& call, int index) {
         call.fail("unknown binding '" + text + "'");
     }
     return binding;
-}
-
-std::string toJsonList(const std::vector<std::string>& names) {
-    json::Value list = json::Value::array();
-    for (const std::string& name : names) {
-        list.push_back(name);
-    }
-    return json::write(list);
 }
 
 } // namespace
@@ -100,7 +91,7 @@ void Game::bindInputScripts() {
         for (const auto& [action, bindings] : m_input.actionMap().actions) {
             names.push_back(action);
         }
-        call.pushJson(toJsonList(names));
+        call.push(names);
     });
     m_scripts->bind("input", "bindings", [this](ScriptCall& call) {
         const std::string action = call.string(1);
@@ -117,24 +108,19 @@ void Game::bindInputScripts() {
         for (const InputBinding& binding : it->second) {
             names.push_back(binding.toString());
         }
-        call.pushJson(toJsonList(names));
+        call.push(names);
     });
     m_scripts->bind("input", "setBindings", [this](ScriptCall& call) {
         const std::string action = call.string(1);
-        if (!call.failed() && !call.isTable(2)) {
-            call.fail("expected a list of bindings");
-        }
-        const std::string text = call.failed() ? std::string() : call.json(2);
+        const std::vector<std::string> names = call.strings(2);
         if (call.failed()) {
             return;
         }
         std::vector<InputBinding> bindings;
-        const auto list = json::parse(text);
-        for (const auto& entry : list ? *list : json::Value::array()) {
-            const auto binding =
-                entry.is_string() ? InputBinding::parse(entry.get<std::string>()) : std::nullopt;
+        for (const std::string& name : names) {
+            const auto binding = InputBinding::parse(name);
             if (!binding) {
-                call.fail("unknown binding " + entry.dump());
+                call.fail("unknown binding '" + name + "'");
                 return;
             }
             bindings.push_back(*binding);
@@ -156,7 +142,7 @@ void Game::bindInputScripts() {
                     [this](ScriptCall& call) { call.push(saveBindings()); });
     m_scripts->bind("input", "usedBy", [this](ScriptCall& call) {
         if (const auto binding = bindingArgument(call, 1)) {
-            call.pushJson(toJsonList(m_input.actionMap().usedBy(*binding)));
+            call.push(m_input.actionMap().usedBy(*binding));
         }
     });
     m_scripts->bind("input", "label", [](ScriptCall& call) {

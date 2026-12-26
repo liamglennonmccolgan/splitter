@@ -555,13 +555,7 @@ void Game::bindSaveScripts() {
             call.push(saves().remove(slot));
         }
     });
-    m_scripts->bind("save", "list", [this](ScriptCall& call) {
-        json::Value names = json::Value::array();
-        for (const std::string& slot : saves().list()) {
-            names.push_back(slot);
-        }
-        call.pushJson(json::write(names));
-    });
+    m_scripts->bind("save", "list", [this](ScriptCall& call) { call.push(saves().list()); });
     m_scripts->bind("save", "game", [this](ScriptCall& call) {
         const std::string slot = call.string(1);
         if (!call.failed()) {
@@ -745,13 +739,13 @@ void Game::bindAnimationScripts() {
     // anim.clips(entity): the names of the model's clips.
     m_scripts->bind("anim", "clips", [this](ScriptCall& call) {
         const Entity e = call.entity(1);
-        json::Value names = json::Value::array();
+        std::vector<std::string> names;
         if (const Model* model = call.failed() ? nullptr : animatedModel(e)) {
             for (const AnimationClip& clip : model->rig->clips) {
                 names.push_back(clip.name);
             }
         }
-        call.pushJson(json::write(names));
+        call.push(names);
     });
     // anim.length(entity [, clip]): a clip's length in seconds (default: the one playing).
     m_scripts->bind("anim", "length", [this](ScriptCall& call) {
@@ -779,15 +773,14 @@ void Game::bindAnimationScripts() {
     m_scripts->bind("anim", "set", [this](ScriptCall& call) {
         const Entity e = call.entity(1);
         const std::string name = call.string(2);
-        const auto value = json::parse(call.json(3));
         if (call.failed()) {
             return;
         }
         float v = 0.0f;
-        if (value && value->is_boolean()) {
-            v = value->get<bool>() ? 1.0f : 0.0f;
-        } else if (value && value->is_number()) {
-            v = value->get<float>();
+        if (call.isBoolean(3)) {
+            v = call.boolean(3) ? 1.0f : 0.0f;
+        } else if (call.isNumber(3)) {
+            v = static_cast<float>(call.number(3));
         } else {
             call.fail("anim.set: the value must be a number or true/false");
             return;
@@ -852,7 +845,7 @@ void Game::bindAnimationScripts() {
     // anim.morphs(entity): the names of the model's morph targets (blend shapes).
     m_scripts->bind("anim", "morphs", [this](ScriptCall& call) {
         const Entity e = call.entity(1);
-        json::Value names = json::Value::array();
+        std::vector<std::string> names;
         if (const Model* model = call.failed() ? nullptr : animatedModel(e)) {
             for (const ModelMorph& morph : model->rig->morphs) {
                 if (std::find(names.begin(), names.end(), morph.name) == names.end()) {
@@ -860,7 +853,7 @@ void Game::bindAnimationScripts() {
                 }
             }
         }
-        call.pushJson(json::write(names));
+        call.push(names);
     });
     // anim.morph(entity, name, weight): holds a morph target at a weight (0 to 1), whatever the
     // animation does with it; false if the model has none by that name. A weight of false gives
@@ -869,7 +862,6 @@ void Game::bindAnimationScripts() {
         const Entity e = call.entity(1);
         const std::string name = call.string(2);
         const Model* model = call.failed() ? nullptr : animatedModel(e);
-        const auto value = call.isNil(3) ? std::nullopt : json::parse(call.json(3));
         if (call.failed()) {
             return;
         }
@@ -879,7 +871,7 @@ void Game::bindAnimationScripts() {
             ++index;
         }
         const bool found = model != nullptr && index < model->rig->morphs.size();
-        if (!value) {
+        if (call.isNil(3)) {
             if (!found) {
                 call.pushNil();
                 return;
@@ -891,8 +883,8 @@ void Game::bindAnimationScripts() {
             call.push(static_cast<double>(pose.morphs[index]));
             return;
         }
-        const bool release = value->is_boolean() && !value->get<bool>();
-        if (!release && !value->is_number()) {
+        const bool release = call.isBoolean(3) && !call.boolean(3);
+        if (!release && !call.isNumber(3)) {
             call.fail("anim.morph: the weight must be a number, or false to let go");
             return;
         }
@@ -905,7 +897,8 @@ void Game::bindAnimationScripts() {
         }
         if (auto* morphs = m_world.get<MorphTargets>(e)) {
             setMorphTarget(*morphs, name,
-                           release ? std::nullopt : std::optional(value->get<float>()));
+                           release ? std::nullopt
+                                   : std::optional(static_cast<float>(call.number(3))));
         }
     });
     // anim.bone(entity, name): a bone's world position and rotation in the current pose.

@@ -439,6 +439,16 @@ as C and raises errors with `longjmp`, which skips destructors and corrupts the
 heap under MSVC. Native functions bound with `ScriptEngine::bind` report errors
 through `ScriptCall::fail`, and a Lua-side wrapper raises them.
 
+**Passing data:** native functions read and return Lua tables directly.
+`ScriptCall::numbers` copies a list of numbers into a vector or a fixed array
+(a matrix, samples, a point of any dimension), and `push` returns one;
+`strings` and `optNumbers` are the same for names and options. `pushTable`
+returns a table with named fields and `pushList` a list of anything, and the two
+nest. `ScriptCall::json` and `pushJson` go through JSON text, so they are only
+for data that really is text on its way to or from a file or the network
+(`save`, `net`): in a Debug build a 4x4 matrix product takes about 150 microseconds
+that way and 1 directly.
+
 ## Input
 
 Games read named actions (`input.actionDown("jump")`), never raw keys. Action

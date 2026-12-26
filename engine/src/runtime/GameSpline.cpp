@@ -6,7 +6,6 @@
 #include "splitter/runtime/Game.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 #include "splitter/spline/SplineSystem.hpp"
-#include "json/Json.hpp"
 
 #include <cmath>
 
@@ -55,26 +54,19 @@ void Game::bindSplineScripts() {
             return;
         }
         const SplineSample p = curve->at(static_cast<float>(distance));
-        const auto vector = [this](Vec3 v) {
-            json::Value out{{"x", v.x}, {"y", v.y}};
-            if (m_settings.use3D) {
-                out["z"] = v.z;
-            }
-            return out;
-        };
-        json::Value out;
-        out["position"] = vector(p.position);
-        out["direction"] = vector(p.direction);
-        out["width"] = p.width;
-        out["distance"] = p.distance;
+        ScriptTable out = call.pushTable();
+        out.set("width", p.width);
+        out.set("distance", p.distance);
         if (m_settings.use3D) {
-            out["up"] = vector(p.up);
-            const Quat q = p.rotation();
-            out["rotation"] = {{"x", q.x}, {"y", q.y}, {"z", q.z}, {"w", q.w}};
+            out.set("position", p.position);
+            out.set("direction", p.direction);
+            out.set("up", p.up);
+            out.set("rotation", p.rotation());
         } else {
-            out["rotation"] = std::atan2(p.direction.y, p.direction.x);
+            out.set("position", Vec2{p.position.x, p.position.y});
+            out.set("direction", Vec2{p.direction.x, p.direction.y});
+            out.set("rotation", std::atan2(p.direction.y, p.direction.x));
         }
-        call.pushJson(out.dump());
     });
     // spline.nearest(entity, point) -> distance along the path, position there.
     s.bind("spline", "nearest", [this, curveArg](ScriptCall& call) {
