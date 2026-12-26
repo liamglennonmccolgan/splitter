@@ -1,7 +1,6 @@
 #include "splitter/audio/Components.hpp"
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/runtime/Game.hpp"
-#include "json/Json.hpp"
 
 #include <cmath>
 #include <limits>
@@ -195,8 +194,7 @@ void Game::bindAudioScripts() {
     });
     m_scripts->bind("audio", "reverb", [this](ScriptCall& call) {
         auto r = m_mixer.effectiveReverb();
-        call.pushJson(
-            json::Value{{"wet", r.wet}, {"decay", r.decay}, {"damping", r.damping}}.dump());
+        call.pushTable().set("wet", r.wet).set("decay", r.decay).set("damping", r.damping);
     });
     m_scripts->bind("audio", "play", [this](ScriptCall& call) {
         const auto path = call.string(1);
@@ -245,29 +243,28 @@ void Game::bindAudioScripts() {
     m_scripts->bind("audio", "voice", [this](ScriptCall& call) {
         if (auto state = m_mixer.voice(voiceId(call))) {
             const auto& v = state->options;
-            json::Value info = {{"bus", v.bus},
-                                {"volume", v.volume},
-                                {"pitch", v.pitch},
-                                {"pan", v.pan},
-                                {"loop", v.loop},
-                                {"muted", v.muted},
-                                {"paused", v.paused},
-                                {"position", state->position},
-                                {"duration", state->duration},
-                                {"streaming", state->streaming},
-                                {"reverbSend", v.reverbSend},
-                                {"spatial", v.spatial.has_value()}};
+            ScriptTable info = call.pushTable();
+            info.set("bus", v.bus);
+            info.set("volume", v.volume);
+            info.set("pitch", v.pitch);
+            info.set("pan", v.pan);
+            info.set("loop", v.loop);
+            info.set("muted", v.muted);
+            info.set("paused", v.paused);
+            info.set("position", state->position);
+            info.set("duration", state->duration);
+            info.set("streaming", state->streaming);
+            info.set("reverbSend", v.reverbSend);
+            info.set("spatial", v.spatial.has_value());
             if (v.spatial) {
                 const auto& s = *v.spatial;
-                auto vec = [](Vec3 a) { return json::Value{{"x", a.x}, {"y", a.y}, {"z", a.z}}; };
-                info["source"] = vec(s.position);
-                info["velocity"] = vec(s.velocity);
-                info["minDistance"] = s.minDistance;
-                info["maxDistance"] = s.maxDistance;
-                info["rolloff"] = s.rolloff;
-                info["doppler"] = s.doppler;
+                info.set("source", s.position);
+                info.set("velocity", s.velocity);
+                info.set("minDistance", s.minDistance);
+                info.set("maxDistance", s.maxDistance);
+                info.set("rolloff", s.rolloff);
+                info.set("doppler", s.doppler);
             }
-            call.pushJson(info.dump());
         } else
             call.pushNil();
     });
@@ -295,12 +292,11 @@ void Game::bindAudioScripts() {
     });
     m_scripts->bind("audio", "bus", [this](ScriptCall& call) {
         if (auto b = m_mixer.bus(call.string(1))) {
-            call.pushJson(json::Value{
-                {"parent", b->parent},
-                {"volume", b->volume},
-                {"muted", b->muted},
-                {"paused",
-                 b->paused}}.dump());
+            ScriptTable info = call.pushTable();
+            info.set("parent", b->parent);
+            info.set("volume", b->volume);
+            info.set("muted", b->muted);
+            info.set("paused", b->paused);
         } else
             call.pushNil();
     });

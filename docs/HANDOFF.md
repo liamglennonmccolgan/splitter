@@ -13,12 +13,13 @@ gaps to the implementer's discretion.
 2. Richer animation (blend spaces, layers and masks, morph targets; see
    [Skeletal animation](ARCHITECTURE.md#skeletal-animation)): done.
 3. Rendering quality (MSAA, soft and lit particles, terrain textures on cliffs): done.
-4. Faster scripting: number arrays passed straight between Lua and C++. **Next.**
-5. Particle effects editor.
+4. Faster scripting (number lists and tables passed straight between Lua and C++, and an
+   optimized Lua in Debug builds; see [Scripting](ARCHITECTURE.md#scripting)): done.
+5. Particle effects editor. **Next.**
 6. Localization.
 7. Android, then iOS.
 
-Updated 2026-12-25 for whoever picks up Splitter next (Codex, another agent,
+Updated 2026-12-26 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
 next, and how the owner (Liam) likes to work. Read `AGENTS.md` for the
 day-to-day rules and `docs/ARCHITECTURE.md` for the design; this file is the
@@ -150,9 +151,6 @@ None of this has an order.
 Engine items from the 2026-12-22 review of the Hypercube port (timings are
 from a Release build on a cloud CPU):
 
-- Scripting (step 8, item 4): pass number arrays between Lua and native functions directly
-  instead of through JSON text (`ScriptCall::json` and `pushJson`). A
-  prototype cut a 4x4 matrix call from 11.2 to 0.5 microseconds.
 - UI: tell scripts when a `UiDocument` hot-reloads. Scripts that cache what
   they last wrote otherwise leave the reloaded document showing its defaults.
 - 4D shapes: split or clip edges that cross the 4D eye, which are now drawn

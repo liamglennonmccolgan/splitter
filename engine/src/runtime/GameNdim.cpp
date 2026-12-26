@@ -10,10 +10,11 @@
 #include "splitter/physics/Physics.hpp"
 #include "splitter/runtime/Game.hpp"
 #include "splitter/script/ScriptEngine.hpp"
-#include "json/Json.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <vector>
 
 namespace splitter {
 
@@ -21,31 +22,6 @@ namespace {
 
 float yawOf(Vec3 forward) {
     return std::atan2(-forward.x, -forward.z);
-}
-
-json::Value toJson(const ndim::VecN& v) {
-    json::Value a = json::Value::array();
-    for (double c : v.values()) {
-        a.push_back(c);
-    }
-    return a;
-}
-
-/// An array of numbers at `index` as a point; empty if it is not one.
-ndim::VecN pointArg(ScriptCall& call, int index) {
-    const auto parsed = json::parse(call.json(index));
-    ndim::VecN v;
-    if (!parsed || !parsed->is_array()) {
-        return v;
-    }
-    std::vector<double> values;
-    for (const auto& item : *parsed) {
-        if (!item.is_number()) {
-            return v;
-        }
-        values.push_back(item.get<double>());
-    }
-    return ndim::VecN(std::move(values));
 }
 
 } // namespace
@@ -111,34 +87,30 @@ void Game::bindNdimScripts() {
             call.pushNil();
             return;
         }
-        json::Value out;
-        out["dimension"] = shape->dimension;
-        out["rank"] = shape->rank;
-        json::Value vertices = json::Value::array();
-        for (const ndim::VecN& v : shape->vertices) {
-            vertices.push_back(toJson(v));
-        }
-        out["vertices"] = std::move(vertices);
-        json::Value edges = json::Value::array();
-        for (const auto& [a, b] : shape->edges()) {
-            edges.push_back({a + 1, b + 1});
-        }
-        out["edges"] = std::move(edges);
-        json::Value counts = json::Value::array();
-        for (std::size_t k = 0; k <= shape->rank; ++k) {
-            counts.push_back(shape->count(k));
-        }
-        out["counts"] = std::move(counts);
-        call.pushJson(out.dump());
+        ScriptTable out = call.pushTable();
+        out.set("dimension", shape->dimension);
+        out.set("rank", shape->rank);
+        out.set("vertices", [&] {
+            call.pushList(shape->vertices.size(),
+                          [&](std::size_t i) { call.push(shape->vertices[i].values()); });
+        });
+        const auto& edges = shape->edges();
+        out.set("edges", [&] {
+            call.pushList(edges.size(), [&](std::size_t i) {
+                const std::array ends{edges[i].first + 1, edges[i].second + 1};
+                call.pushList(ends.size(), [&](std::size_t end) { call.push(ends[end]); });
+            });
+        });
+        out.set("counts", [&] {
+            call.pushList(shape->rank + 1, [&](std::size_t k) { call.push(shape->count(k)); });
+        });
     });
     s.bind("ndim", "planes", [](ScriptCall& call) {
         const auto n = static_cast<std::size_t>(std::clamp(call.number(1), 0.0, 10.0));
-        json::Value names = json::Value::array();
-        for (std::size_t i = 0; i < ndim::planeCount(n); ++i) {
+        call.pushList(ndim::planeCount(n), [&](std::size_t i) {
             const auto [a, b] = ndim::planeAxes(n, i);
-            names.push_back(ndim::axisName(a) + ndim::axisName(b));
-        }
-        call.pushJson(names.dump());
+            call.push(ndim::axisName(a) + ndim::axisName(b));
+        });
     });
     s.bind("ndim", "rotate", [this](ScriptCall& call) {
         const Entity e = call.entity(1);
@@ -194,11 +166,8 @@ void Game::bindNdimScripts() {
         if (!cell) {
             return;
         }
-        json::Value out = json::Value::array();
-        for (const ndim::CellPortal& p : space->cell(*cell).portals) {
-            out.push_back(p.neighbor);
-        }
-        call.pushJson(out.dump());
+        const auto& portals = space->cell(*cell).portals;
+        call.pushList(portals.size(), [&](std::size_t i) { call.push(portals[i].neighbor); });
     });
     s.bind("ndim", "path", [needSpace, cellArg](ScriptCall& call) {
         const ndim::HyperSpace* space = needSpace(call);
@@ -207,11 +176,8 @@ void Game::bindNdimScripts() {
         if (!to) {
             return;
         }
-        json::Value out = json::Value::array();
-        for (std::uint32_t c : space->path(*from, *to)) {
-            out.push_back(c);
-        }
-        call.pushJson(out.dump());
+        const auto path = space->path(*from, *to);
+        call.pushList(path.size(), [&](std::size_t i) { call.push(path[i]); });
     });
     s.bind("ndim", "portal", [needSpace, cellArg](ScriptCall& call) {
         const ndim::HyperSpace* space = needSpace(call);
@@ -246,13 +212,17 @@ void Game::bindNdimScripts() {
         if (space == nullptr) {
             return;
         }
-        const ndim::VecN point = pointArg(call, 1);
-        if (point.size() != space->rank()) {
+        const std::vector<double> point = call.numbers(1);
+        if (call.failed()) {
+            return;
+        }
+        if (point.size() != space->rank() ||
+            !std::ranges::all_of(point, [](double c) { return std::isfinite(c); })) {
             call.fail("ndim.locate needs a point with " + std::to_string(space->rank()) +
                       " coordinates");
             return;
         }
-        const auto [cell, local] = space->locate(point);
+        const auto [cell, local] = space->locate(ndim::VecN(point));
         call.push(static_cast<double>(cell));
         call.push(local);
     });
@@ -267,8 +237,7 @@ void Game::bindNdimScripts() {
             call.pushNil();
             return;
         }
-        call.pushJson(
-            toJson(space->toGlobal(static_cast<std::uint32_t>(hb->cell), hb->position)).dump());
+        call.push(space->toGlobal(static_cast<std::uint32_t>(hb->cell), hb->position).values());
     });
     s.bind("ndim", "toWorld", [&hyper, needSpace, cellArg](ScriptCall& call) {
         const ndim::HyperSpace* space = needSpace(call);

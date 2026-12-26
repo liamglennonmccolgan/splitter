@@ -21,6 +21,15 @@ json::Value vectorJson(Vec3 v, bool use3D) {
     return out;
 }
 
+/// {x, y, z} in 3D games, {x, y} in 2D ones.
+void setVector(ScriptTable& out, const char* key, Vec3 v, bool use3D) {
+    if (use3D) {
+        out.set(key, v);
+    } else {
+        out.set(key, Vec2{v.x, v.y});
+    }
+}
+
 /// An entity as scripts see it.
 std::int64_t scriptId(Entity e) {
     return static_cast<std::int64_t>(e.toBits());
@@ -77,11 +86,11 @@ void Game::bindFluidScripts() {
             call.pushNil();
             return;
         }
-        const json::Value out{{"fluid", scriptId(found->fluid)},
-                              {"depth", found->depth},
-                              {"surface", found->surface},
-                              {"velocity", vectorJson(found->velocity, m_settings.use3D)}};
-        call.pushJson(out.dump());
+        ScriptTable out = call.pushTable();
+        out.set("fluid", found->fluid);
+        out.set("depth", found->depth);
+        out.set("surface", found->surface);
+        setVector(out, "velocity", found->velocity, m_settings.use3D);
     });
     // fluid.volume([entity [, center, size]]): of one liquid or all, everywhere or in a box.
     s.bind("fluid", "volume", [this, fluidArg](ScriptCall& call) {
@@ -140,15 +149,18 @@ void Game::bindFluidScripts() {
             call.pushNil();
             return;
         }
-        json::Value out{{"volume", shape->volume},     {"lowest", shape->lowest},
-                        {"highest", shape->highest},   {"averageSpeed", shape->averageSpeed},
-                        {"topSpeed", shape->topSpeed}, {"particles", shape->particles}};
+        ScriptTable out = call.pushTable();
+        out.set("volume", shape->volume);
+        out.set("lowest", shape->lowest);
+        out.set("highest", shape->highest);
+        out.set("averageSpeed", shape->averageSpeed);
+        out.set("topSpeed", shape->topSpeed);
+        out.set("particles", shape->particles);
         if (!shape->bounds.empty()) {
-            out["min"] = vectorJson(shape->bounds.min, m_settings.use3D);
-            out["max"] = vectorJson(shape->bounds.max, m_settings.use3D);
-            out["center"] = vectorJson(shape->center, m_settings.use3D);
+            setVector(out, "min", shape->bounds.min, m_settings.use3D);
+            setVector(out, "max", shape->bounds.max, m_settings.use3D);
+            setVector(out, "center", shape->center, m_settings.use3D);
         }
-        call.pushJson(out.dump());
     });
     // fluid.add(entity, point, volume [, velocity]): how much was added.
     s.bind("fluid", "add", [this, fluidArg](ScriptCall& call) {
