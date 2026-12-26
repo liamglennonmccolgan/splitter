@@ -33,7 +33,7 @@ SDL_ttf, Dear ImGui, cgltf, ENet, CivetWeb). Games are data: a `game.json`, JSON
 prefabs, Lua scripts, RML/RCSS UI, glTF models. It runs on Windows, macOS,
 Linux and the web (Emscripten). Four samples prove it: `apps/platformer`
 (2D), `apps/fps`, `apps/crpg` (isometric RPG village), `apps/rts`
-(240 units), plus `apps/fluids` (a bench for testing liquids by hand), `apps/sandbox` and the standalone `apps/editor`.
+(240 units), plus `apps/fluids` (a bench for testing liquids by hand), `apps/stress` (heavy scenes for finding slowdowns), `apps/sandbox` and the standalone `apps/editor`.
 
 The owner's north star: no fixed list of use cases. It should be as
 versatile as Unity without Unity's jank, and friendly to both people and

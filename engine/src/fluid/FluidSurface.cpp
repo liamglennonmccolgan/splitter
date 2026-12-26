@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <numeric>
 
 namespace splitter {
 
@@ -16,6 +18,10 @@ constexpr int kBlock = 8;
 /// A block looks one cell beyond its low sides, so that it can make every
 /// triangle that starts in it without asking its neighbors.
 constexpr int kNodes = kBlock + 2;
+/// A bit for each node of a row.
+constexpr std::uint32_t kAllNodes = (1u << kNodes) - 1;
+/// Less than this weighs nothing.
+constexpr float kTrace = 1e-6f;
 
 struct Settings {
     std::span<const Vec3> positions;
@@ -27,9 +33,16 @@ struct Settings {
     bool twoD = false;
 };
 
+/// Weighted sums over the particles near a grid point: the weights themselves, the way
+/// from the particles (3), their velocities (3), and one that is always 0. A plain array
+/// of eight, so that the compiler adds to all of them at once.
+constexpr std::size_t kSums = 8;
+struct Sums {
+    float of[kSums];
+};
+
 /// The liquid around one grid point.
 struct Node {
-    Vec3 center; ///< weighted sum of particle positions, then the point itself
     Vec3 flow;
     float weight = 0.0f;
     /// Distance to the skin: negative inside.
@@ -61,6 +74,49 @@ int part(std::uint64_t key, int shift) {
     return static_cast<int>(static_cast<std::int64_t>((key >> shift) & 0x1FFFFF) - kOffset);
 }
 
+/// Puts touches in order of block, and of particle within a block.
+void sortByBlock(std::vector<Touch>& touches) {
+    constexpr int kMost = 1 << 21;
+    std::array<int, 3> low{kMost, kMost, kMost};
+    std::array<int, 3> high{-kMost, -kMost, -kMost};
+    for (const Touch& t : touches) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const int at = part(t.block, static_cast<int>(axis) * 21);
+            low[axis] = std::min(low[axis], at);
+            high[axis] = std::max(high[axis], at);
+        }
+    }
+    std::array<std::size_t, 3> wide{};
+    double all = 1.0;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        wide[axis] = static_cast<std::size_t>(std::max(high[axis] - low[axis] + 1, 1));
+        all *= static_cast<double>(wide[axis]);
+    }
+    if (all > 65536.0 + 4.0 * static_cast<double>(touches.size())) {
+        // Spread too thin to count block by block.
+        std::ranges::sort(touches, [](const Touch& a, const Touch& b) {
+            return a.block != b.block ? a.block < b.block : a.particle < b.particle;
+        });
+        return;
+    }
+    const auto place = [&](std::uint64_t key) {
+        return (static_cast<std::size_t>(part(key, 42) - low[2]) * wide[1] +
+                static_cast<std::size_t>(part(key, 21) - low[1])) *
+                   wide[0] +
+               static_cast<std::size_t>(part(key, 0) - low[0]);
+    };
+    std::vector<std::uint32_t> next(wide[0] * wide[1] * wide[2] + 1, 0);
+    for (const Touch& t : touches) {
+        ++next[place(t.block) + 1];
+    }
+    std::partial_sum(next.begin(), next.end(), next.begin());
+    std::vector<Touch> sorted(touches.size());
+    for (const Touch& t : touches) {
+        sorted[next[place(t.block)]++] = t;
+    }
+    touches.swap(sorted);
+}
+
 /// Finds which particles matter to which blocks.
 void findBlocks(const Settings& s, std::vector<Touch>& touches, std::vector<Block>& blocks) {
     const float size = s.cell * kBlock;
@@ -83,9 +139,7 @@ void findBlocks(const Settings& s, std::vector<Touch>& touches, std::vector<Bloc
             }
         }
     }
-    std::ranges::sort(touches, [](const Touch& a, const Touch& b) {
-        return a.block != b.block ? a.block < b.block : a.particle < b.particle;
-    });
+    sortByBlock(touches);
     blocks.clear();
     for (std::uint32_t i = 0; i < touches.size(); ++i) {
         const std::uint64_t key = touches[i].block;
@@ -100,7 +154,8 @@ class BlockMesher {
 public:
     BlockMesher(const Settings& settings, std::span<const Touch> touches)
         : m_settings(settings), m_touches(touches), m_layers(settings.twoD ? 1 : kNodes),
-          m_nodes(static_cast<std::size_t>(kNodes * kNodes * m_layers)) {}
+          m_sums(static_cast<std::size_t>(kNodes * kNodes * m_layers)), m_nodes(m_sums.size()),
+          m_inside(static_cast<std::size_t>(kNodes * m_layers)) {}
 
     void build(const Block& block, FluidMesh& mesh) {
         m_origin = {static_cast<float>(block.x * kBlock - 1) * m_settings.cell,
@@ -111,6 +166,9 @@ public:
             return;
         }
         if (m_settings.twoD) {
+            for (int y = 0; y < kNodes; ++y) {
+                finish(y, 0, kAllNodes);
+            }
             fill(mesh);
         } else {
             wrap(mesh);
@@ -125,57 +183,96 @@ private:
     /// Works out every node of a block. False if the skin does not pass through it
     /// (in 2D, if there is no liquid in it).
     bool measure(const Block& block) {
-        std::ranges::fill(m_nodes, Node{});
         const float cell = m_settings.cell;
         const float reach = m_settings.reach;
-        const auto range = [&](float v, int count) {
-            return std::pair{std::max(static_cast<int>(std::ceil((v - reach) / cell)), 0),
-                             std::min(static_cast<int>(std::floor((v + reach) / cell)), count - 1)};
+        const float inverse = 1.0f / (reach * reach);
+        const auto range = [&](float v) {
+            const float low = std::max((v - reach) / cell, 0.0f);
+            const float high = std::max((v + reach) / cell, -1.0f);
+            const int first = static_cast<int>(low);
+            return std::pair{static_cast<float>(first) < low ? first + 1 : first,
+                             std::min(static_cast<int>(high + 1.0f) - 1, kNodes - 1)};
         };
-        // A plain pointer: Debug builds on Windows check every access to a vector.
-        Node* const nodes = m_nodes.data();
+        std::ranges::fill(m_sums, Sums{});
         for (std::uint32_t t = block.first; t < block.last; ++t) {
             const std::uint32_t i = m_touches[t].particle;
-            const Vec3 p = m_settings.positions[i];
-            const Vec3 local = p - m_origin;
-            const auto [x0, x1] = range(local.x, kNodes);
-            const auto [y0, y1] = range(local.y, kNodes);
-            const auto [z0, z1] = m_settings.twoD ? std::pair{0, 0} : range(local.z, kNodes);
+            const Vec3 local = m_settings.positions[i] - m_origin;
+            const Vec3 flow = m_settings.velocities[i];
+            const auto [x0, x1] = range(local.x);
+            const auto [y0, y1] = range(local.y);
+            const auto [z0, z1] = m_settings.twoD ? std::pair{0, 0} : range(local.z);
             for (int z = z0; z <= z1; ++z) {
+                const float dz = static_cast<float>(z) * cell - local.z;
                 for (int y = y0; y <= y1; ++y) {
+                    const float dy = static_cast<float>(y) * cell - local.y;
+                    const float across = 1.0f - (dy * dy + dz * dz) * inverse;
+                    if (across <= 0.0f) {
+                        continue;
+                    }
+                    // A plain pointer: Debug builds on Windows check every access to a vector.
+                    Sums* const row = m_sums.data() + at(0, y, z);
                     for (int x = x0; x <= x1; ++x) {
-                        const Vec3 to = Vec3{static_cast<float>(x), static_cast<float>(y),
-                                             static_cast<float>(z)} *
-                                            cell -
-                                        local;
-                        const float k = 1.0f - lengthSquared(to) / (reach * reach);
-                        if (k > 0.0f) {
-                            Node& node = nodes[at(x, y, z)];
-                            const float w = k * k * k;
-                            node.weight += w;
-                            node.center += to * w;
-                            node.flow += m_settings.velocities[i] * w;
+                        const float dx = static_cast<float>(x) * cell - local.x;
+                        const float k = across - dx * dx * inverse;
+                        if (k <= 0.0f) {
+                            continue;
+                        }
+                        const float w = k * k * k;
+                        const float each[kSums] = {1.0f, dx, dy, dz, flow.x, flow.y, flow.z, 0.0f};
+                        float* const sums = row[x].of;
+                        for (std::size_t n = 0; n < kSums; ++n) {
+                            sums[n] += each[n] * w;
                         }
                     }
                 }
             }
         }
-        bool inside = false;
-        bool outside = false;
-        for (Node& node : m_nodes) {
-            if (node.weight > 1e-6f) {
-                // Thinner around lone drops, thicker where many particles side by side
-                // would otherwise leave a gap to the wall they lie against.
-                const float many = std::clamp((node.weight - 0.7f) / 0.6f, 0.0f, 1.0f);
+        // Most nodes are far from the skin, so for now only find on which side they are.
+        std::uint32_t any = 0;
+        std::uint32_t all = kAllNodes;
+        const Sums* sums = m_sums.data();
+        for (std::uint32_t& row : m_inside) {
+            row = 0;
+            for (std::uint32_t x = 0; x < kNodes; ++x, ++sums) {
+                const float* const of = sums->of;
+                const float skin = of[0] * radiusAt(of[0]);
+                const float way = of[1] * of[1] + of[2] * of[2] + of[3] * of[3];
+                row |= of[0] > kTrace && way < skin * skin ? 1u << x : 0u;
+            }
+            any |= row;
+            all &= row;
+        }
+        return any != 0 && (all != kAllNodes || m_settings.twoD);
+    }
+
+    /// How far the skin is from particles that weigh this much: less around lone drops,
+    /// more where many particles side by side would otherwise leave a gap to the wall
+    /// they lie against.
+    [[nodiscard]] float radiusAt(float weight) const {
+        return m_settings.radius * (1.0f + 0.35f * std::clamp((weight - 0.7f) / 0.6f, 0.0f, 1.0f));
+    }
+
+    /// Works out the nodes of a row whose bits are set.
+    void finish(int y, int z, std::uint32_t row) {
+        for (; row != 0; row &= row - 1) {
+            const std::size_t n = at(std::countr_zero(row), y, z);
+            const float* const of = m_sums.data()[n].of;
+            Node& node = m_nodes.data()[n];
+            node.weight = of[0];
+            if (node.weight > kTrace) {
                 node.distance =
-                    length(node.center) / node.weight - m_settings.radius * (1.0f + 0.35f * many);
-                node.flow = node.flow / node.weight;
+                    length(Vec3{of[1], of[2], of[3]}) / node.weight - radiusAt(node.weight);
+                node.flow = Vec3{of[4], of[5], of[6]} / node.weight;
             } else {
                 node.distance = m_settings.reach - m_settings.radius;
+                node.flow = {};
             }
-            (node.distance < 0.0f ? inside : outside) = true;
         }
-        return inside && (outside || m_settings.twoD);
+    }
+
+    /// Which nodes of a row are inside the liquid, a bit for each.
+    [[nodiscard]] std::uint32_t insideRow(int y, int z) const {
+        return m_inside.data()[z * kNodes + y];
     }
 
     [[nodiscard]] Vec3 pointOf(int x, int y, int z) const {
@@ -189,18 +286,38 @@ private:
     void wrap(FluidMesh& mesh) {
         constexpr std::uint32_t kNone = ~0u;
         m_vertex.assign(m_nodes.size(), kNone);
+        // The skin crosses the cells whose corners are not all on the same side.
+        const auto crossed = [&](int y, int z) {
+            const std::uint32_t a = insideRow(y, z);
+            const std::uint32_t b = insideRow(y + 1, z);
+            const std::uint32_t c = insideRow(y, z + 1);
+            const std::uint32_t d = insideRow(y + 1, z + 1);
+            const std::uint32_t any = a | b | c | d;
+            const std::uint32_t all = a & b & c & d;
+            return (any | any >> 1) & ~(all & all >> 1) & (kAllNodes >> 1);
+        };
+        m_needed.assign(m_inside.size(), 0);
         for (int z = 0; z < kNodes - 1; ++z) {
             for (int y = 0; y < kNodes - 1; ++y) {
-                for (int x = 0; x < kNodes - 1; ++x) {
+                const std::uint32_t cells = crossed(y, z);
+                for (const int row : {0, 1, kNodes, kNodes + 1}) {
+                    m_needed[static_cast<std::size_t>(z * kNodes + y + row)] |= cells | cells << 1;
+                }
+            }
+        }
+        for (int z = 0; z < kNodes; ++z) {
+            for (int y = 0; y < kNodes; ++y) {
+                finish(y, z, m_needed[static_cast<std::size_t>(z * kNodes + y)]);
+            }
+        }
+        for (int z = 0; z < kNodes - 1; ++z) {
+            for (int y = 0; y < kNodes - 1; ++y) {
+                for (std::uint32_t cells = crossed(y, z); cells != 0; cells &= cells - 1) {
+                    const int x = std::countr_zero(cells);
                     std::array<const Node*, 8> corners{};
-                    int inside = 0;
                     for (int c = 0; c < 8; ++c) {
                         corners[static_cast<std::size_t>(c)] =
                             &m_nodes[at(x + (c & 1), y + ((c >> 1) & 1), z + (c >> 2))];
-                        inside += corners[static_cast<std::size_t>(c)]->distance < 0.0f ? 1 : 0;
-                    }
-                    if (inside == 0 || inside == 8) {
-                        continue;
                     }
                     m_vertex[at(x, y, z)] = static_cast<std::uint32_t>(mesh.positions.size());
                     addVertex(corners, pointOf(x, y, z), mesh);
@@ -209,19 +326,27 @@ private:
         }
         // Each grid line that starts in this block and crosses the skin gets a
         // square between the four cells around it.
+        constexpr std::uint32_t kStarts = (kAllNodes >> 1) & ~1u;
         for (int z = 1; z < kNodes - 1; ++z) {
             for (int y = 1; y < kNodes - 1; ++y) {
-                for (int x = 1; x < kNodes - 1; ++x) {
-                    const bool in = m_nodes[at(x, y, z)].distance < 0.0f;
-                    if (in != (m_nodes[at(x + 1, y, z)].distance < 0.0f)) {
+                const std::uint32_t here = insideRow(y, z);
+                const std::uint32_t alongX = here ^ here >> 1;
+                const std::uint32_t alongY = here ^ insideRow(y + 1, z);
+                const std::uint32_t alongZ = here ^ insideRow(y, z + 1);
+                for (std::uint32_t lines = (alongX | alongY | alongZ) & kStarts; lines != 0;
+                     lines &= lines - 1) {
+                    const int x = std::countr_zero(lines);
+                    const std::uint32_t bit = 1u << x;
+                    const bool in = (here & bit) != 0;
+                    if ((alongX & bit) != 0) {
                         square(in, at(x, y - 1, z - 1), at(x, y, z - 1), at(x, y, z),
                                at(x, y - 1, z), mesh);
                     }
-                    if (in != (m_nodes[at(x, y + 1, z)].distance < 0.0f)) {
+                    if ((alongY & bit) != 0) {
                         square(in, at(x - 1, y, z - 1), at(x - 1, y, z), at(x, y, z),
                                at(x, y, z - 1), mesh);
                     }
-                    if (in != (m_nodes[at(x, y, z + 1)].distance < 0.0f)) {
+                    if ((alongZ & bit) != 0) {
                         square(in, at(x - 1, y - 1, z), at(x, y - 1, z), at(x, y, z),
                                at(x - 1, y, z), mesh);
                     }
@@ -321,7 +446,12 @@ private:
     const Settings& m_settings;
     std::span<const Touch> m_touches;
     int m_layers;
+    std::vector<Sums> m_sums;
     std::vector<Node> m_nodes;
+    /// A bit for each node, row by row: whether it is inside the liquid, and whether the
+    /// skin is next to it.
+    std::vector<std::uint32_t> m_inside;
+    std::vector<std::uint32_t> m_needed;
     std::vector<std::uint32_t> m_vertex;
     Vec3 m_origin;
 };
@@ -330,7 +460,6 @@ private:
 
 void buildFluidSurface(std::span<const Vec3> positions, std::span<const Vec3> velocities,
                        float spacing, float detail, bool twoD, FluidMesh& mesh) {
-    mesh.clear();
     Settings settings;
     settings.positions = positions;
     settings.velocities = velocities;
@@ -352,16 +481,31 @@ void buildFluidSurface(std::span<const Vec3> positions, std::span<const Vec3> ve
             }
         }
     });
-    for (const FluidMesh& piece : pieces) {
-        const auto first = static_cast<std::uint32_t>(mesh.positions.size());
-        mesh.positions.insert(mesh.positions.end(), piece.positions.begin(), piece.positions.end());
-        mesh.normals.insert(mesh.normals.end(), piece.normals.begin(), piece.normals.end());
-        mesh.flows.insert(mesh.flows.end(), piece.flows.begin(), piece.flows.end());
-        mesh.indices.reserve(mesh.indices.size() + piece.indices.size());
-        for (const std::uint32_t i : piece.indices) {
-            mesh.indices.push_back(first + i);
-        }
+    // Join the pieces up.
+    std::vector<std::size_t> firstVertex(pieces.size() + 1, 0);
+    std::vector<std::size_t> firstIndex(pieces.size() + 1, 0);
+    for (std::size_t p = 0; p < pieces.size(); ++p) {
+        firstVertex[p + 1] = firstVertex[p] + pieces[p].positions.size();
+        firstIndex[p + 1] = firstIndex[p] + pieces[p].indices.size();
     }
+    mesh.positions.resize(firstVertex.back());
+    mesh.normals.resize(firstVertex.back());
+    mesh.flows.resize(firstVertex.back());
+    mesh.indices.resize(firstIndex.back());
+    parallelFor(pieces.size(), 8, [&](std::size_t begin, std::size_t end) {
+        for (std::size_t p = begin; p < end; ++p) {
+            const FluidMesh& piece = pieces[p];
+            const auto to = static_cast<std::ptrdiff_t>(firstVertex[p]);
+            std::ranges::copy(piece.positions, mesh.positions.begin() + to);
+            std::ranges::copy(piece.normals, mesh.normals.begin() + to);
+            std::ranges::copy(piece.flows, mesh.flows.begin() + to);
+            std::ranges::transform(
+                piece.indices, mesh.indices.begin() + static_cast<std::ptrdiff_t>(firstIndex[p]),
+                [first = static_cast<std::uint32_t>(firstVertex[p])](std::uint32_t i) {
+                    return first + i;
+                });
+        }
+    });
 }
 
 } // namespace splitter

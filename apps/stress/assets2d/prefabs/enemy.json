@@ -1,0 +1,6 @@
+{
+  "name": "enemy",
+  "Transform2D": {"scale": {"x": 0.5, "y": 0.5}},
+  "Sprite": {"color": {"r": 0.9, "g": 0.6, "b": 0.3, "a": 1.0}, "layer": 1},
+  "Script": {"path": "scripts/enemy.lua"}
+}

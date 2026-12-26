@@ -293,26 +293,60 @@ void ParticleFluid::findNeighbors() {
         const Vec3* moved = m_moved.data();
         const std::uint64_t* cells = m_cell.data();
         const std::uint32_t* starts = m_cellStart.data();
+        // Particles in one cell are next to each other, and look into the same cells.
+        // Filled through their pointers: growing a vector one by one takes a lock in
+        // MSVC's Debug library, which makes the threads wait for each other.
+        std::vector<Vec3> around(256);
+        std::vector<std::uint32_t> numbers(256);
+        std::vector<float> distances(256);
+        std::size_t candidates = 0;
+        std::uint64_t cell = 0;
+        bool gathered = false;
         for (std::size_t i = begin; i < end; ++i) {
             const Vec3 p = moved[i];
-            const std::int64_t cx = cellOf(p.x, inverse);
-            const std::int64_t cy = cellOf(p.y, inverse);
-            const std::int64_t cz = cellOf(p.z, inverse);
-            std::uint32_t* out = m_neighbors.data() + i * kMaxNeighbors;
-            std::uint32_t found = 0;
-            for (std::int64_t z = cz - depth; z <= cz + depth; ++z) {
-                for (std::int64_t y = cy - 1; y <= cy + 1; ++y) {
-                    for (std::int64_t x = cx - 1; x <= cx + 1; ++x) {
-                        const std::uint64_t key = cellKey(x, y, z);
-                        const std::size_t bucket = hashCell(key, mask);
-                        for (std::uint32_t j = starts[bucket]; j < starts[bucket + 1]; ++j) {
-                            // Other cells can share the bucket.
-                            if (cells[j] == key && j != i && found < kMaxNeighbors &&
-                                lengthSquared(p - moved[j]) < reach * reach) {
-                                out[found++] = j;
+            if (!gathered || cells[i] != cell) {
+                gathered = true;
+                cell = cells[i];
+                candidates = 0;
+                const std::int64_t cx = cellOf(p.x, inverse);
+                const std::int64_t cy = cellOf(p.y, inverse);
+                const std::int64_t cz = cellOf(p.z, inverse);
+                for (std::int64_t z = cz - depth; z <= cz + depth; ++z) {
+                    for (std::int64_t y = cy - 1; y <= cy + 1; ++y) {
+                        for (std::int64_t x = cx - 1; x <= cx + 1; ++x) {
+                            const std::uint64_t key = cellKey(x, y, z);
+                            const std::size_t bucket = hashCell(key, mask);
+                            const std::uint32_t first = starts[bucket];
+                            const std::uint32_t last = starts[bucket + 1];
+                            if (candidates + (last - first) > around.size()) {
+                                const std::size_t room = 2 * (candidates + (last - first));
+                                around.resize(room);
+                                numbers.resize(room);
+                                distances.resize(room);
+                            }
+                            Vec3* const to = around.data();
+                            std::uint32_t* const number = numbers.data();
+                            for (std::uint32_t j = first; j < last; ++j) {
+                                if (cells[j] == key) { // other cells can share the bucket
+                                    to[candidates] = moved[j];
+                                    number[candidates++] = j;
+                                }
                             }
                         }
                     }
+                }
+            }
+            const Vec3* const them = around.data();
+            const std::uint32_t* const number = numbers.data();
+            float* const far = distances.data();
+            for (std::size_t j = 0; j < candidates; ++j) {
+                far[j] = lengthSquared(p - them[j]);
+            }
+            std::uint32_t* const out = m_neighbors.data() + i * kMaxNeighbors;
+            std::uint32_t found = 0;
+            for (std::size_t j = 0; j < candidates; ++j) {
+                if (far[j] < reach * reach && number[j] != i && found < kMaxNeighbors) {
+                    out[found++] = number[j];
                 }
             }
             m_neighborCount[i] = found;

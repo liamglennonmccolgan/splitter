@@ -65,11 +65,6 @@ constexpr std::size_t kMaxShadowViews =
 constexpr std::uint32_t kAtlasSize =
     static_cast<std::uint32_t>(Renderer3D::kShadowAtlasTiles * Renderer3D::kShadowTileSize);
 
-/// Vertex uniforms (mesh_skinned.vert `Skin`), std140.
-struct SkinUniforms {
-    Mat4 joints[kMaxSkinJoints];
-};
-
 /// Vertex uniforms (morph.glsl `Morph`), std140.
 struct MorphUniforms {
     /// How many targets are active, and the vertices per target.
@@ -218,6 +213,11 @@ struct GpuMesh {
     std::vector<float> morphReach;
     SDL_GPUBuffer* indices = nullptr;
     std::uint32_t indexCount = 0;
+    /// For meshes that change often (updateMesh): what they are uploaded through, and
+    /// the size of their buffers in bytes.
+    SDL_GPUTransferBuffer* transfer = nullptr;
+    std::uint32_t vertexCapacity = 0;
+    std::uint32_t indexCapacity = 0;
 };
 
 class GpuBackend final : public Backend3D {
@@ -232,14 +232,7 @@ public:
         SDL_WaitForGPUIdle(m_device);
         m_simulator.reset();
         for (auto& [id, mesh] : m_meshes) {
-            SDL_ReleaseGPUBuffer(m_device, mesh.vertices);
-            SDL_ReleaseGPUBuffer(m_device, mesh.indices);
-            if (mesh.skin != nullptr) {
-                SDL_ReleaseGPUBuffer(m_device, mesh.skin);
-            }
-            if (mesh.morphs != nullptr) {
-                SDL_ReleaseGPUBuffer(m_device, mesh.morphs);
-            }
+            release(mesh);
         }
         for (auto& [id, texture] : m_textures) {
             SDL_ReleaseGPUTexture(m_device, texture);
@@ -253,18 +246,9 @@ public:
         releaseIf(m_blackEnvironment);
         releaseIf(m_shadowMap);
         releaseIf(m_shadowAtlas);
-        if (m_instanceBuffer != nullptr) {
-            SDL_ReleaseGPUBuffer(m_device, m_instanceBuffer);
-        }
-        if (m_instanceTransfer != nullptr) {
-            SDL_ReleaseGPUTransferBuffer(m_device, m_instanceTransfer);
-        }
-        if (m_particleBuffer != nullptr) {
-            SDL_ReleaseGPUBuffer(m_device, m_particleBuffer);
-        }
-        if (m_particleTransfer != nullptr) {
-            SDL_ReleaseGPUTransferBuffer(m_device, m_particleTransfer);
-        }
+        release(m_instances);
+        release(m_joints);
+        release(m_particles);
         for (auto& [id, set] : m_instanceSets) {
             SDL_ReleaseGPUBuffer(m_device, set.buffer);
         }
@@ -415,21 +399,68 @@ public:
         return true;
     }
 
+    bool updateMesh(std::uint32_t id, std::shared_ptr<const MeshData> data) override {
+        const auto vertices = static_cast<std::uint32_t>(data->vertices.size() * sizeof(Vertex3D));
+        const auto indices =
+            static_cast<std::uint32_t>(data->indices.size() * sizeof(std::uint32_t));
+        if (vertices == 0 || indices == 0) {
+            destroyMesh(id);
+            return true;
+        }
+        GpuMesh& mesh = m_meshes[id];
+        if (mesh.transfer == nullptr || vertices > mesh.vertexCapacity ||
+            indices > mesh.indexCapacity) {
+            // Room to grow, so that a spreading puddle does not come here every frame.
+            const std::uint32_t vertexCapacity = vertices + vertices / 2;
+            const std::uint32_t indexCapacity = indices + indices / 2;
+            destroyMesh(id);
+            GpuMesh fresh;
+            fresh.vertices = makeBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertexCapacity);
+            fresh.indices = makeBuffer(SDL_GPU_BUFFERUSAGE_INDEX, indexCapacity);
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size = vertexCapacity + indexCapacity;
+            fresh.transfer = SDL_CreateGPUTransferBuffer(m_device, &info);
+            fresh.vertexCapacity = vertexCapacity;
+            fresh.indexCapacity = indexCapacity;
+            m_meshes[id] = fresh;
+            if (fresh.vertices == nullptr || fresh.indices == nullptr ||
+                fresh.transfer == nullptr) {
+                destroyMesh(id);
+                return false;
+            }
+        }
+        GpuMesh& target = m_meshes[id];
+        // Cycling leaves what the GPU may still be reading alone.
+        auto* mapped =
+            static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(m_device, target.transfer, true));
+        if (mapped == nullptr) {
+            return false;
+        }
+        std::memcpy(mapped, data->vertices.data(), vertices);
+        std::memcpy(mapped + vertices, data->indices.data(), indices);
+        SDL_UnmapGPUTransferBuffer(m_device, target.transfer);
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src{target.transfer, 0};
+        SDL_GPUBufferRegion dst{target.vertices, 0, vertices};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        src.offset = vertices;
+        dst = {target.indices, 0, indices};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        SDL_EndGPUCopyPass(copy);
+        SDL_SubmitGPUCommandBuffer(cmd);
+        target.vertexCount = static_cast<std::uint32_t>(data->vertices.size());
+        target.indexCount = static_cast<std::uint32_t>(data->indices.size());
+        return true;
+    }
+
     void destroyMesh(std::uint32_t id) override {
         const auto it = m_meshes.find(id);
         if (it == m_meshes.end()) {
             return;
         }
-        if (it->second.vertices != nullptr) {
-            SDL_ReleaseGPUBuffer(m_device, it->second.vertices);
-            SDL_ReleaseGPUBuffer(m_device, it->second.indices);
-        }
-        if (it->second.skin != nullptr) {
-            SDL_ReleaseGPUBuffer(m_device, it->second.skin);
-        }
-        if (it->second.morphs != nullptr) {
-            SDL_ReleaseGPUBuffer(m_device, it->second.morphs);
-        }
+        release(it->second);
         m_meshes.erase(it);
     }
 
@@ -543,6 +574,7 @@ public:
             return;
         }
         m_timed = timer != nullptr;
+        uploadJoints(cmd, frame);
         const std::vector<std::size_t> offsets = uploadInstances(cmd, frame);
         uploadParticles(cmd, frame);
         cmd = passDone(cmd, "Uploads");
@@ -965,8 +997,8 @@ private:
             return kept(makeShader(source, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, uniforms));
         };
         m_meshVertex = {
-            vertex(SPLITTER_SHADER(kMeshVert), 1), vertex(SPLITTER_SHADER(kMeshSkinnedVert), 2),
-            vertex(SPLITTER_SHADER(kMeshMorphedVert), 3, 1),
+            vertex(SPLITTER_SHADER(kMeshVert), 1), vertex(SPLITTER_SHADER(kMeshSkinnedVert), 1, 1),
+            vertex(SPLITTER_SHADER(kMeshMorphedVert), 2, 2),
             vertex(SPLITTER_SHADER(kScatterVert), 2), vertex(SPLITTER_SHADER(kGroundVert), 1)};
         m_meshFragment = fragment(SPLITTER_SHADER(kMeshFrag), 9, 1);
         m_groundFragment = fragment(SPLITTER_SHADER(kGroundFrag), 9, 1);
@@ -977,8 +1009,8 @@ private:
         m_particleFragment = fragment(SPLITTER_SHADER(kParticleSceneFrag), 10, 2);
 
         SDL_GPUShader* shadow = vertex(SPLITTER_SHADER(kShadowVert), 1);
-        SDL_GPUShader* skinnedShadow = vertex(SPLITTER_SHADER(kShadowSkinnedVert), 2);
-        SDL_GPUShader* morphedShadow = vertex(SPLITTER_SHADER(kShadowMorphedVert), 3, 1);
+        SDL_GPUShader* skinnedShadow = vertex(SPLITTER_SHADER(kShadowSkinnedVert), 1, 1);
+        SDL_GPUShader* morphedShadow = vertex(SPLITTER_SHADER(kShadowMorphedVert), 2, 2);
         SDL_GPUShader* scatterShadow = vertex(SPLITTER_SHADER(kShadowScatterVert), 2);
         SDL_GPUShader* solid = fragment(SPLITTER_SHADER(kShadowFrag), 0, 0);
         SDL_GPUShader* cutout = fragment(SPLITTER_SHADER(kShadowCutoutFrag), 1, 1);
@@ -1320,9 +1352,95 @@ private:
 
     // --- Per frame ---------------------------------------------------------------------
 
+    /// A GPU buffer that is filled anew every frame.
+    struct Stream {
+        SDL_GPUBufferUsageFlags usage = 0;
+        SDL_GPUBuffer* buffer = nullptr;
+        SDL_GPUTransferBuffer* transfer = nullptr;
+        std::uint32_t capacity = 0;
+    };
+
+    void release(const GpuMesh& mesh) {
+        for (SDL_GPUBuffer* buffer : {mesh.vertices, mesh.indices, mesh.skin, mesh.morphs}) {
+            if (buffer != nullptr) {
+                SDL_ReleaseGPUBuffer(m_device, buffer);
+            }
+        }
+        if (mesh.transfer != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(m_device, mesh.transfer);
+        }
+    }
+
+    void release(Stream& stream) {
+        if (stream.buffer != nullptr) {
+            SDL_ReleaseGPUBuffer(m_device, stream.buffer);
+            stream.buffer = nullptr;
+        }
+        if (stream.transfer != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(m_device, stream.transfer);
+            stream.transfer = nullptr;
+        }
+        stream.capacity = 0;
+    }
+
+    /// Makes room for `count` values, lets `write` fill them in, and copies them to the
+    /// GPU. False if there is no memory for them.
+    template <typename T, typename Write>
+    bool upload(SDL_GPUCommandBuffer* cmd, Stream& stream, std::size_t count, const Write& write) {
+        const auto bytes = static_cast<std::uint32_t>(count * sizeof(T));
+        if (bytes > stream.capacity) {
+            // Grow by doubling so a growing army does not reallocate every frame.
+            std::uint32_t capacity = std::max(stream.capacity, 64u * 1024u);
+            while (capacity < bytes) {
+                capacity *= 2;
+            }
+            release(stream);
+            stream.buffer = makeBuffer(stream.usage, capacity);
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size = capacity;
+            stream.transfer = SDL_CreateGPUTransferBuffer(m_device, &info);
+            if (stream.buffer == nullptr || stream.transfer == nullptr) {
+                release(stream);
+                return false;
+            }
+            stream.capacity = capacity;
+        }
+        // Cycling lets the GPU keep reading last frame's data while we write this frame's.
+        auto* mapped = static_cast<T*>(SDL_MapGPUTransferBuffer(m_device, stream.transfer, true));
+        if (mapped == nullptr) {
+            return false;
+        }
+        write(mapped);
+        SDL_UnmapGPUTransferBuffer(m_device, stream.transfer);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src{stream.transfer, 0};
+        SDL_GPUBufferRegion dst{stream.buffer, 0, bytes};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        SDL_EndGPUCopyPass(copy);
+        return true;
+    }
+
+    /// Copies the joints of every palette into one GPU buffer, and remembers where each
+    /// one starts.
+    void uploadJoints(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
+        m_firstJoint.clear();
+        std::size_t total = 0;
+        for (const auto& palette : frame.palettes) {
+            m_firstJoint.push_back(total);
+            total += palette.size();
+        }
+        m_jointsReady = total > 0 && upload<Mat4>(cmd, m_joints, total, [&](Mat4* mapped) {
+                            for (std::size_t i = 0; i < frame.palettes.size(); ++i) {
+                                std::copy(frame.palettes[i].begin(), frame.palettes[i].end(),
+                                          mapped + m_firstJoint[i]);
+                            }
+                        });
+    }
+
     /// Copies every instance of every batch (main pass, sun shadows, then each
     /// light shadow view) into one GPU buffer. Returns each batch's first
-    /// instance, in that order.
+    /// instance, in that order. Needs the joints uploaded first.
     std::vector<std::size_t> uploadInstances(SDL_GPUCommandBuffer* cmd, const Frame3D& frame) {
         std::vector<const std::vector<Batch3D>*> lists{&frame.batches, &frame.shadowBatches};
         for (const ShadowView3D& view : frame.localShadows) {
@@ -1339,41 +1457,26 @@ private:
         if (total == 0) {
             return offsets;
         }
-        const auto bytes = static_cast<std::uint32_t>(total * sizeof(Instance3D));
-        if (bytes > m_instanceCapacity) {
-            // Grow by doubling so a growing army does not reallocate every frame.
-            std::uint32_t capacity = std::max(m_instanceCapacity, 64u * 1024u);
-            while (capacity < bytes) {
-                capacity *= 2;
+        const bool ready = upload<Instance3D>(cmd, m_instances, total, [&](Instance3D* mapped) {
+            std::size_t at = 0;
+            for (const auto* list : lists) {
+                for (const Batch3D& b : *list) {
+                    std::copy(b.instances.begin(), b.instances.end(), mapped + at);
+                    if (!b.palettes.empty() && isSkinned(kindOf(frame, b))) {
+                        // The first column's last number is always 0; skin.glsl reads where
+                        // the copy's joints start from it instead.
+                        for (std::size_t i = 0; i < b.instances.size(); ++i) {
+                            const auto palette = static_cast<std::size_t>(b.palettes[i]);
+                            mapped[at + i].world.m[3] = static_cast<float>(m_firstJoint[palette]);
+                        }
+                    }
+                    at += b.instances.size();
+                }
             }
-            if (m_instanceBuffer != nullptr) {
-                SDL_ReleaseGPUBuffer(m_device, m_instanceBuffer);
-                SDL_ReleaseGPUTransferBuffer(m_device, m_instanceTransfer);
-            }
-            m_instanceBuffer = makeBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, capacity);
-            SDL_GPUTransferBufferCreateInfo info{};
-            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-            info.size = capacity;
-            m_instanceTransfer = SDL_CreateGPUTransferBuffer(m_device, &info);
-            m_instanceCapacity = capacity;
+        });
+        if (!ready) {
+            log::error("No GPU memory for {} instances", total);
         }
-        // Cycling lets the GPU keep reading last frame's data while we write this frame's.
-        auto* mapped =
-            static_cast<Instance3D*>(SDL_MapGPUTransferBuffer(m_device, m_instanceTransfer, true));
-        std::size_t at = 0;
-        for (const auto* list : lists) {
-            for (const Batch3D& b : *list) {
-                std::memcpy(mapped + at, b.instances.data(),
-                            b.instances.size() * sizeof(Instance3D));
-                at += b.instances.size();
-            }
-        }
-        SDL_UnmapGPUTransferBuffer(m_device, m_instanceTransfer);
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        SDL_GPUTransferBufferLocation src{m_instanceTransfer, 0};
-        SDL_GPUBufferRegion dst{m_instanceBuffer, 0, bytes};
-        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
-        SDL_EndGPUCopyPass(copy);
         return offsets;
     }
 
@@ -1386,40 +1489,11 @@ private:
         if (total == 0) {
             return;
         }
-        const auto bytes = static_cast<std::uint32_t>(total * sizeof(ParticleInstance));
-        if (bytes > m_particleCapacity) {
-            std::uint32_t capacity = std::max(m_particleCapacity, 64u * 1024u);
-            while (capacity < bytes) {
-                capacity *= 2;
+        upload<ParticleInstance>(cmd, m_particles, total, [&](ParticleInstance* mapped) {
+            for (const ParticleBatch3D& b : frame.particles) {
+                mapped = std::copy(b.particles.begin(), b.particles.end(), mapped);
             }
-            if (m_particleBuffer != nullptr) {
-                SDL_ReleaseGPUBuffer(m_device, m_particleBuffer);
-                SDL_ReleaseGPUTransferBuffer(m_device, m_particleTransfer);
-            }
-            m_particleBuffer = makeBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, capacity);
-            SDL_GPUTransferBufferCreateInfo info{};
-            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-            info.size = capacity;
-            m_particleTransfer = SDL_CreateGPUTransferBuffer(m_device, &info);
-            m_particleCapacity = capacity;
-        }
-        auto* mapped = static_cast<ParticleInstance*>(
-            SDL_MapGPUTransferBuffer(m_device, m_particleTransfer, true));
-        std::size_t at = 0;
-        for (const ParticleBatch3D& b : frame.particles) {
-            if (b.particles.empty()) {
-                continue;
-            }
-            std::memcpy(mapped + at, b.particles.data(),
-                        b.particles.size() * sizeof(ParticleInstance));
-            at += b.particles.size();
-        }
-        SDL_UnmapGPUTransferBuffer(m_device, m_particleTransfer);
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        SDL_GPUTransferBufferLocation src{m_particleTransfer, 0};
-        SDL_GPUBufferRegion dst{m_particleBuffer, 0, bytes};
-        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
-        SDL_EndGPUCopyPass(copy);
+        });
     }
 
     /// Moves the particles that live on the GPU. They collide with what the
@@ -1491,7 +1565,7 @@ private:
         for (const ParticleBatch3D& batch : frame.particles) {
             const std::size_t count = batch.particles.size();
             if (batch.simulation ? m_simulator == nullptr
-                                 : count == 0 || m_particleBuffer == nullptr) {
+                                 : count == 0 || m_particles.buffer == nullptr) {
                 continue;
             }
             SDL_GPUGraphicsPipeline* pipeline =
@@ -1526,7 +1600,7 @@ private:
                 continue;
             }
             const SDL_GPUBufferBinding binding{
-                m_particleBuffer, static_cast<std::uint32_t>(first * sizeof(ParticleInstance))};
+                m_particles.buffer, static_cast<std::uint32_t>(first * sizeof(ParticleInstance))};
             SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
             SDL_DrawGPUPrimitives(pass, 6, static_cast<std::uint32_t>(count), 0, 0);
             first += count;
@@ -1537,7 +1611,7 @@ private:
         if (batch.scatter >= 0) {
             return Kind::Scattered;
         }
-        if (batch.palette >= 0 && m_scene->has(Kind::Skinned)) {
+        if (!batch.palettes.empty() && m_jointsReady && m_scene->has(Kind::Skinned)) {
             const auto it = m_meshes.find(batch.mesh);
             if (it != m_meshes.end() && it->second.morphs != nullptr &&
                 m_scene->has(Kind::Morphed) && !morphsOf(frame, batch).empty()) {
@@ -1552,6 +1626,10 @@ private:
         }
         return batch.surface.pbr.twoSided || batch.surface.pbr.alphaCutoff > 0.0f ? Kind::Scattered
                                                                                   : Kind::Rigid;
+    }
+
+    [[nodiscard]] static bool isSkinned(Kind kind) {
+        return kind == Kind::Skinned || kind == Kind::Morphed;
     }
 
     [[nodiscard]] SDL_GPUTexture* textureOr(std::uint32_t id, SDL_GPUTexture* fallback) const {
@@ -1571,8 +1649,11 @@ private:
     [[nodiscard]] static const std::vector<float>& morphsOf(const Frame3D& frame,
                                                             const Batch3D& batch) {
         static const std::vector<float> none;
-        const auto i = static_cast<std::size_t>(batch.palette);
-        return batch.palette >= 0 && i < frame.morphs.size() ? frame.morphs[i] : none;
+        if (batch.palettes.empty()) {
+            return none;
+        }
+        const auto i = static_cast<std::size_t>(batch.palettes.front());
+        return i < frame.morphs.size() ? frame.morphs[i] : none;
     }
 
     /// Gives the vertex shader a mesh's morph targets and which of them to add.
@@ -1607,8 +1688,8 @@ private:
                 pair.w = active[i].second;
             }
         }
-        SDL_PushGPUVertexUniformData(cmd, 2, &u, sizeof(u));
-        SDL_BindGPUVertexStorageBuffers(pass, 0, &mesh.morphs, 1);
+        SDL_PushGPUVertexUniformData(cmd, 1, &u, sizeof(u));
+        SDL_BindGPUVertexStorageBuffers(pass, 1, &mesh.morphs, 1);
     }
 
     /// Binds the batch's pipeline for a pass (if it changed), and what its vertex
@@ -1631,12 +1712,8 @@ private:
             SDL_BindGPUGraphicsPipeline(pass, pipeline);
             bound = pipeline;
         }
-        if (kind == Kind::Skinned || kind == Kind::Morphed) {
-            const auto& palette = frame.palettes[static_cast<std::size_t>(batch.palette)];
-            const std::size_t count = std::min(palette.size(), kMaxSkinJoints);
-            std::copy(palette.begin(), palette.begin() + static_cast<std::ptrdiff_t>(count),
-                      m_skinUniforms.joints);
-            SDL_PushGPUVertexUniformData(cmd, 1, &m_skinUniforms, sizeof(m_skinUniforms));
+        if (isSkinned(kind)) {
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_joints.buffer, 1);
             if (kind == Kind::Morphed) {
                 bindMorphs(cmd, pass, m_meshes.at(batch.mesh), morphsOf(frame, batch));
             }
@@ -1679,7 +1756,7 @@ private:
             return;
         }
         SDL_GPUBufferBinding instances{
-            m_instanceBuffer, static_cast<std::uint32_t>(firstInstance * sizeof(Instance3D))};
+            m_instances.buffer, static_cast<std::uint32_t>(firstInstance * sizeof(Instance3D))};
         auto count = static_cast<std::uint32_t>(batch.instances.size());
         if (batch.scatter >= 0) {
             const auto set = m_instanceSets.find(
@@ -1696,9 +1773,7 @@ private:
         const GpuMesh& mesh = it->second;
         const SDL_GPUBufferBinding vertexBuffers[3] = {
             {mesh.vertices, 0}, instances, {mesh.skin, 0}};
-        const Kind kind = kindOf(frame, batch);
-        const bool skinned = kind == Kind::Skinned || kind == Kind::Morphed;
-        SDL_BindGPUVertexBuffers(pass, 0, vertexBuffers, skinned ? 3 : 2);
+        SDL_BindGPUVertexBuffers(pass, 0, vertexBuffers, isSkinned(kindOf(frame, batch)) ? 3 : 2);
         const SDL_GPUBufferBinding indices{mesh.indices, 0};
         SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         SDL_DrawGPUIndexedPrimitives(pass, mesh.indexCount, count, 0, 0, 0);
@@ -2210,8 +2285,6 @@ private:
     /// What sampledDepth() holds from the last frame, for particles; no texture if nothing.
     ParticleDepth m_lastDepth;
     LightingUniforms m_lighting{};
-    /// Scratch for pushing a skinned draw's joints (8 KB, so not on the stack).
-    SkinUniforms m_skinUniforms{};
     SDL_GPUSampler* m_linearSampler = nullptr;
     /// For textures that do not repeat.
     SDL_GPUSampler* m_pictureSampler = nullptr;
@@ -2247,12 +2320,12 @@ private:
     bool m_timed = false;
     std::vector<std::pair<SDL_GPUCommandBuffer*, const char*>> m_passes;
 
-    SDL_GPUBuffer* m_instanceBuffer = nullptr;
-    SDL_GPUTransferBuffer* m_instanceTransfer = nullptr;
-    std::uint32_t m_instanceCapacity = 0;
-    SDL_GPUBuffer* m_particleBuffer = nullptr;
-    SDL_GPUTransferBuffer* m_particleTransfer = nullptr;
-    std::uint32_t m_particleCapacity = 0;
+    Stream m_instances{SDL_GPU_BUFFERUSAGE_VERTEX};
+    /// Every joint matrix of the frame's skinned draws, one palette after another.
+    Stream m_joints{SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ};
+    bool m_jointsReady = false;
+    std::vector<std::size_t> m_firstJoint; ///< of each of the frame's palettes
+    Stream m_particles{SDL_GPU_BUFFERUSAGE_VERTEX};
 
     std::unordered_map<std::uint32_t, GpuMesh> m_meshes;
     std::unordered_map<std::uint32_t, SDL_GPUTexture*> m_textures;

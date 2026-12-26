@@ -1,0 +1,15 @@
+{
+  "simulation": "gpu",
+  "rate": 22000,
+  "maxParticles": 40000,
+  "fallbackParticles": 2500,
+  "lifetime": [1.3, 1.6],
+  "speed": [-16, -13],
+  "size": [0.015, 0.025],
+  "shape": {"type": "box", "size": {"x": 44, "y": 0, "z": 44}},
+  "inheritVelocity": 0,
+  "color": ["#d0dcf080"],
+  "align": "velocity",
+  "stretch": 0.04,
+  "collision": {"mode": "world", "die": true}
+}
