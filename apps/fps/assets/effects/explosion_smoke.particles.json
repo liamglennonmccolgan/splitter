@@ -11,5 +11,6 @@
   "drag": 1.8,
   "gravity": {"x": 0, "y": 0.8, "z": 0},
   "color": ["#3a3530d0", "#5a5550a0", "#6a666000"],
-  "sizeOverLife": [0.6, 2.2]
+  "sizeOverLife": [0.6, 2.2],
+  "lighting": 1
 }

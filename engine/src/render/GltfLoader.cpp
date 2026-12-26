@@ -74,6 +74,11 @@ void readMaterial(const cgltf_material& m, ModelPart& part, const ImageOf& image
         part.color = {pbr.base_color_factor[0], pbr.base_color_factor[1], pbr.base_color_factor[2],
                       pbr.base_color_factor[3]};
         part.image = imageOf(pbr.base_color_texture);
+        if (const cgltf_texture* texture = pbr.base_color_texture.texture;
+            texture != nullptr && texture->sampler != nullptr) {
+            part.pbr.clampTexture = texture->sampler->wrap_s == cgltf_wrap_mode_clamp_to_edge &&
+                                    texture->sampler->wrap_t == cgltf_wrap_mode_clamp_to_edge;
+        }
         part.pbr.metallic = pbr.metallic_factor;
         part.pbr.roughness = pbr.roughness_factor;
         part.metallicRoughnessImage = imageOf(pbr.metallic_roughness_texture);

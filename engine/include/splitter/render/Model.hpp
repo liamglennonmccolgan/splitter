@@ -31,6 +31,9 @@ struct PbrFactors {
     float alphaCutoff = 0.0f;
     /// Seen from both sides. Skinned parts are always one-sided.
     bool twoSided = false;
+    /// The base color texture is one picture that ends at its edges instead of repeating,
+    /// so nothing from its bottom shows along its top. Repeats anyway with a `uvScale`.
+    bool clampTexture = false;
 };
 
 /// One mesh of a model with a single material. A rigid part has its node's

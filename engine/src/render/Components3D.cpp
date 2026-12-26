@@ -86,7 +86,8 @@ void registerRender3DComponents(ComponentRegistry& registry) {
         .field("bloomThreshold", &PostProcess::bloomThreshold)
         .field("ambientOcclusion", &PostProcess::ambientOcclusion)
         .field("aoRadius", &PostProcess::aoRadius)
-        .field("antialiasing", &PostProcess::antialiasing);
+        .field("antialiasing", &PostProcess::antialiasing)
+        .field("msaa", &PostProcess::msaa);
     registerAnimationComponents(registry);
 }
 

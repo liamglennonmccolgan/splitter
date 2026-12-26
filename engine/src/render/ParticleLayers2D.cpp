@@ -1,6 +1,7 @@
 #include "render/ParticleLayers2D.hpp"
 
 #include "render/GpuTimer.hpp"
+#include "render/ShaderSource.hpp"
 #include "splitter/core/Log.hpp"
 
 #include <SDL3/SDL.h>
@@ -8,15 +9,34 @@
 namespace splitter::detail {
 
 namespace {
+
+#include "render/shaders/generated/particle_frag.inl"
+#include "render/shaders/generated/particle_vert.inl"
+
 constexpr SDL_GPUTextureFormat kLayerFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
+bool createPipelines(SDL_GPUDevice* device, ParticlePipelines& pipelines) {
+    SDL_GPUShader* vertex =
+        makeShader(device, SPLITTER_SHADER(kParticleVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    SDL_GPUShader* fragment =
+        makeShader(device, SPLITTER_SHADER(kParticleFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+    const bool ok =
+        pipelines.create(device, vertex, fragment, kLayerFormat, SDL_GPU_TEXTUREFORMAT_INVALID);
+    for (SDL_GPUShader* shader : {vertex, fragment}) {
+        if (shader != nullptr) {
+            SDL_ReleaseGPUShader(device, shader);
+        }
+    }
+    return ok;
+}
+
 } // namespace
 
 std::unique_ptr<ParticleLayers2D> ParticleLayers2D::create(SDL_GPUDevice* device,
                                                            SDL_Renderer* renderer) {
     std::unique_ptr<ParticleLayers2D> layers(new ParticleLayers2D(device, renderer));
     layers->m_simulator = GpuParticles::create(device);
-    if (!layers->m_simulator ||
-        !layers->m_pipelines.create(device, kLayerFormat, SDL_GPU_TEXTUREFORMAT_INVALID)) {
+    if (!layers->m_simulator || !createPipelines(device, layers->m_pipelines)) {
         return nullptr;
     }
     // Nearest, like every 2D texture.
@@ -155,9 +175,6 @@ void ParticleLayers2D::draw(const ParticleBatch3D& batch, SDL_Texture* image,
     // Far in front, so streaks face it squarely.
     frame.cameraPosition = {camera.center.x, camera.center.y, 1e6f, 1.0f};
     SDL_PushGPUVertexUniformData(cmd, 0, &frame, sizeof(frame));
-    const ParticleLookUniforms look{
-        {}, {1.0f, batch.additive ? 1.0f : 0.0f, 1.0f, 0.0f}, frame.cameraPosition};
-    SDL_PushGPUFragmentUniformData(cmd, 0, &look, sizeof(look));
     m_simulator->draw(pass, *batch.simulation);
     SDL_EndGPURenderPass(pass);
     submit();

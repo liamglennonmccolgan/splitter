@@ -13,7 +13,8 @@ void registerTerrainComponents(ComponentRegistry& registry) {
     registry.add<Terrain>("Terrain")
         .field("file", &Terrain::file)
         .field("holes", &Terrain::holes)
-        .field("detail", &Terrain::detail);
+        .field("detail", &Terrain::detail)
+        .field("cliffTextures", &Terrain::cliffTextures);
     registry.add<TerrainLayer>("TerrainLayer")
         .field("mask", &TerrainLayer::mask)
         .angle("minSlope", &TerrainLayer::minSlope)

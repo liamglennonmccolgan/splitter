@@ -149,8 +149,11 @@ struct PostProcess {
     float ambientOcclusion = 0.6f;
     /// How far occluders count, in meters.
     float aoRadius = 0.5f;
-    /// "fxaa" or "none".
+    /// What smooths jagged edges in the finished image: "fxaa" or "none".
     std::string antialiasing = "fxaa";
+    /// Samples per pixel along edges: 1 (off), 2, 4, or 8. More keeps thin
+    /// lines smoother and costs more memory and time.
+    int msaa = 4;
 };
 
 /// A screen-facing text label that follows the entity's Transform3D (name

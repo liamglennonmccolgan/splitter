@@ -317,6 +317,7 @@ void TerrainScene::drawGround(World& world, Entity entity, const View& view) {
                 if (!surfaces[i]->empty) {
                     Material3D material = layers[i].material;
                     material.groundLayer = order;
+                    material.groundSides = terrain.cliffTextures;
                     material.castShadows = own->castShadows && order == 0;
                     view.renderer.draw(surfaces[i]->mesh, matrix, material);
                     ++order;

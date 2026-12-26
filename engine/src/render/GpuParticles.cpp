@@ -18,12 +18,10 @@ namespace splitter::detail {
 namespace {
 
 #include "render/shaders/generated/particle_build_comp.inl"
-#include "render/shaders/generated/particle_frag.inl"
 #include "render/shaders/generated/particle_keys_comp.inl"
 #include "render/shaders/generated/particle_sort_comp.inl"
 #include "render/shaders/generated/particle_spawn_comp.inl"
 #include "render/shaders/generated/particle_step_comp.inl"
-#include "render/shaders/generated/particle_vert.inl"
 
 static_assert(sizeof(ParticleInstance) == 64, "particle layout must match particle.vert");
 
@@ -144,12 +142,9 @@ void dispatch(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipeline,
 
 // --- Drawing -----------------------------------------------------------------------------
 
-bool ParticlePipelines::create(SDL_GPUDevice* device, SDL_GPUTextureFormat colorFormat,
-                               SDL_GPUTextureFormat depth) {
-    SDL_GPUShader* vertex =
-        makeShader(device, SPLITTER_SHADER(kParticleVert), SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    SDL_GPUShader* fragment =
-        makeShader(device, SPLITTER_SHADER(kParticleFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+bool ParticlePipelines::create(SDL_GPUDevice* device, SDL_GPUShader* vertex,
+                               SDL_GPUShader* fragment, SDL_GPUTextureFormat colorFormat,
+                               SDL_GPUTextureFormat depth, SDL_GPUSampleCount samples) {
     if (vertex != nullptr && fragment != nullptr) {
         const SDL_GPUVertexBufferDescription buffer{0, sizeof(ParticleInstance),
                                                     SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0};
@@ -174,6 +169,7 @@ bool ParticlePipelines::create(SDL_GPUDevice* device, SDL_GPUTextureFormat color
         info.vertex_input_state = {&buffer, 1, attributes, 4};
         info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        info.multisample_state.sample_count = samples;
         info.target_info.color_target_descriptions = &color;
         info.target_info.num_color_targets = 1;
         if (depth != SDL_GPU_TEXTUREFORMAT_INVALID) {
@@ -188,11 +184,6 @@ bool ParticlePipelines::create(SDL_GPUDevice* device, SDL_GPUTextureFormat color
         color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
         color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         additive = SDL_CreateGPUGraphicsPipeline(device, &info);
-    }
-    for (SDL_GPUShader* shader : {vertex, fragment}) {
-        if (shader != nullptr) {
-            SDL_ReleaseGPUShader(device, shader);
-        }
     }
     if (alpha == nullptr || additive == nullptr) {
         log::error("SDL_CreateGPUGraphicsPipeline (particles) failed: {}", SDL_GetError());

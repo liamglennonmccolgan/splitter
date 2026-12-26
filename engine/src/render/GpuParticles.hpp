@@ -31,22 +31,21 @@ struct ParticlePipelines {
     SDL_GPUGraphicsPipeline* alpha = nullptr;
     SDL_GPUGraphicsPipeline* additive = nullptr;
 
-    /// `depth` INVALID draws without a depth buffer. False (and a log) on failure.
-    bool create(SDL_GPUDevice* device, SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth);
+    /// From particle.vert and a fragment shader. `depth` INVALID draws without a
+    /// depth buffer. False (and a log) on failure.
+    bool create(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
+                SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth,
+                SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1);
     void release(SDL_GPUDevice* device);
 };
 
-/// Vertex and fragment uniforms of particle.vert and particle.frag (std140).
+/// Vertex uniforms of particle.vert (std140).
 struct ParticleFrameUniforms {
     Mat4 viewProjection;
     Vec4 cameraRight;
     Vec4 cameraUp;
     Vec4 cameraPosition;
-};
-struct ParticleLookUniforms {
-    Vec4 fog;
-    Vec4 params;
-    Vec4 cameraPosition;
+    Mat4 lightViewProjection;
 };
 
 /// How to order an emitter's particles for drawing.
