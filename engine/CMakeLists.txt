@@ -114,6 +114,7 @@ target_include_directories(splitter_engine
 target_sources(splitter_engine PRIVATE $<TARGET_OBJECTS:splitter_engine_hot>)
 target_link_libraries(splitter_engine PUBLIC SDL3::SDL3 PRIVATE ${engine_libraries})
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
+target_compile_definitions(splitter_engine PUBLIC ${SPLITTER_DEBUG_DEFINITIONS})
 splitter_set_warnings(splitter_engine)
 if(EMSCRIPTEN)
     # Save games persist in the browser's IndexedDB (see runtime/SaveStore.cpp).

@@ -167,7 +167,11 @@ code that runs once per particle, bone, agent, or draw is optimized there too:
 `third_party/CMakeLists.txt` builds every library with `splitter_optimize_in_debug()`
 (`cmake/OptimizeInDebug.cmake`), and `engine/optimized/CMakeLists.txt` lists the
 engine's own hot files. Add a file there when the profiler points at it. Assertions
-stay on. To step through that code in a debugger, configure with
+stay on. On Windows the same option turns off the tracking of iterators in Microsoft's
+Debug library (`_ITERATOR_DEBUG_LEVEL=0`), because every container that grows takes a
+lock shared by all threads there, which once made liquids over a hundred times slower;
+indexes are still checked. Linux does not show such costs, so measure threaded code on
+Windows too. To step through that code in a debugger, configure with
 `-DSPLITTER_OPTIMIZE_DEBUG=OFF`.
 
 ## Entity-component-system approach

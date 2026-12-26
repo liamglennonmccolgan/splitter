@@ -24,6 +24,8 @@ include(Web)
 include(OptimizeInDebug)
 include(EmbedFile)
 
+add_compile_definitions(${SPLITTER_DEBUG_DEFINITIONS})
+
 add_subdirectory(third_party)
 add_subdirectory(engine)
 

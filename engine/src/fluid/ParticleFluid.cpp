@@ -294,9 +294,12 @@ void ParticleFluid::findNeighbors() {
         const std::uint64_t* cells = m_cell.data();
         const std::uint32_t* starts = m_cellStart.data();
         // Particles in one cell are next to each other, and look into the same cells.
-        std::vector<Vec3> around;
-        std::vector<std::uint32_t> numbers;
-        std::vector<float> distances;
+        // Filled through their pointers: growing a vector one by one takes a lock in
+        // MSVC's Debug library, which makes the threads wait for each other.
+        std::vector<Vec3> around(256);
+        std::vector<std::uint32_t> numbers(256);
+        std::vector<float> distances(256);
+        std::size_t candidates = 0;
         std::uint64_t cell = 0;
         bool gathered = false;
         for (std::size_t i = begin; i < end; ++i) {
@@ -304,8 +307,7 @@ void ParticleFluid::findNeighbors() {
             if (!gathered || cells[i] != cell) {
                 gathered = true;
                 cell = cells[i];
-                around.clear();
-                numbers.clear();
+                candidates = 0;
                 const std::int64_t cx = cellOf(p.x, inverse);
                 const std::int64_t cy = cellOf(p.y, inverse);
                 const std::int64_t cz = cellOf(p.z, inverse);
@@ -314,18 +316,26 @@ void ParticleFluid::findNeighbors() {
                         for (std::int64_t x = cx - 1; x <= cx + 1; ++x) {
                             const std::uint64_t key = cellKey(x, y, z);
                             const std::size_t bucket = hashCell(key, mask);
-                            for (std::uint32_t j = starts[bucket]; j < starts[bucket + 1]; ++j) {
+                            const std::uint32_t first = starts[bucket];
+                            const std::uint32_t last = starts[bucket + 1];
+                            if (candidates + (last - first) > around.size()) {
+                                const std::size_t room = 2 * (candidates + (last - first));
+                                around.resize(room);
+                                numbers.resize(room);
+                                distances.resize(room);
+                            }
+                            Vec3* const to = around.data();
+                            std::uint32_t* const number = numbers.data();
+                            for (std::uint32_t j = first; j < last; ++j) {
                                 if (cells[j] == key) { // other cells can share the bucket
-                                    around.push_back(moved[j]);
-                                    numbers.push_back(j);
+                                    to[candidates] = moved[j];
+                                    number[candidates++] = j;
                                 }
                             }
                         }
                     }
                 }
-                distances.resize(around.size());
             }
-            const std::size_t candidates = around.size();
             const Vec3* const them = around.data();
             const std::uint32_t* const number = numbers.data();
             float* const far = distances.data();

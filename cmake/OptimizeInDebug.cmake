@@ -21,3 +21,20 @@ macro(splitter_optimize_in_debug)
         endif()
     endif()
 endmacro()
+
+# MSVC's Debug standard library also keeps a list of every iterator, and takes one lock,
+# shared by all threads, whenever a container is made, grows, or is cleared. Threads then
+# wait for each other: the FPS sample's liquids took 160 ms a frame instead of 1. So
+# iterators are not tracked, but indexes are still checked (the hardened library).
+#
+# Everything that is linked together must agree on this, or the linker reports a mismatch
+# of _ITERATOR_DEBUG_LEVEL. The engine passes it on to whatever links it.
+set(SPLITTER_DEBUG_DEFINITIONS)
+if(MSVC AND SPLITTER_OPTIMIZE_DEBUG)
+    set(SPLITTER_DEBUG_DEFINITIONS $<$<CONFIG:Debug>:_ITERATOR_DEBUG_LEVEL=0>)
+    if(MSVC_VERSION GREATER_EQUAL 1944)
+        list(APPEND SPLITTER_DEBUG_DEFINITIONS $<$<CONFIG:Debug>:_MSVC_STL_HARDENING=1>)
+    else() # the older name of the same checks
+        list(APPEND SPLITTER_DEBUG_DEFINITIONS $<$<CONFIG:Debug>:_CONTAINER_DEBUG_LEVEL=1>)
+    endif()
+endif()
