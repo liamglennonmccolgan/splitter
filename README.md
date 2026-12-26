@@ -140,6 +140,18 @@ Houses and trees are prefabs made of parts (`prefabs/house.json` has walls, a
 roof, and a door as children); the scene places them and overrides only the
 sizes that differ.
 
+## The stress scenes
+
+```sh
+./build/debug/apps/stress/splitter_stress --scene battle --profile
+```
+
+Seven scenes that ask a lot of the engine, for finding what is slow: `battle` (1,500
+soldiers), `horde` (animated characters), `demolition` (crates and wrecking
+balls), `city` (thousands of props and lamps), `flood` (liquids), `storm` (particles),
+and `swarm` (2D). `--scale 2` doubles everything. See
+[Stress scenes](docs/ARCHITECTURE.md#stress-scenes).
+
 ## The fluid bench
 
 ```sh

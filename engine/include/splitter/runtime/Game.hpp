@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -392,6 +393,9 @@ private:
     std::string m_scenePath;
     AssetManager::WatchId m_sceneWatch = 0;
     std::vector<AssetManager::WatchId> m_prefabWatches;
+    /// Prefabs that spawnPrefab() has used, and which of their files are watched.
+    scene::PrefabCache m_spawned;
+    std::set<std::string, std::less<>> m_spawnedWatched;
     std::unique_ptr<SaveStore> m_saves;
     bool m_bindingsPending = false;
     std::optional<std::string> m_pendingSave;

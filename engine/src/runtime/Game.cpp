@@ -383,6 +383,8 @@ bool Game::loadSceneJson(std::string_view json, std::string_view assetPath, std:
         m_assets.unwatch(id);
     }
     m_prefabWatches.clear();
+    m_spawned.clear();
+    m_spawnedWatched.clear();
     if (m_settings.hotReload) {
         for (const std::string& prefab : prefabsUsed) {
             m_prefabWatches.push_back(m_assets.watch(prefab, [this] {
@@ -579,7 +581,14 @@ PrefabReader Game::prefabReader() {
 }
 
 Entity Game::spawnPrefab(std::string_view assetPath, std::string* error) {
-    return scene::instantiate(m_world, assetPath, prefabReader(), error);
+    const PrefabReader read = [this](std::string_view path) {
+        if (m_settings.hotReload && m_spawnedWatched.emplace(path).second) {
+            m_prefabWatches.push_back(
+                m_assets.watch(std::string(path), [this] { m_spawned.clear(); }));
+        }
+        return m_assets.readText(path);
+    };
+    return scene::instantiate(m_world, assetPath, read, error, &m_spawned);
 }
 
 void Game::addTool(std::unique_ptr<GameTool> tool) {

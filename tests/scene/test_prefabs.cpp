@@ -141,6 +141,28 @@ TEST_CASE("prefab errors are reported and leave the world unchanged") {
     CHECK(world.size() == 0);
 }
 
+TEST_CASE("copies of a prefab read its files once, until the cache is cleared") {
+    Files files = coinFiles();
+    int reads = 0;
+    const PrefabReader reader = [&](std::string_view path) {
+        ++reads;
+        return files.reader()(path);
+    };
+    World world;
+    registerAll(world);
+    scene::PrefabCache cache;
+    for (int i = 0; i < 3; ++i) {
+        const Entity gold = scene::instantiate(world, "prefabs/gold.json", reader, nullptr, &cache);
+        REQUIRE(gold.valid());
+        CHECK(world.get<Sprite>(gold)->texture == "gold.png");
+    }
+    CHECK(reads == 2); // gold.json, and the coin.json it is a variant of
+    cache.clear();
+    CHECK(scene::instantiate(world, "prefabs/gold.json", reader, nullptr, &cache).valid());
+    CHECK(reads == 4);
+    CHECK_FALSE(scene::instantiate(world, "nope.json", reader, nullptr, &cache).valid());
+}
+
 TEST_CASE("instantiate creates one entity from a prefab") {
     const Files files = coinFiles();
     World world;

@@ -1,5 +1,6 @@
 #include "splitter/fluid/WaterSurface.hpp"
 
+#include "splitter/core/Parallel.hpp"
 #include "splitter/fluid/FluidSystem.hpp"
 
 #include <algorithm>
@@ -34,6 +35,18 @@ float WaterBody::swell(float x, float z, float depth, float ahead) const {
 
 namespace {
 
+/// Rows per piece of a parallel loop.
+constexpr std::size_t kRows = 8;
+
+/// Calls `body(z)` for 0..rows, on several threads.
+template <typename Body> void eachRow(int rows, const Body& body) {
+    parallelFor(static_cast<std::size_t>(rows), kRows, [&](std::size_t begin, std::size_t end) {
+        for (std::size_t z = begin; z < end; ++z) {
+            body(static_cast<int>(z));
+        }
+    });
+}
+
 /// The height of the surface at every column that shows some: wet ones, and those
 /// beside them, where it goes on into the shore or comes down to lower ground.
 struct Heights {
@@ -49,7 +62,7 @@ Heights surfaceHeights(const WaterBody& water, float ahead) {
     Heights out;
     out.height.resize(grid.cellCount(), 0.0f);
     out.shown.resize(grid.cellCount(), 0);
-    for (int z = 0; z < nz; ++z) {
+    eachRow(nz, [&](int z) {
         for (int x = 0; x < nx; ++x) {
             const std::size_t c = grid.index(x, z);
             if (grid.wet(c)) {
@@ -59,14 +72,16 @@ Heights surfaceHeights(const WaterBody& water, float ahead) {
                 out.shown[c] = 1;
             }
         }
-    }
+    });
     if (water.twoD) {
         return out;
     }
-    for (int z = 0; z < nz; ++z) {
+    // Beside wet columns. Reads `wet`, because rows at once must not see each other's changes.
+    const std::vector<std::uint8_t> wet = out.shown;
+    eachRow(nz, [&](int z) {
         for (int x = 0; x < nx; ++x) {
             const std::size_t c = grid.index(x, z);
-            if (out.shown[c] == 1) {
+            if (wet[c] == 1) {
                 continue;
             }
             float sum = 0.0f;
@@ -74,7 +89,7 @@ Heights surfaceHeights(const WaterBody& water, float ahead) {
             for (int dz = std::max(z - 1, 0); dz <= std::min(z + 1, nz - 1); ++dz) {
                 for (int dx = std::max(x - 1, 0); dx <= std::min(x + 1, nx - 1); ++dx) {
                     const std::size_t n = grid.index(dx, dz);
-                    if (out.shown[n] == 1) {
+                    if (wet[n] == 1) {
                         sum += out.height[n];
                         ++count;
                     }
@@ -90,7 +105,7 @@ Heights surfaceHeights(const WaterBody& water, float ahead) {
                 out.shown[c] = 2;
             }
         }
-    }
+    });
     return out;
 }
 
@@ -121,14 +136,17 @@ Aabb waterSurfaceBounds(const WaterBody& water) {
 }
 
 void buildWaterSurface(const WaterBody& water, float ahead, FluidMesh& mesh) {
-    mesh.clear();
     const WaterGrid& grid = water.grid;
     const int nx = grid.cellsX();
     const int nz = grid.cellsZ();
     const float cell = grid.cellSize();
     const Heights heights = surfaceHeights(water, ahead);
+    const auto shown = [&](int x, int z) {
+        return x >= 0 && z >= 0 && x < nx && z < nz && heights.shown[grid.index(x, z)] != 0;
+    };
 
-    // A vertex at every corner of a shown column, at the average height around it.
+    // A vertex at every corner of a shown column. Count them first, and the columns, so
+    // that rows can be filled in at once.
     constexpr std::uint32_t kNone = ~0u;
     std::vector<std::uint32_t> corner(
         static_cast<std::size_t>(nx + 1) * static_cast<std::size_t>(nz + 1), kNone);
@@ -136,16 +154,42 @@ void buildWaterSurface(const WaterBody& water, float ahead, FluidMesh& mesh) {
         return static_cast<std::size_t>(z) * static_cast<std::size_t>(nx + 1) +
                static_cast<std::size_t>(x);
     };
+    std::vector<std::uint32_t> firstColumn(static_cast<std::size_t>(nz) + 1, 0);
+    std::uint32_t corners = 0;
     for (int z = 0; z <= nz; ++z) {
+        std::uint32_t columns = 0;
         for (int x = 0; x <= nx; ++x) {
+            const bool here = shown(x, z);
+            columns += here ? 1 : 0;
+            if (here || shown(x - 1, z) || shown(x, z - 1) || shown(x - 1, z - 1)) {
+                corner[cornerIndex(x, z)] = corners++;
+            }
+        }
+        if (z < nz) {
+            firstColumn[static_cast<std::size_t>(z) + 1] =
+                firstColumn[static_cast<std::size_t>(z)] + columns;
+        }
+    }
+    mesh.positions.resize(corners);
+    mesh.normals.resize(corners);
+    mesh.flows.resize(corners);
+    mesh.indices.resize(static_cast<std::size_t>(firstColumn.back()) * 6);
+
+    // Each at the average height around it.
+    eachRow(nz + 1, [&](int z) {
+        for (int x = 0; x <= nx; ++x) {
+            const std::uint32_t at = corner[cornerIndex(x, z)];
+            if (at == kNone) {
+                continue;
+            }
             float sum = 0.0f;
             float flowX = 0.0f;
             float flowZ = 0.0f;
             int count = 0;
-            for (int dz = std::max(z - 1, 0); dz <= std::min(z, nz - 1); ++dz) {
-                for (int dx = std::max(x - 1, 0); dx <= std::min(x, nx - 1); ++dx) {
-                    const std::size_t c = grid.index(dx, dz);
-                    if (heights.shown[c] != 0) {
+            for (int dz = z - 1; dz <= z; ++dz) {
+                for (int dx = x - 1; dx <= x; ++dx) {
+                    if (shown(dx, dz)) {
+                        const std::size_t c = grid.index(dx, dz);
                         sum += heights.height[c];
                         flowX += grid.flowX(c);
                         flowZ += grid.flowZ(c);
@@ -153,18 +197,13 @@ void buildWaterSurface(const WaterBody& water, float ahead, FluidMesh& mesh) {
                     }
                 }
             }
-            if (count == 0) {
-                continue;
-            }
             const float share = 1.0f / static_cast<float>(count);
-            corner[cornerIndex(x, z)] = static_cast<std::uint32_t>(mesh.positions.size());
-            mesh.positions.push_back(water.toWorld(static_cast<float>(x) * cell,
-                                                   static_cast<float>(z) * cell, sum * share));
-            mesh.flows.push_back((water.axisX * flowX + water.axisZ * flowZ) * share);
+            mesh.positions[at] = water.toWorld(static_cast<float>(x) * cell,
+                                               static_cast<float>(z) * cell, sum * share);
+            mesh.flows[at] = (water.axisX * flowX + water.axisZ * flowZ) * share;
         }
-    }
-    mesh.normals.assign(mesh.positions.size(), kUp);
-    for (int z = 0; z <= nz; ++z) {
+    });
+    eachRow(nz + 1, [&](int z) {
         for (int x = 0; x <= nx; ++x) {
             const std::uint32_t at = corner[cornerIndex(x, z)];
             if (at == kNone) {
@@ -191,20 +230,23 @@ void buildWaterSurface(const WaterBody& water, float ahead, FluidMesh& mesh) {
             mesh.normals[at] =
                 normalize(kUp - water.axisX * slope(1, 0) - water.axisZ * slope(0, 1));
         }
-    }
+    });
     // axisZ x axisX is up, so these wind counter-clockwise from above.
-    for (int z = 0; z < nz; ++z) {
+    eachRow(nz, [&](int z) {
+        std::size_t at = static_cast<std::size_t>(firstColumn[static_cast<std::size_t>(z)]) * 6;
         for (int x = 0; x < nx; ++x) {
-            if (heights.shown[grid.index(x, z)] == 0) {
+            if (!shown(x, z)) {
                 continue;
             }
             const std::uint32_t a = corner[cornerIndex(x, z)];
             const std::uint32_t b = corner[cornerIndex(x, z + 1)];
             const std::uint32_t c = corner[cornerIndex(x + 1, z + 1)];
             const std::uint32_t d = corner[cornerIndex(x + 1, z)];
-            mesh.indices.insert(mesh.indices.end(), {a, b, c, a, c, d});
+            for (const std::uint32_t i : {a, b, c, a, c, d}) {
+                mesh.indices[at++] = i;
+            }
         }
-    }
+    });
 }
 
 void buildWaterSection(const WaterBody& water, float ahead, FluidMesh& mesh) {

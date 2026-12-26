@@ -26,6 +26,8 @@ python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 ./build/debug/apps/fps/splitter_fps --assets build/fps-cooked
 # Where the time goes, per system and GPU pass (F3 shows it live):
 ./build/debug/apps/crpg/splitter_crpg --profile --frames 300
+# Heavy scenes for finding slowdowns: battle, horde, demolition, city, flood, storm, swarm:
+./build/debug/apps/stress/splitter_stress --scene battle --profile --frames 300
 # Web build (needs emsdk: source emsdk_env.sh first), tests under Node, samples in Chromium:
 cmake --preset web && cmake --build --preset web && ctest --preset web
 node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save playwright`
@@ -99,6 +101,10 @@ when they pass locally. Nothing reruns on main after a merge.
   water with see-through planes, triggers, or upward forces.
 - New systems and slow steps get a `ProfileScope` (`core/Profiler.hpp`), and new render
   passes a `passDone` in `GpuBackend3D.cpp`, so that the profiler shows them.
+- Code that runs per particle, bone, agent, or draw goes in `engine/optimized/CMakeLists.txt`,
+  which is optimized in Debug too. A mesh that changes every frame uses
+  `Renderer3D::updateMesh`, never a new mesh. Try the `apps/stress` scenes before and
+  after a change to such code.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

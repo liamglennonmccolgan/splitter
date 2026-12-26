@@ -18,6 +18,8 @@ namespace splitter::nav {
 inline constexpr int kMaxPath = 512;
 /// Search box for snapping a point to the navmesh, sideways.
 inline constexpr float kSnapSideways = 2.0f;
+/// The same up and down, at least.
+inline constexpr float kSnapVertical = 4.0f;
 
 inline Vec3 toVec3(const float* v) {
     return {v[0], v[1], v[2]};

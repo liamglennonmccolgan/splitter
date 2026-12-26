@@ -1,19 +1,14 @@
-// Shared by the vertex shaders of morphed meshes: joints (as in
-// mesh_skinned.vert), and the morph targets that move a vertex before its
-// joints do. Declares locations 0, 8, and 9 and vertex uniforms 1 and 2.
+// Shared by the vertex shaders of morphed meshes: joints (skin.glsl), and the
+// morph targets that move a vertex before its joints do. Declares location 0,
+// vertex uniform 1, and the second vertex storage buffer.
+#define SKIN_UNIFORMS 2
+#include "skin.glsl"
 
 layout(location = 0) in vec3 inPosition;
-layout(location = 8) in uvec4 inJoints;
-layout(location = 9) in vec4 inWeights;
-
-// Must match kMaxSkinJoints in splitter/render/Animation.hpp.
-layout(set = 1, binding = 1, std140) uniform Skin {
-    mat4 joints[128];
-} skin;
 
 // `targets` holds two per element, as number, weight, number, weight. Its size
 // is half of kMaxActiveMorphs in splitter/render/Animation.hpp.
-layout(set = 1, binding = 2, std140) uniform Morph {
+layout(set = 1, binding = 1, std140) uniform Morph {
     uint count;
     uint vertices;
     uint unused0;
@@ -21,12 +16,10 @@ layout(set = 1, binding = 2, std140) uniform Morph {
     vec4 targets[64];
 } morph;
 
-// SDL wants separate sets in SPIR-V and HLSL but one run of buffer numbers in
-// Metal, after the three uniform buffers.
 #ifdef TARGET_METAL
 layout(set = 0, binding = 3, std430) readonly buffer Deltas {
 #else
-layout(set = 0, binding = 0, std430) readonly buffer Deltas {
+layout(set = 0, binding = 1, std430) readonly buffer Deltas {
 #endif
     // Position and normal change of every vertex, target after target.
     float values[];
@@ -41,9 +34,4 @@ vec3 morphed(vec3 value, uint first) {
         value += vec3(deltas.values[at], deltas.values[at + 1u], deltas.values[at + 2u]) * target.y;
     }
     return value;
-}
-
-mat4 skinMatrix() {
-    return inWeights.x * skin.joints[inJoints.x] + inWeights.y * skin.joints[inJoints.y] +
-           inWeights.z * skin.joints[inJoints.z] + inWeights.w * skin.joints[inJoints.w];
 }

@@ -18,7 +18,26 @@ gaps to the implementer's discretion.
 6. Localization.
 7. Android, then iOS.
 
-Updated 2026-12-25 for whoever picks up Splitter next (Codex, another agent,
+**Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
+scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
+[Stress scenes](ARCHITECTURE.md#stress-scenes). Average (worst) ms per frame of CPU work,
+headless in Debug on a 4-core cloud machine:
+
+| Scene | Before | After |
+|-------|--------|-------|
+| battle | 53 (132) | 5.3 (7.2) |
+| horde | 58 (64) | 2.7 (5.5) |
+| demolition | 47 (196) | 5.1 (13) |
+| city | 48 (87) | 3.0 (3.8) |
+| flood | 46 (58) | 18 (22) |
+| storm | 13 (20) | 1.5 (2.6) |
+| swarm | 23 (28) | 7.3 (8.7) |
+
+What is left: the flood is particle fluid and its skin, demolition is mostly Jolt itself,
+and the swarm is mostly Lua. Only the 8 nearest point and spot lights are drawn, so a
+city's other lamps stay dark; clustered lighting would lift that.
+
+Updated 2026-12-26 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
 next, and how the owner (Liam) likes to work. Read `AGENTS.md` for the
 day-to-day rules and `docs/ARCHITECTURE.md` for the design; this file is the
@@ -32,7 +51,7 @@ SDL_ttf, Dear ImGui, cgltf, ENet, CivetWeb). Games are data: a `game.json`, JSON
 prefabs, Lua scripts, RML/RCSS UI, glTF models. It runs on Windows, macOS,
 Linux and the web (Emscripten). Four samples prove it: `apps/platformer`
 (2D), `apps/fps`, `apps/crpg` (isometric RPG village), `apps/rts`
-(240 units), plus `apps/fluids` (a bench for testing liquids by hand), `apps/sandbox` and the standalone `apps/editor`.
+(240 units), plus `apps/fluids` (a bench for testing liquids by hand), `apps/stress` (heavy scenes for finding slowdowns), `apps/sandbox` and the standalone `apps/editor`.
 
 The owner's north star: no fixed list of use cases. It should be as
 versatile as Unity without Unity's jank, and friendly to both people and

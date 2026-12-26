@@ -1,0 +1,7 @@
+{
+  "name": "body",
+  "Transform2D": {"scale": {"x": 0.7, "y": 0.7}},
+  "Sprite": {"color": {"r": 0.5, "g": 0.7, "b": 0.9, "a": 1.0}},
+  "Collider2D": {},
+  "RigidBody2D": {}
+}
