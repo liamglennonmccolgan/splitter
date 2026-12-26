@@ -155,6 +155,10 @@ EditorState::EditorState(Game& game) : m_game(game) {
     m_saved = m_committed;
 }
 
+EditorState::~EditorState() {
+    forgetEffects();
+}
+
 World& EditorState::world() {
     return m_game.world();
 }
@@ -203,6 +207,7 @@ void EditorState::stop() {
     m_loading = false;
     setSelected(m_playSelection ? entityAtSceneIndex(world(), *m_playSelection) : kNullEntity);
     m_committed = sceneJson();
+    commit(); // effects changed while playing
     log::info("Stop: scene restored");
 }
 
@@ -488,13 +493,16 @@ void EditorState::commit() {
     }
     std::string json = sceneJson();
     Terrains terrains = currentTerrains();
+    Effects effects = currentEffects();
     m_selectedIndex = sceneIndexOf(world(), m_selected); // saving may put copies in order
-    if (json == m_committed && std::ranges::equal(terrains, m_committedTerrains, sameVersion)) {
+    if (json == m_committed && std::ranges::equal(terrains, m_committedTerrains, sameVersion) &&
+        effects == m_committedEffects) {
         return;
     }
-    m_undo.push_back(
-        {std::move(m_committed), m_committedSelection, std::move(m_committedTerrains)});
+    m_undo.push_back({std::move(m_committed), m_committedSelection, std::move(m_committedTerrains),
+                      std::move(m_committedEffects)});
     m_committedTerrains = std::move(terrains);
+    m_committedEffects = std::move(effects);
     if (m_undo.size() > kMaxUndo) {
         m_undo.erase(m_undo.begin());
     }
@@ -509,7 +517,8 @@ bool EditorState::undo() {
     }
     Record record = std::move(m_undo.back());
     m_undo.pop_back();
-    m_redo.push_back({m_committed, sceneIndexOf(world(), m_selected), m_committedTerrains});
+    m_redo.push_back(
+        {m_committed, sceneIndexOf(world(), m_selected), m_committedTerrains, m_committedEffects});
     restore(record);
     return true;
 }
@@ -520,12 +529,22 @@ bool EditorState::redo() {
     }
     Record record = std::move(m_redo.back());
     m_redo.pop_back();
-    m_undo.push_back({m_committed, sceneIndexOf(world(), m_selected), m_committedTerrains});
+    m_undo.push_back(
+        {m_committed, sceneIndexOf(world(), m_selected), m_committedTerrains, m_committedEffects});
     restore(record);
     return true;
 }
 
 bool EditorState::restore(const Record& record) {
+    useEffects(record.effects);
+    if (record.json == m_committed && sceneJson() == m_committed &&
+        std::ranges::equal(record.terrains, m_committedTerrains, sameVersion)) {
+        // Only effects differ. Loading the scene again would wipe their particles.
+        setSelected(record.selection ? entityAtSceneIndex(world(), *record.selection)
+                                     : kNullEntity);
+        m_committedSelection = m_selectedIndex;
+        return true;
+    }
     for (const auto& [path, data] : record.terrains) {
         m_game.terrains().setFile(path, data);
     }
@@ -554,7 +573,8 @@ void EditorState::onSceneLoaded() {
     setSelected(selection ? entityAtSceneIndex(world(), *selection) : kNullEntity);
     std::string json = sceneJson();
     if (json != m_committed) {
-        m_undo.push_back({std::move(m_committed), selection, m_committedTerrains});
+        m_undo.push_back(
+            {std::move(m_committed), selection, m_committedTerrains, m_committedEffects});
         m_redo.clear();
         m_committed = json;
     }
@@ -562,7 +582,7 @@ void EditorState::onSceneLoaded() {
 }
 
 bool EditorState::dirty() const {
-    return m_committed != m_saved ||
+    return m_committed != m_saved || m_committedEffects != m_savedEffects ||
            !std::ranges::equal(m_committedTerrains, m_savedTerrains, sameVersion);
 }
 
@@ -604,7 +624,7 @@ bool EditorState::saveAs(std::string_view assetPath, std::string* error) {
         return false;
     }
     commit();
-    if (!saveTerrains(error) || !writeFile(assetPath, m_committed, error)) {
+    if (!saveTerrains(error) || !saveEffects(error) || !writeFile(assetPath, m_committed, error)) {
         return false;
     }
     m_saved = m_committed;
@@ -633,16 +653,19 @@ bool EditorState::open(std::string_view assetPath, std::string* error) {
     }
     m_loading = true;
     m_game.terrains().reload(); // unsaved changes go
+    m_game.particles().releaseEffects();
     const bool ok = m_game.loadSceneJson(*text, assetPath, error);
     m_loading = false;
     if (!ok) {
         for (const auto& [path, data] : m_committedTerrains) {
             m_game.terrains().setFile(path, data); // the open scene stays as it was
         }
+        useEffects(m_committedEffects);
         return false;
     }
     m_committedTerrains.clear();
     m_savedTerrains.clear();
+    forgetEffects();
     m_undo.clear();
     m_redo.clear();
     setSelected(kNullEntity);

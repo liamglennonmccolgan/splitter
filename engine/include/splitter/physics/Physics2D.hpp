@@ -121,6 +121,9 @@ public:
     /// Syncs bodies with the world's components, simulates `dt` seconds, and
     /// writes positions and velocities back.
     void step(World& world, float dt);
+    /// Puts bodies where the world's components are without simulating, so that
+    /// raycasts find them in a paused world.
+    void sync(World& world);
     /// Removes every body (call when the world is cleared, e.g. on scene load).
     void clear();
 

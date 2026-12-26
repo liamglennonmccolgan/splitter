@@ -110,33 +110,6 @@ Mat4 matrix2D(const Transform2D& t) {
 
 // --- 3D --------------------------------------------------------------------------------
 
-/// Draws a world-space segment, clipped against the near plane so lines that
-/// pass behind the camera still draw correctly.
-void drawLine3D(Context& ctx, ImDrawList* draw, Vec3 a, Vec3 b, ImU32 color, float thickness) {
-    const Mat4 view = ctx.camera3D.viewMatrix();
-    const Vec2 size = ctx.viewportPixels();
-    Vec3 va = transformPoint(view, a);
-    Vec3 vb = transformPoint(view, b);
-    const float nearZ = -ctx.camera3D.nearPlane * 2.0f;
-    if (!ctx.camera3D.orthographic) {
-        if (va.z > nearZ && vb.z > nearZ) {
-            return;
-        }
-        if (va.z > nearZ) {
-            va = lerp(va, vb, (va.z - nearZ) / (va.z - vb.z));
-        } else if (vb.z > nearZ) {
-            vb = lerp(vb, va, (vb.z - nearZ) / (vb.z - va.z));
-        }
-    }
-    const Mat4 projection = ctx.camera3D.projection(size);
-    auto toPixels = [&](Vec3 v) {
-        const Vec4 clip = projection * Vec4{v.x, v.y, v.z, 1.0f};
-        const float w = std::abs(clip.w) > 1e-6f ? clip.w : 1e-6f;
-        return Vec2{(clip.x / w * 0.5f + 0.5f) * size.x, (0.5f - clip.y / w * 0.5f) * size.y};
-    };
-    draw->AddLine(ctx.toScreen(toPixels(va)), ctx.toScreen(toPixels(vb)), color, thickness);
-}
-
 /// A ground grid on y = 0 around the focus, spaced by a power of ten that suits the zoom.
 void drawGrid3D(Context& ctx, ImDrawList* draw) {
     const float span = std::max(ctx.camera3D.distance, 1.0f);
@@ -156,8 +129,8 @@ void drawGrid3D(Context& ctx, ImDrawList* draw) {
         const ImU32 colorZ = std::abs(z) < step * 0.5f ? IM_COL32(255, 90, 90, 110)
                              : majorZ                  ? kGridMajor
                                                        : kGridMinor;
-        drawLine3D(ctx, draw, {x, 0.0f, cz - half}, {x, 0.0f, cz + half}, colorX, 1.0f);
-        drawLine3D(ctx, draw, {cx - half, 0.0f, z}, {cx + half, 0.0f, z}, colorZ, 1.0f);
+        drawWorldLine(ctx, draw, {x, 0.0f, cz - half}, {x, 0.0f, cz + half}, colorX, 1.0f);
+        drawWorldLine(ctx, draw, {cx - half, 0.0f, z}, {cx + half, 0.0f, z}, colorZ, 1.0f);
     }
 }
 
@@ -169,7 +142,7 @@ void drawBox3D(Context& ctx, ImDrawList* draw, const Aabb& box, ImU32 color) {
     constexpr int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3},
                                    {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
     for (const auto& edge : kEdges) {
-        drawLine3D(ctx, draw, corner(edge[0]), corner(edge[1]), color, 1.5f);
+        drawWorldLine(ctx, draw, corner(edge[0]), corner(edge[1]), color, 1.5f);
     }
 }
 
@@ -315,6 +288,8 @@ void gizmo(Context& ctx) {
             t2->scale = {std::copysign(scale.x, t2->scale.x), std::copysign(scale.y, t2->scale.y)};
         }
         used = ImGuizmo::IsUsing();
+    } else if (!world.alive(e)) {
+        used = effectGizmo(ctx, snapping ? snap : nullptr);
     }
     if (used) {
         ctx.gizmoActive = true;
@@ -329,7 +304,10 @@ void dropAsset(Context& ctx, const std::string& path) {
     EditorState& ed = ctx.editor();
     World& world = ctx.game->world();
     const std::string stem = std::filesystem::path(path).stem().string();
-    if (hasExtension(path, ".json")) {
+    if (isEffect(path)) {
+        const Vec2 at = ctx.camera2D.screenToWorld(ctx.mousePixels(), ctx.viewportPixels());
+        ed.createEmitter(path, ctx.is3D() ? dropPoint(ctx) : Vec3{at.x, at.y, 0.0f});
+    } else if (hasExtension(path, ".json")) {
         ctx.requestOpen(path);
     } else if (ctx.is3D() && (hasExtension(path, ".gltf") || hasExtension(path, ".glb"))) {
         const Entity e = ed.createEntity(stem, dropPoint(ctx));
@@ -373,6 +351,38 @@ void statsLine(Context& ctx, ImDrawList* draw) {
 }
 
 } // namespace
+
+void drawWorldLine(Context& ctx, ImDrawList* draw, Vec3 a, Vec3 b, ImU32 color, float thickness) {
+    if (!ctx.is3D()) {
+        const Vec2 pixels = ctx.viewportPixels();
+        draw->AddLine(ctx.toScreen(ctx.camera2D.worldToScreen({a.x, a.y}, pixels)),
+                      ctx.toScreen(ctx.camera2D.worldToScreen({b.x, b.y}, pixels)), color,
+                      thickness);
+        return;
+    }
+    const Mat4 view = ctx.camera3D.viewMatrix();
+    const Vec2 size = ctx.viewportPixels();
+    Vec3 va = transformPoint(view, a);
+    Vec3 vb = transformPoint(view, b);
+    const float nearZ = -ctx.camera3D.nearPlane * 2.0f;
+    if (!ctx.camera3D.orthographic) {
+        if (va.z > nearZ && vb.z > nearZ) {
+            return;
+        }
+        if (va.z > nearZ) {
+            va = lerp(va, vb, (va.z - nearZ) / (va.z - vb.z));
+        } else if (vb.z > nearZ) {
+            vb = lerp(vb, va, (vb.z - nearZ) / (vb.z - va.z));
+        }
+    }
+    const Mat4 projection = ctx.camera3D.projection(size);
+    auto toPixels = [&](Vec3 v) {
+        const Vec4 clip = projection * Vec4{v.x, v.y, v.z, 1.0f};
+        const float w = std::abs(clip.w) > 1e-6f ? clip.w : 1e-6f;
+        return Vec2{(clip.x / w * 0.5f + 0.5f) * size.x, (0.5f - clip.y / w * 0.5f) * size.y};
+    };
+    draw->AddLine(ctx.toScreen(toPixels(va)), ctx.toScreen(toPixels(vb)), color, thickness);
+}
 
 void drawScenePanel(Context& ctx) {
     // An undecorated, see-through window kept over the dockspace's empty
@@ -449,6 +459,7 @@ void drawScenePanel(Context& ctx) {
             }
         }
         drawSplines(ctx, draw);
+        drawEffectShapes(ctx, draw);
         const bool brushing = brushActive(ctx) && !ctx.gizmoActive;
         if (brushing) {
             updateBrush(ctx, draw, hovered, active);

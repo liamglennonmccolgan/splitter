@@ -86,11 +86,18 @@ samples) opens its editor with `--editor`.
   (also Edit > Scatter Prefabs) places copies of a prefab on terrain and models.
 - **Liquids**: Edit > New Water makes a pool to size and place; New Liquid makes a
   block of free liquid. Both show at once and start to flow when the game plays.
+- **Particle effects**: double-click a `*.particles.json` in Assets, press Edit Effect on a
+  `ParticleEmitter`, or start from fire, smoke, sparks, rain, and others with Edit > New
+  Particle Effect. The Effect panel has every setting, with a gradient for color and curves
+  for size and speed over life: click to add a key, drag to move it, right-click to remove
+  it. Changes show at once wherever the effect plays. One that only scripts spawn, such as
+  an explosion, plays as a copy in the scene view; with nothing selected, a gizmo moves and
+  turns it. Effects can be changed while the game plays, and stay changed on Stop.
 - **Hierarchy**: every entity, filterable by name or component.
 - **Inspector**: every registered component and field of the selection,
   including a game's own; Add Component, and the x on a header removes one.
   Drop an asset onto a text field to fill in its path.
-- **Assets**: the game's folder. Double-click a scene to open it, any other
+- **Assets**: the game's folder. Double-click a scene or a particle effect to open it, any other
   file to open it in its usual program; hover an image to preview it.
 - **Console**: the log, filterable by level.
 - **Play / Pause / Step / Stop** (Ctrl+P) run the game on a copy of the scene;
@@ -101,7 +108,7 @@ samples) opens its editor with `--editor`.
 - **Save** (Ctrl+S) writes canonical scene JSON, the same format a person or
   an LLM edits by hand.
 
-`--select NAME` and `--play` open the editor in a known state, which with
+`--select NAME`, `--effect PATH`, and `--play` open the editor in a known state, which with
 `--screenshot` lets a person or a coding assistant see a view of the editor
 without clicking: `splitter_editor --select hero --frames 60 --screenshot shot.png`.
 

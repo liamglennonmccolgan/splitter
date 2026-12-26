@@ -51,6 +51,11 @@ template <typename T> struct ParticleCurve {
     std::vector<Key> keys; ///< sorted by t; empty means "no change"
 };
 
+/// A curve's value at `t`, straight between keys; `fallback` if it has none.
+[[nodiscard]] float evaluate(const ParticleCurve<float>& curve, float t, float fallback = 1.0f);
+/// White if the curve has no keys.
+[[nodiscard]] Color evaluate(const ParticleCurve<Color>& curve, float t);
+
 /// Everything about how one effect looks and behaves. Loaded from JSON with
 /// parseParticleEffect(); see the format below.
 struct ParticleEffect {
@@ -175,6 +180,35 @@ struct ParticleEffect {
 [[nodiscard]] std::optional<ParticleEffect> parseParticleEffect(std::string_view text,
                                                                 std::string* error = nullptr);
 
+/// Brings every setting into the range the simulation expects, as parsing does.
+void clampParticleEffect(ParticleEffect& effect);
+
+/// Writes an effect as the text of its file: canonical JSON of what differs from
+/// the defaults. With the file's `previous` text, what did not change is kept as
+/// it was written, in its order, along with anything the engine does not know;
+/// comments are kept only if nothing changed at all.
+[[nodiscard]] std::string writeParticleEffect(const ParticleEffect& effect,
+                                              std::string_view previous = {});
+
+/// How many particles of an effect are alive at once when it runs steadily (for
+/// a one-shot, at most), leaving out `maxParticles` and what `rateOverDistance` adds.
+[[nodiscard]] float steadyParticleCount(const ParticleEffect& effect, float rateScale = 1.0f);
+
+/// An effect shown without an entity, for tools: a one-shot plays again and again.
+struct ParticlePreview {
+    std::string effect;
+    Vec3 position;
+    Quat rotation;
+    bool twoD = false;
+    bool playing = true;
+    /// 1 is normal speed, 0 stops time.
+    float speed = 1.0f;
+    /// Above 0, it moves around a circle this wide at `moveSpeed` meters per
+    /// second, for effects that depend on their emitter's motion.
+    float moveRadius = 0.0f;
+    float moveSpeed = 3.0f;
+};
+
 /// Plays an effect at the entity's Transform3D or Transform2D.
 struct ParticleEmitter {
     /// Asset path of a *.particles.json file.
@@ -217,6 +251,9 @@ public:
     /// Lets effects run on the GPU. Without it, every effect runs on the CPU.
     void setGpuSupport(GpuSupport support) { m_gpuSupport = std::move(support); }
 
+    /// Whether an effect would run on the GPU here.
+    [[nodiscard]] bool usesGpu(const ParticleEffect& effect, bool twoD) const;
+
     /// Advances every emitter by `dt` seconds (0 freezes them). Returns the
     /// entities whose `destroyWhenDone` effect finished, for the caller to destroy.
     std::vector<Entity> step(World& world, float dt);
@@ -231,6 +268,33 @@ public:
     /// Live particles of one emitter, or of everything (kNullEntity). For effects
     /// on the GPU this is an estimate: it does not know which ones hit something and died.
     [[nodiscard]] std::size_t count(Entity emitter = kNullEntity) const;
+
+    /// The effect in a file (loaded if need be, or as setEffect() left it), or
+    /// nullptr if it cannot be read.
+    [[nodiscard]] std::shared_ptr<const ParticleEffect> effect(std::string_view path);
+    /// Uses `effect` in place of what the file holds, from now on and whatever
+    /// happens to the file, without writing it. Live particles follow at once.
+    void setEffect(std::string_view path, ParticleEffect effect);
+    /// Goes back to what the files hold.
+    void releaseEffects() { m_held.clear(); }
+    /// Starts an emitter's effect from the beginning. Live particles stay.
+    void restart(Entity emitter);
+    /// Whether an emitter has a one-shot effect that is over, particles and all.
+    [[nodiscard]] bool finished(Entity emitter) const;
+
+    /// Shows an effect of a tool's choosing, or none. Changing anything but
+    /// `effect` carries on with the particles there are. Survives reset().
+    void setPreview(std::optional<ParticlePreview> preview);
+    [[nodiscard]] const std::optional<ParticlePreview>& preview() const { return m_preview; }
+    /// Starts the preview from the beginning, without its particles.
+    void restartPreview();
+    [[nodiscard]] std::size_t previewCount() const;
+    /// Where the preview is now, which `moveRadius` takes away from its position.
+    [[nodiscard]] Mat4 previewTransform() const;
+
+    /// Whether particles that are alive ask the collider where the world is.
+    [[nodiscard]] bool needsCollider() const;
+
     /// Forgets every emitter and particle (on scene changes).
     void reset();
     /// Frees the built-in dot textures (before the renderers shut down).
@@ -248,13 +312,18 @@ public:
 private:
     struct Run;
     Run* runFor(World& world, Entity entity, const ParticleEmitter& emitter);
-    std::shared_ptr<const ParticleEffect> effect(std::string_view path);
+    void stepPreview(float dt);
 
     AssetManager& m_assets;
     std::unique_ptr<AssetCache<std::shared_ptr<const ParticleEffect>>> m_effects;
     std::map<std::uint64_t, std::unique_ptr<Run>> m_runs; ///< by entity bits
     std::vector<std::unique_ptr<Run>> m_free;             ///< spawned, or outliving their entity
-    void setEffect(Run& run, std::shared_ptr<const ParticleEffect> effect);
+    /// Effects that stand in for their files, by path.
+    std::map<std::string, std::shared_ptr<const ParticleEffect>, std::less<>> m_held;
+    std::optional<ParticlePreview> m_preview;
+    std::unique_ptr<Run> m_previewRun;
+    float m_previewClock = 0.0f; ///< how long it has been moving
+    void useEffect(Run& run, std::shared_ptr<const ParticleEffect> effect);
 
     Collider m_collider;
     GpuSupport m_gpuSupport;
