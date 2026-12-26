@@ -33,6 +33,12 @@ headless in Debug on a 4-core cloud machine:
 | storm | 13 (20) | 1.5 (2.6) |
 | swarm | 23 (28) | 7.3 (8.7) |
 
+On Liam's PC (Windows, i7-13700F, RTX 5070 Ti, Debug) the battle went from 362 ms to 6, the
+horde from 147 to 7, demolition from 417 to 4, the city from 118 to 6, the flood from 350 to
+22, the storm from 62 to 3, the swarm from 352 to 11, the village from 14 to 5, and the FPS sample
+from 13 to 4 (CPU work; before in a window, after headless). The GPU needs under 2 ms a
+frame in every 3D scene, and 4x MSAA under 0.2 ms of that.
+
 What is left: the flood is particle fluid and its skin, demolition is mostly Jolt itself,
 and the swarm is mostly Lua. Only the 8 nearest point and spot lights are drawn, so a
 city's other lamps stay dark; clustered lighting would lift that.
