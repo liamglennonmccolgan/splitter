@@ -97,6 +97,7 @@ void buildLayout(ImGuiID dock, const ImGuiViewport* viewport) {
         ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.27f, nullptr, &center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     ImGui::DockBuilderDockWindow("Inspector", right);
+    ImGui::DockBuilderDockWindow("Effect", right);
     ImGui::DockBuilderDockWindow("Assets", bottom);
     ImGui::DockBuilderDockWindow("Console", bottom);
     // The central node stays empty: the dockspace leaves a hole there, and the
@@ -376,6 +377,10 @@ bool Editor::onStart(Game& game) {
             log::warn("--brush: no brush named '{}'", brush);
         }
     }
+    if (!m_impl->options.effect.empty()) {
+        ctx.openEffect(m_impl->options.effect);
+        editor::frameEffect(ctx);
+    }
     if (m_impl->options.play) {
         ctx.editor().play();
     }
@@ -478,6 +483,7 @@ void Editor::onFrame(Game& game, double delta) {
     editor::drawScenePanel(ctx);
     editor::drawHierarchyPanel(ctx);
     editor::drawInspectorPanel(ctx);
+    editor::drawEffectPanel(ctx);
     editor::drawAssetsPanel(ctx);
     editor::drawConsolePanel(ctx);
     editor::drawPopups(ctx);
@@ -565,6 +571,8 @@ EditorOptions editorOptions(int argc, char** argv) {
             options.select = argv[++i];
         } else if (arg == "--brush" && i + 1 < argc) {
             options.brush = argv[++i];
+        } else if (arg == "--effect" && i + 1 < argc) {
+            options.effect = argv[++i];
         } else if (arg == "--play") {
             options.play = true;
         }

@@ -381,3 +381,18 @@ TEST_CASE("convex colliders wrap a mesh, and kinematic meshes carry bodies") {
     CHECK(hit->entity == lift);
     CHECK(hit->point.y == doctest::Approx(1.5f).epsilon(0.01));
 }
+
+TEST_CASE("syncing bodies lets rays find them without moving anything") {
+    World world;
+    PhysicsWorld physics;
+    const Entity crate = crateAt(world, {0.0f, 4.0f, 0.0f});
+    world.get<RigidBody>(crate)->motion = "kinematic";
+    const Entity loose = crateAt(world, {9.0f, 4.0f, 0.0f});
+    physics.sync(world);
+    CHECK(physics.raycast({0.0f, 8.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 10.0f));
+    world.get<Transform3D>(crate)->position.x = 5.0f; // as dragged in the editor
+    physics.sync(world);
+    CHECK_FALSE(physics.raycast({0.0f, 8.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 10.0f));
+    CHECK(physics.raycast({5.0f, 8.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 10.0f));
+    CHECK(world.get<Transform3D>(loose)->position.y == 4.0f);
+}

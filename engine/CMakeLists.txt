@@ -60,6 +60,7 @@ add_library(splitter_engine
     src/render/Components3D.cpp
     src/render/Sky.cpp
     src/render/GpuParticles.cpp
+    src/render/ParticleFile.cpp
     src/render/ShaderSource.cpp
     src/render/SoftwareBackend3D.cpp
     src/render/ShaderCompilerD3D.cpp
@@ -134,6 +135,9 @@ if(SPLITTER_BUILD_EDITOR)
         src/editor/MenuBar.cpp
         src/editor/ScenePanel.cpp
         src/editor/EditorTerrain.cpp
+        src/editor/EditorEffects.cpp
+        src/editor/EffectPanel.cpp
+        src/editor/CurveWidgets.cpp
         src/editor/SplineTool.cpp
         src/editor/TerrainTool.cpp
         src/editor/HierarchyPanel.cpp

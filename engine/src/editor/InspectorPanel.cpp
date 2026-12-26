@@ -141,6 +141,9 @@ void drawInspectorPanel(Context& ctx) {
             if (info->name == "Spline") {
                 drawSplineInspector(ctx, committed);
             }
+            if (info->name == "ParticleEmitter") {
+                drawEmitterInspector(ctx, e);
+            }
             const bool sliders =
                 info->name == "MorphTargets" &&
                 drawMorphSliders(ctx, e, *static_cast<MorphTargets*>(component), committed);

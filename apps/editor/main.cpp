@@ -1,8 +1,8 @@
 // The Splitter editor for games made only of data (scenes, Lua scripts, and
 // assets, with no C++ of their own), such as the isometric RPG sample:
 //
-//   splitter_editor [--assets DIR] [--select NAME] [--brush NAME] [--play] [--headless]
-//                   [--frames N] [--screenshot FILE]
+//   splitter_editor [--assets DIR] [--select NAME] [--brush NAME] [--effect PATH] [--play]
+//                   [--headless] [--frames N] [--screenshot FILE]
 //
 // DIR is a game's assets folder (the one holding game.json); it defaults to
 // the RPG sample's. A game with its own C++ components or systems runs the

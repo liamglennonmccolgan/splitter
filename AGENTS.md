@@ -20,6 +20,7 @@ ctest --preset debug                                    # run all tests
 # See the editor (any sample with --editor, or the standalone editor):
 ./build/debug/apps/editor/splitter_editor --select hero --frames 60 --screenshot shot.png
 # ... with a terrain brush in hand: --select ground --brush paint
+# ... with a particle effect open and playing: --effect effects/rain.particles.json
 python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 # Compress a game's textures for release, then run the result:
 ./build/debug/apps/cook/splitter_cook apps/fps/assets build/fps-cooked
@@ -85,6 +86,7 @@ when they pass locally. Nothing reruns on main after a merge.
   many thousands (rain, snow, swarms) add `"simulation": "gpu"`. Smoke, dust, and
   splashes add `"lighting": 1`, so that lights and shadows reach them. The CPU and GPU
   simulations follow the same rules: change `Particles.cpp` and `particle_*.comp` together.
+  A new effect setting also goes into `ParticleFile.cpp` and the editor's `EffectPanel.cpp`.
 - Anything that follows a path (roads, fences, rails, rivers, moving platforms,
   patrols, camera moves) uses a `Spline`: `SplineFollower` moves an entity along
   it, `SplineMesh` (3D) and `SplineShape2D` build geometry on it, `SplineCopies`

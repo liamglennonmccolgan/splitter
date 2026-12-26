@@ -17,6 +17,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 using namespace splitter;
@@ -126,6 +129,91 @@ TEST_CASE("effect files parse every field, with ranges, curves, and hex colors")
     CHECK_FALSE(parseParticleEffect(R"({"color": "#12"})", &error).has_value());
     CHECK_FALSE(parseParticleEffect(R"({"lifetime": [1, 2, 3]})", &error).has_value());
     CHECK_FALSE(parseParticleEffect("[1]", &error).has_value());
+}
+
+TEST_CASE("effects are written as canonical JSON that reads back the same") {
+    // Defaults are left out.
+    CHECK(writeParticleEffect({}) == "{}\n");
+    ParticleEffect e;
+    e.bursts.push_back({});
+    CHECK(writeParticleEffect(e) == "{\"rate\": 10, \"bursts\": [{\"time\": 0, \"count\": 10}]}\n");
+    e.rate = 0.0f; // which is what a file with bursts and no rate means
+    CHECK(writeParticleEffect(e) == "{\"bursts\": [{\"time\": 0, \"count\": 10}]}\n");
+    e.bursts.clear();
+    CHECK(writeParticleEffect(e) == "{\"rate\": 0}\n");
+
+    // Every field survives.
+    const std::string all = R"({"simulation": "gpu", "loop": false, "duration": 2, "rate": 12.5,
+        "rateOverDistance": 3, "bursts": [{"time": 0.5, "count": 8, "cycles": 3, "interval": 0.25}],
+        "maxParticles": 50, "fallbackParticles": 9, "lifetime": [0.5, 1.5], "speed": 4,
+        "size": [0.1, 0.2], "rotation": [0, 90], "spin": 45, "shape": {"type": "box", "angle": 20,
+        "radius": 0.3, "size": {"x": 1, "y": 2, "z": 3}, "surface": true}, "randomDirection": 0.2,
+        "inheritVelocity": 0.5, "localSpace": true, "gravity": {"x": 0, "y": -9.81, "z": 0},
+        "drag": 0.5, "color": ["#ff000080", {"r": 2, "g": 1, "b": 0, "a": 1}],
+        "sizeOverLife": [{"t": 0, "value": 1}, {"t": 0.2, "value": 3}, {"t": 1, "value": 0}],
+        "speedOverLife": [1, 0.5], "tint": "#808080", "blend": "additive", "emissive": 3,
+        "lighting": 0.5, "softness": 2, "align": "velocity", "stretch": 0.2,
+        "texture": "fx/smoke.png", "columns": 4, "rows": 2, "frameRate": 12, "randomFrame": true,
+        "layer": 3, "collision": {"mode": "plane", "height": 1, "bounce": 0.5, "friction": 0.1,
+        "die": true}})";
+    const auto effect = parseParticleEffect(all);
+    REQUIRE(effect.has_value());
+    const std::string written = writeParticleEffect(*effect);
+    const auto squeeze = [](std::string text) {
+        std::erase_if(text, [](char c) { return c == ' ' || c == '\n'; });
+        return text;
+    };
+    CHECK(squeeze(written) == squeeze(all));
+    CHECK(writeParticleEffect(*parseParticleEffect(written)) == written);
+}
+
+TEST_CASE("writing an effect over its file changes only what changed") {
+    const std::string file = R"({
+  // By hand.
+  "size": [0.1, 0.20],
+  "note": "for the forge",
+  "drag": 0,
+  "bursts": [{"count": 5}],
+  "color": "#ffffff"
+}
+)";
+    auto effect = parseParticleEffect(file);
+    REQUIRE(effect.has_value());
+    CHECK(writeParticleEffect(*effect, file) == file); // comments and all
+    effect->speed = {2.0f, 3.0f};
+    effect->loop = false;
+    CHECK(writeParticleEffect(*effect, file) == R"({
+  "loop": false,
+  "size": [0.1, 0.2],
+  "note": "for the forge",
+  "drag": 0,
+  "bursts": [{"count": 5}],
+  "speed": [2, 3],
+  "color": "#ffffff"
+}
+)");
+    effect->size = ParticleEffect{}.size;
+    CHECK(writeParticleEffect(*effect, file).find("size") == std::string::npos);
+    effect->bursts.clear(); // the rate it left out was 0, and still is
+    const auto again = parseParticleEffect(writeParticleEffect(*effect, file));
+    REQUIRE(again.has_value());
+    CHECK(again->rate == 0.0f);
+    CHECK(again->bursts.empty());
+
+    // The samples' own files.
+    for (const char* sample : {"fps", "crpg", "rts", "platformer", "stress"}) {
+        const std::string folder = test::sourceDir() + "/apps/" + sample + "/assets/effects";
+        for (const auto& item : std::filesystem::directory_iterator(folder)) {
+            std::ifstream in(item.path(), std::ios::binary);
+            const std::string text{std::istreambuf_iterator<char>(in), {}};
+            const auto loaded = parseParticleEffect(text);
+            REQUIRE_MESSAGE(loaded.has_value(), item.path().string());
+            CHECK(writeParticleEffect(*loaded, text) == text);
+            const auto copy = parseParticleEffect(writeParticleEffect(*loaded));
+            REQUIRE(copy.has_value());
+            CHECK_MESSAGE(writeParticleEffect(*copy, text) == text, item.path().string());
+        }
+    }
 }
 
 TEST_CASE("bursts and rates emit the right counts, and particles die at the end of life") {
@@ -337,6 +425,54 @@ TEST_CASE("the same seed and steps give the same particles") {
     for (std::size_t i = 0; i < a.size(); ++i) {
         CHECK(a[i].position == b[i].position);
     }
+}
+
+TEST_CASE("a preview plays without an entity, again and again, and can move") {
+    Fixture f("particles-preview");
+    f.dir.write("pop.json", R"({"loop": false, "duration": 0.1, "bursts": [{"count": 5}],
+                                "lifetime": 0.2, "speed": 0})");
+    f.dir.write("trail.json",
+                R"({"rate": 0, "rateOverDistance": 10, "lifetime": 100, "speed": 0})");
+    ParticleSystem particles(f.assets);
+    ParticlePreview preview;
+    preview.effect = "pop.json";
+    particles.setPreview(preview);
+    int pops = 0;
+    std::size_t last = 0;
+    for (int i = 0; i < 60; ++i) {
+        particles.step(f.world, 1.0f / 60.0f);
+        pops += particles.previewCount() > last ? 1 : 0;
+        last = particles.previewCount();
+    }
+    CHECK(pops >= 4);
+    CHECK(particles.count() == 0); // it is not one of the world's
+    preview.speed = 0.0f;
+    particles.setPreview(preview);
+    particles.restartPreview();
+    particles.step(f.world, 1.0f);
+    CHECK(particles.previewCount() == 0);
+
+    preview = {};
+    preview.effect = "trail.json";
+    preview.moveRadius = 2.0f;
+    preview.moveSpeed = 4.0f;
+    particles.setPreview(preview);
+    for (int i = 0; i < 60; ++i) {
+        particles.step(f.world, 1.0f / 60.0f);
+    }
+    CHECK(particles.previewCount() == doctest::Approx(40).epsilon(0.1));
+    particles.setPreview(std::nullopt);
+    CHECK(particles.previewCount() == 0);
+
+    // An effect in place of a file's.
+    ParticleEffect held;
+    held.drag = -1.0f;
+    held.rate = 77.0f;
+    particles.setEffect("pop.json", held);
+    CHECK(particles.effect("pop.json")->rate == 77.0f);
+    CHECK(particles.effect("pop.json")->drag == 0.0f);
+    particles.releaseEffects();
+    CHECK(particles.effect("pop.json")->rate == 0.0f);
 }
 
 TEST_CASE("3D particles are submitted in batches, 2D particles become screen triangles") {

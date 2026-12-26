@@ -452,6 +452,7 @@ struct PhysicsWorld2D::Impl {
         return true;
     }
 
+    /// Without a `dt`, kinematic bodies go straight to where they should be.
     void syncBodies(World& world, float dt) {
         for (auto& [bits, record] : bodies) {
             record.seen = false;
@@ -503,7 +504,7 @@ struct PhysicsWorld2D::Impl {
             BodyRecord& record = found->second;
             record.seen = true;
             const bool moved = !(t.position == record.position) || t.rotation != record.rotation;
-            if (record.key.motion == b2_kinematicBody) {
+            if (record.key.motion == b2_kinematicBody && dt > 0.0f) {
                 if (moved || record.moving) {
                     // Velocity-based move so it carries and pushes what it touches. One
                     // that has stopped is moved to where it is, or it would coast on.
@@ -841,6 +842,10 @@ void PhysicsWorld2D::step(World& world, float dt) {
     b2World_Step(m_impl->handle, dt, kSubSteps);
     m_impl->writeBack(world);
     m_impl->collectContacts(world);
+}
+
+void PhysicsWorld2D::sync(World& world) {
+    m_impl->syncBodies(world, 0.0f);
 }
 
 void PhysicsWorld2D::clear() {

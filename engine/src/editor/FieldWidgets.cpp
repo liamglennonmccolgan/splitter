@@ -12,19 +12,6 @@ namespace splitter::editor {
 
 namespace {
 
-/// Accepts an asset path dropped from the Assets panel onto the last item.
-bool acceptAssetDrop(std::string& value) {
-    bool dropped = false;
-    if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
-            value = static_cast<const char*>(payload->Data);
-            dropped = true;
-        }
-        ImGui::EndDragDropTarget();
-    }
-    return dropped;
-}
-
 /// Euler angles being typed into a rotation field, keyed by the field's
 /// address. Converting quaternion -> Euler -> quaternion every frame would
 /// make the numbers jump while dragging (several Euler triples mean the same rotation).
@@ -68,6 +55,18 @@ template <typename V> bool drawPointList(const char* label, std::vector<V>& list
 }
 
 } // namespace
+
+bool acceptAssetDrop(std::string& value) {
+    bool dropped = false;
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
+            value = static_cast<const char*>(payload->Data);
+            dropped = true;
+        }
+        ImGui::EndDragDropTarget();
+    }
+    return dropped;
+}
 
 bool drawField(const FieldInfo& field, void* component, bool& committed) {
     const char* label = field.name.c_str();

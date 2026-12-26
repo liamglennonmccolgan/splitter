@@ -1136,6 +1136,17 @@ void PhysicsWorld::step(World& world, float dt) {
     impl.collectContacts(world);
 }
 
+void PhysicsWorld::sync(World& world) {
+    Impl& impl = *m_impl;
+    impl.pendingKinematic.clear();
+    impl.syncBodies(world, m_meshSource);
+    for (const auto& [id, position, rotation] : impl.pendingKinematic) {
+        impl.system.GetBodyInterface().SetPositionAndRotation(
+            id, toJolt(position), toJolt(rotation), JPH::EActivation::DontActivate);
+    }
+    impl.pendingKinematic.clear();
+}
+
 void PhysicsWorld::clear() {
     m_impl->clear();
 }

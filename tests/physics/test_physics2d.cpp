@@ -363,3 +363,18 @@ TEST_CASE("a 2D character pushes crates, rides platforms, and is seen by trigger
     CHECK(rideWorld.get<Transform2D>(rider)->position.x == doctest::Approx(1.0f).epsilon(0.1));
     CHECK(rideWorld.get<CharacterController2D>(rider)->onGround);
 }
+
+TEST_CASE("syncing 2D bodies lets rays find them without moving anything") {
+    World world;
+    PhysicsWorld2D physics;
+    const Entity box = boxAt(world, {0.0f, 4.0f});
+    world.get<RigidBody2D>(box)->motion = "kinematic";
+    const Entity loose = boxAt(world, {9.0f, 4.0f});
+    physics.sync(world);
+    CHECK(physics.raycast({0.0f, 8.0f}, {0.0f, -1.0f}, 10.0f));
+    world.get<Transform2D>(box)->position.x = 5.0f; // as dragged in the editor
+    physics.sync(world);
+    CHECK_FALSE(physics.raycast({0.0f, 8.0f}, {0.0f, -1.0f}, 10.0f));
+    CHECK(physics.raycast({5.0f, 8.0f}, {0.0f, -1.0f}, 10.0f));
+    CHECK(world.get<Transform2D>(loose)->position.y == 4.0f);
+}

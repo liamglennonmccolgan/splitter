@@ -1449,6 +1449,14 @@ void Game::onUpdate(double delta) {
         snapshotTransforms3D(m_world);
         // Effects keep playing while paused in the editor, as a live preview;
         // nothing is destroyed until the game runs.
+        if (m_particles->needsCollider()) {
+            if (m_physics) {
+                m_physics->sync(m_world);
+            }
+            if (m_physics2D) {
+                m_physics2D->sync(m_world);
+            }
+        }
         m_particles->step(m_world, static_cast<float>(delta));
     }
     m_wallTime += delta;

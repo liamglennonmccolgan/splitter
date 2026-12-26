@@ -661,8 +661,16 @@ hot-reloads it without losing live particles.
     collisions in 2D always run on the CPU, since there is no depth to hit.
   - `tools/compile_shaders.py` compiles `.comp` files twice, because Metal
     numbers buffers differently (`particles.glsl`).
-- Not yet: sub-emitters, trails/ribbons, and an effect editor panel
-  beyond the inspector (effects are edited as JSON, with hot reload).
+- *Files* (`render/ParticleFile.cpp`): `parseParticleEffect` reads one and
+  `writeParticleEffect` writes one, leaving out defaults. Given the file's old text it
+  keeps the order, the wording of what did not change, and settings it does not know, so
+  that an edit makes a small diff. A new setting goes into the parser, `everySetting`, and
+  the Effect panel.
+- *For tools*: `setEffect` plays an effect in place of its file's, and `setPreview` plays one
+  with no entity, a one-shot again and again. In a paused world, bodies are put where their
+  entities are (`PhysicsWorld::sync`) while an effect collides with the world.
+- The editor's Effect panel edits all of it (see [Editor](#editor)).
+- Not yet: sub-emitters, trails/ribbons.
 
 **Clip regions.** `Renderer3D::addClipRegion(planes)` registers up to
 `kMaxClipPlanes` (12) planes, and a draw that names the region shows only
@@ -1541,7 +1549,7 @@ games, and the samples do it when given `--editor`.
   history, play mode, and scene file, with no UI, so tests and tools drive it
   headless. The panels (one file each: `ScenePanel`, `HierarchyPanel`,
   `InspectorPanel`, `AssetsPanel`, `ConsolePanel`, `MenuBar`, and the scene
-  view's `SplineTool` and `TerrainTool`) only draw and
+  view's `SplineTool` and `TerrainTool`, and `EffectPanel`) only draw and
   call it. ImGui runs headless too (its null backend), so the whole UI is
   exercised in tests on every sample.
 - **Undo is snapshots of canonical scene JSON.** Every edit ends with
@@ -1554,6 +1562,12 @@ games, and the samples do it when given `--editor`.
   `TerrainData` of every terrain edited so far, which costs only the tiles that
   differ. Saving the scene writes the terrains that changed. Dragging a brush
   works on the file, so every terrain that shows it changes.
+- **Particle effects are edited in the Effect panel** (`EffectPanel.cpp`, curves and
+  gradients in `CurveWidgets.cpp`). An effect plays at every entity that has it, or as a copy
+  in the scene view that is no entity, for the ones only scripts spawn. Undo steps hold the
+  text of every effect edited so far, and saving the scene writes the ones that changed
+  (`EditorState::editEffect`, `saveEffects`). An effect is a file and not part of the
+  scene, so it can be tuned in play mode: the changes stay on Stop, as one undo step.
 - **The Scatter brush places prefabs**, on terrain or any model, at least
   `spacing` apart, as ordinary entities under one named "scattered ...".
 - **Play mode runs on a copy.** Play saves the scene's JSON; Stop reloads it.
@@ -1679,4 +1693,4 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.
-8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++); particle effects editor; localization; Android, then iOS.
+8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++) *(done)*; particle effects editor *(done)*; localization; Android, then iOS.

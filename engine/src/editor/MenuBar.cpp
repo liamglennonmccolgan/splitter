@@ -37,6 +37,10 @@ Terrain (select one first, then a brush in the Inspector)
   [ and ]             Smaller and larger brush
   Esc                 Put the brush away
 
+Particle effects (double-click one in Assets)
+  Click a curve       Add a key; drag it to move it, right-click to remove it
+  Drag the gizmo      Move or turn the copy, with no entity selected
+
 Scene view, 2D:  middle or right drag pans, wheel zooms
 Scene view, 3D:  right drag orbits, right drag + WASD/QE flies,
                  middle drag pans, wheel zooms
@@ -165,6 +169,9 @@ void drawMenuBar(Context& ctx) {
         if (ctx.is3D() && ImGui::MenuItem("Scatter Prefabs", nullptr, false, !playing)) {
             ctx.brush.tool = BrushTool::Scatter;
         }
+        if (ImGui::MenuItem("New Particle Effect...")) {
+            ctx.requestNewEffect();
+        }
         const bool selected = ed.selected() != kNullEntity;
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, selected)) {
             ed.duplicate(ed.selected());
@@ -177,6 +184,7 @@ void drawMenuBar(Context& ctx) {
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem("Hierarchy", nullptr, &ctx.showHierarchy);
         ImGui::MenuItem("Inspector", nullptr, &ctx.showInspector);
+        ImGui::MenuItem("Effect", nullptr, &ctx.effect.open);
         ImGui::MenuItem("Assets", nullptr, &ctx.showAssets);
         ImGui::MenuItem("Console", nullptr, &ctx.showConsole);
         ImGui::Separator();
@@ -311,6 +319,11 @@ void drawPopups(Context& ctx) {
         ctx.fileError.clear();
         ImGui::OpenPopup("New Terrain");
     }
+    if (ctx.effect.openNew) {
+        ctx.effect.openNew = false;
+        ctx.fileError.clear();
+        ImGui::OpenPopup("New Particle Effect");
+    }
     if (ctx.pending) {
         ImGui::OpenPopup("Unsaved Changes");
     }
@@ -361,6 +374,12 @@ void drawPopups(Context& ctx) {
             const double side = static_cast<double>(ctx.newTerrainCellSize) * ctx.newTerrainCells;
             ImGui::TextDisabled("%.0f x %.0f m", side, side);
         });
+    pathPopup(
+        "New Particle Effect", "Create",
+        [&](const std::string& path, std::string* error) {
+            return createNewEffect(ctx, path, error);
+        },
+        [&] { drawNewEffectChoices(ctx); });
     pathPopup(
         "New Scene", "Create",
         [&](const std::string& path, std::string* error) {

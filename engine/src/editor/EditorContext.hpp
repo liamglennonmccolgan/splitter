@@ -51,6 +51,27 @@ struct BrushState {
     float levelHeight = 0.0f;
 };
 
+/// The Effect panel and what it shows in the scene view (EffectPanel.cpp).
+struct EffectView {
+    std::string path; ///< the open *.particles.json, or empty
+    bool open = false;
+    /// Frames left in which to bring the panel to the front: a new window takes
+    /// a few to find its place among the tabs.
+    int focus = 0;
+    /// Play a copy in the scene view, which no entity stands for. Its place and
+    /// speed are in `preview`.
+    bool showCopy = false;
+    ParticlePreview preview;
+
+    // The New Particle Effect popup
+    bool openNew = false;
+    std::string copyFrom; ///< make a copy of this effect rather than of a preset
+    int preset = 0;
+    bool addToScene = true;
+    /// Give it to this emitter instead of a new entity.
+    Entity forEmitter;
+};
+
 /// Log lines for the Console panel. Filled from any thread.
 class ConsoleBuffer {
 public:
@@ -112,6 +133,7 @@ struct Context {
     float snapScale = 0.1f;
     bool gizmoActive = false;
     BrushState brush;
+    EffectView effect;
 
     // Panels
     bool showHierarchy = true;
@@ -153,6 +175,13 @@ struct Context {
     /// Tests a ray against the triangles an entity draws.
     [[nodiscard]] ExactPick exactPick() const;
 
+    /// Opens a particle effect in the Effect panel. It plays wherever the scene
+    /// has it, or else as a copy in front of the camera.
+    void openEffect(const std::string& path);
+    /// Asks for the file of a new effect.
+    void requestNewEffect(const std::string& copyFrom = {}, Entity forEmitter = kNullEntity);
+    /// The point in the middle of the scene view that new things are put at.
+    [[nodiscard]] Vec3 viewFocus() const;
     /// Opens a scene, asking first if there are unsaved changes.
     void requestOpen(const std::string& path);
     void saveOrAsk();
@@ -197,7 +226,34 @@ void drawBrushInspector(Context& ctx);
 /// Where the mouse points on a terrain, if it does.
 std::optional<Vec3> groundUnderMouse(Context& ctx);
 
+// Particle effects (EffectPanel.cpp).
+bool isEffect(std::string_view path);
+void drawEffectPanel(Context& ctx);
+/// Outlines where the selected emitter and the copy emit from.
+void drawEffectShapes(Context& ctx, ImDrawList* draw);
+/// Moves or turns the copy while no entity is selected. True while dragged.
+bool effectGizmo(Context& ctx, const float* snap);
+/// Points the camera at the copy, or at an entity that plays the open effect.
+void frameEffect(Context& ctx);
+/// The inspector's buttons above a ParticleEmitter's fields.
+void drawEmitterInspector(Context& ctx, Entity entity);
+/// The New Particle Effect popup's choices, and what its button does.
+void drawNewEffectChoices(Context& ctx);
+bool createNewEffect(Context& ctx, const std::string& path, std::string* error);
+
+/// A line between two points of the world in the scene view, cut off at the camera.
+void drawWorldLine(Context& ctx, ImDrawList* draw, Vec3 a, Vec3 b, ImU32 color, float thickness);
+
+// Curves over a particle's life (CurveWidgets.cpp). Click to add a key, drag to
+// move it, right-click to remove it. They return true while the value changes
+// and set `committed` when an edit finishes, as drawField does.
+bool drawCurve(const char* label, ParticleCurve<float>& curve, bool& committed);
+bool drawGradient(const char* label, ParticleCurve<Color>& curve, bool& committed);
+
 void handleShortcuts(Context& ctx);
+
+/// Accepts an asset path dropped from the Assets panel onto the last item.
+bool acceptAssetDrop(std::string& value);
 
 /// Editors for one reflected field. Returns true while the value changes;
 /// sets `committed` when an edit finishes (the moment to record undo).

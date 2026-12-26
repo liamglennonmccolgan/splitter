@@ -1,6 +1,6 @@
 // The Assets panel: the game's asset folder as a tree. Drag a file onto an
-// inspector field or into the scene view; double-click a scene to open it,
-// or any other file to open it in its usual program.
+// inspector field or into the scene view; double-click a scene or a particle
+// effect to open it, or any other file to open it in its usual program.
 #include "editor/EditorContext.hpp"
 #include "splitter/runtime/Game.hpp"
 
@@ -105,6 +105,8 @@ void drawEntry(Context& ctx, const AssetEntry& entry) {
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         if (isScene(ctx, entry.path)) {
             ctx.requestOpen(entry.path);
+        } else if (isEffect(entry.path)) {
+            ctx.openEffect(entry.path);
         } else {
             openExternally(ctx, entry.path);
         }
@@ -118,6 +120,9 @@ void drawEntry(Context& ctx, const AssetEntry& entry) {
     if (ImGui::BeginPopupContextItem()) {
         if (isScene(ctx, entry.path) && ImGui::MenuItem("Open Scene")) {
             ctx.requestOpen(entry.path);
+        }
+        if (isEffect(entry.path) && ImGui::MenuItem("Edit Effect")) {
+            ctx.openEffect(entry.path);
         }
         if (ImGui::MenuItem("Open With System")) {
             openExternally(ctx, entry.path);

@@ -8,8 +8,10 @@
 // the world can express, from any panel or tool, is undoable without
 // per-command code.
 
+#include "splitter/assets/AssetManager.hpp"
 #include "splitter/core/Math3D.hpp"
 #include "splitter/ecs/Entity.hpp"
+#include "splitter/render/Particles.hpp"
 #include "splitter/terrain/TerrainData.hpp"
 
 #include <cstddef>
@@ -42,6 +44,14 @@ struct ScatterSettings {
     float maxSlope = degreesToRadians(45.0f);
 };
 
+/// A particle effect to start a new one from.
+struct ParticleEffectPreset {
+    std::string name;
+    ParticleEffect effect;
+};
+/// The starting points the editor offers, the plainest first.
+const std::vector<ParticleEffectPreset>& particleEffectPresets();
+
 class EditorState {
 public:
     /// Edit: the simulation is paused and changes are saved with the scene.
@@ -50,6 +60,9 @@ public:
     enum class Mode { Edit, Play, Pause };
 
     explicit EditorState(Game& game);
+    ~EditorState();
+    EditorState(const EditorState&) = delete;
+    EditorState& operator=(const EditorState&) = delete;
 
     // --- Play mode --------------------------------------------------------------------
     [[nodiscard]] Mode mode() const { return m_mode; }
@@ -119,6 +132,24 @@ public:
     /// The entity scatter() keeps a prefab's copies under, or kNullEntity.
     [[nodiscard]] Entity scatterGroup(std::string_view prefab) const;
 
+    // --- Particle effects -------------------------------------------------------------
+    /// The effect in a *.particles.json file as edited so far, or nullptr if it
+    /// cannot be read.
+    [[nodiscard]] std::shared_ptr<const ParticleEffect> effect(std::string_view assetPath) const;
+    /// Changes an effect in memory, everywhere it plays. Call commit() when the
+    /// edit ends; save() or saveEffects() writes it. Unlike the scene, an effect
+    /// can be changed in play mode and stays changed: Stop makes that one undo step.
+    bool editEffect(std::string_view assetPath, const std::function<void(ParticleEffect&)>& change);
+    /// Writes a new effect file. False if there is one already or it cannot be written.
+    bool createEffect(std::string_view assetPath, const ParticleEffect& effect,
+                      std::string* error = nullptr);
+    /// Adds an entity that plays an effect (see createEntity).
+    Entity createEmitter(std::string_view effectPath, Vec3 position = {});
+    /// Whether an effect differs from its file.
+    [[nodiscard]] bool effectDirty(std::string_view assetPath) const;
+    /// Writes the effects that changed, and nothing else. Works in play mode too.
+    bool saveEffects(std::string* error = nullptr);
+
     // --- Editing ----------------------------------------------------------------------
     /// A new entity named after `baseName` (made unique), with a Transform2D or
     /// Transform3D to match the game, at `position`. With a `parent`, it is
@@ -152,9 +183,9 @@ public:
     // --- Scene files ------------------------------------------------------------------
     /// The open scene's asset path (empty if none).
     [[nodiscard]] const std::string& scenePath() const;
-    /// True when the committed scene, or a terrain, differs from its file on disk.
+    /// True when the committed scene, a terrain, or an effect differs from its file on disk.
     [[nodiscard]] bool dirty() const;
-    /// Writes the scene to its file in canonical JSON, and the terrains that changed.
+    /// Writes the scene to its file in canonical JSON, and the terrains and effects that changed.
     bool save(std::string* error = nullptr);
     /// Writes the scene to a new asset path and makes it the open scene.
     bool saveAs(std::string_view assetPath, std::string* error = nullptr);
@@ -182,10 +213,13 @@ private:
     /// Terrain files changed in the editor so far, by path. Copies share what is
     /// the same, so keeping one per undo step is cheap.
     using Terrains = std::map<std::string, TerrainData, std::less<>>;
+    /// The text of the particle effects changed in the editor so far, by path.
+    using Effects = std::map<std::string, std::string, std::less<>>;
     struct Record {
         std::string json;
         std::optional<std::size_t> selection;
         Terrains terrains;
+        Effects effects;
     };
     /// Loads JSON the editor produced and selects the entity at its selection.
     bool restore(const Record& record);
@@ -194,6 +228,15 @@ private:
     /// Starts keeping undo steps for a terrain file, from its contents now.
     void trackTerrain(const std::string& path);
     bool saveTerrains(std::string* error);
+    /// The tracked effects as they are now.
+    [[nodiscard]] Effects currentEffects() const;
+    /// Starts keeping undo steps for an effect file. False if it cannot be read.
+    bool trackEffect(const std::string& path);
+    /// Plays the effects as an undo step has them.
+    void useEffects(const Effects& effects);
+    /// Another program changed the file of a tracked effect.
+    void onEffectFile(const std::string& path);
+    void forgetEffects();
 
     Game& m_game;
     Mode m_mode = Mode::Edit;
@@ -210,6 +253,9 @@ private:
     std::string m_saved;
     Terrains m_committedTerrains;
     Terrains m_savedTerrains;
+    Effects m_committedEffects;
+    Effects m_savedEffects;
+    std::vector<AssetManager::WatchId> m_effectWatches;
     std::minstd_rand m_random;
     std::string m_playSnapshot;
     std::optional<std::size_t> m_playSelection;

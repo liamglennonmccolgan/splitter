@@ -9,7 +9,6 @@
 #include "splitter/render/RenderSystem3D.hpp"
 #include "splitter/render/Renderer2D.hpp"
 #include "splitter/render/Texture.hpp"
-#include "json/Json.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -17,397 +16,6 @@
 #include <limits>
 
 namespace splitter {
-
-// --- Parsing -----------------------------------------------------------------------------
-
-namespace {
-
-class EffectParser {
-public:
-    explicit EffectParser(std::string* error) : m_error(error) {}
-
-    std::optional<ParticleEffect> parse(std::string_view text) {
-        std::string parseError;
-        const auto root = json::parse(text, &parseError);
-        if (!root) {
-            return fail(parseError);
-        }
-        if (!root->is_object()) {
-            return fail("a particle effect is a JSON object");
-        }
-        const json::Value& j = *root;
-        ParticleEffect e;
-        bool ok = true;
-        ok = ok && boolean(j, "localSpace", e.localSpace);
-        double maxParticles = static_cast<double>(e.maxParticles);
-        ok = ok && number(j, "maxParticles", maxParticles);
-        e.maxParticles = static_cast<std::size_t>(
-            std::clamp(maxParticles, 1.0, static_cast<double>(ParticleEffect::kMaxGpuParticles)));
-        double fallback = static_cast<double>(e.fallbackParticles);
-        ok = ok && number(j, "fallbackParticles", fallback);
-        e.fallbackParticles = static_cast<std::size_t>(
-            std::clamp(fallback, 0.0, static_cast<double>(ParticleEffect::kMaxCpuParticles)));
-        ok = ok && number(j, "duration", e.duration);
-        ok = ok && boolean(j, "loop", e.loop);
-        // An effect made of bursts emits nothing else unless it also names a rate.
-        if (j.contains("bursts") && !j.contains("rate")) {
-            e.rate = 0.0f;
-        }
-        ok = ok && number(j, "rate", e.rate);
-        ok = ok && number(j, "rateOverDistance", e.rateOverDistance);
-        ok = ok && range(j, "lifetime", e.lifetime);
-        ok = ok && range(j, "speed", e.speed);
-        ok = ok && range(j, "size", e.size);
-        ok = ok && range(j, "rotation", e.rotation);
-        ok = ok && range(j, "spin", e.spin);
-        ok = ok && number(j, "randomDirection", e.randomDirection);
-        ok = ok && number(j, "inheritVelocity", e.inheritVelocity);
-        ok = ok && vec3(j, "gravity", e.gravity);
-        ok = ok && number(j, "drag", e.drag);
-        ok = ok && colorCurve(j, "color", e.color);
-        ok = ok && floatCurve(j, "sizeOverLife", e.sizeScale);
-        ok = ok && floatCurve(j, "speedOverLife", e.speedScale);
-        ok = ok && color(j, "tint", e.tint);
-        ok = ok && number(j, "emissive", e.emissive);
-        ok = ok && number(j, "lighting", e.lighting);
-        ok = ok && number(j, "softness", e.softness);
-        ok = ok && string(j, "texture", e.texture);
-        ok = ok && integer(j, "columns", e.columns);
-        ok = ok && integer(j, "rows", e.rows);
-        ok = ok && number(j, "frameRate", e.frameRate);
-        ok = ok && boolean(j, "randomFrame", e.randomFrame);
-        ok = ok && number(j, "stretch", e.stretch);
-        ok = ok && integer(j, "layer", e.layer);
-        if (!ok) {
-            return std::nullopt;
-        }
-        e.duration = std::max(e.duration, 0.01f);
-        e.columns = std::max(e.columns, 1);
-        e.rows = std::max(e.rows, 1);
-        e.randomDirection = std::clamp(e.randomDirection, 0.0f, 1.0f);
-        e.drag = std::max(e.drag, 0.0f);
-        e.lighting = std::clamp(e.lighting, 0.0f, 1.0f);
-        e.softness = std::max(e.softness, 0.0f);
-        if (const auto it = j.find("simulation"); it != j.end()) {
-            if (*it == "auto") {
-                e.simulation = ParticleEffect::Simulation::Auto;
-            } else if (*it == "cpu") {
-                e.simulation = ParticleEffect::Simulation::Cpu;
-            } else if (*it == "gpu") {
-                e.simulation = ParticleEffect::Simulation::Gpu;
-            } else {
-                return fail("'simulation' must be \"auto\", \"cpu\", or \"gpu\"");
-            }
-        }
-        if (const auto it = j.find("blend"); it != j.end()) {
-            if (*it == "alpha") {
-                e.blend = ParticleEffect::Blend::Alpha;
-            } else if (*it == "additive") {
-                e.blend = ParticleEffect::Blend::Additive;
-            } else {
-                return fail("'blend' must be \"alpha\" or \"additive\"");
-            }
-        }
-        if (const auto it = j.find("align"); it != j.end()) {
-            if (*it == "camera") {
-                e.align = ParticleEffect::Align::Camera;
-            } else if (*it == "velocity") {
-                e.align = ParticleEffect::Align::Velocity;
-            } else {
-                return fail("'align' must be \"camera\" or \"velocity\"");
-            }
-        }
-        if (const auto it = j.find("bursts"); it != j.end()) {
-            if (!it->is_array()) {
-                return fail("'bursts' must be a list of {\"time\", \"count\"}");
-            }
-            for (const auto& b : *it) {
-                if (!b.is_object()) {
-                    return fail("each burst is an object such as {\"time\": 0, \"count\": 20}");
-                }
-                ParticleEffect::Burst burst;
-                if (!number(b, "time", burst.time) || !integer(b, "count", burst.count) ||
-                    !integer(b, "cycles", burst.cycles) || !number(b, "interval", burst.interval)) {
-                    return std::nullopt;
-                }
-                burst.count = std::max(burst.count, 0);
-                burst.cycles = std::max(burst.cycles, 0);
-                burst.interval = std::max(burst.interval, 0.01f);
-                e.bursts.push_back(burst);
-            }
-        }
-        if (const auto it = j.find("shape"); it != j.end()) {
-            if (!parseShape(*it, e)) {
-                return std::nullopt;
-            }
-        }
-        if (const auto it = j.find("collision"); it != j.end()) {
-            if (!parseCollision(*it, e)) {
-                return std::nullopt;
-            }
-        }
-        return e;
-    }
-
-private:
-    std::nullopt_t fail(const std::string& message) {
-        if (m_error != nullptr) {
-            *m_error = message;
-        }
-        return std::nullopt;
-    }
-
-    bool bad(const std::string& message) {
-        fail(message);
-        return false;
-    }
-
-    template <typename T> bool number(const json::Value& j, const char* key, T& out) {
-        const auto it = j.find(key);
-        if (it == j.end()) {
-            return true;
-        }
-        if (!it->is_number()) {
-            return bad(std::string("'") + key + "' must be a number");
-        }
-        out = it->get<T>();
-        return true;
-    }
-
-    bool integer(const json::Value& j, const char* key, int& out) {
-        double value = out;
-        if (!number(j, key, value)) {
-            return false;
-        }
-        out = static_cast<int>(std::lround(value));
-        return true;
-    }
-
-    bool boolean(const json::Value& j, const char* key, bool& out) {
-        const auto it = j.find(key);
-        if (it == j.end()) {
-            return true;
-        }
-        if (!it->is_boolean()) {
-            return bad(std::string("'") + key + "' must be true or false");
-        }
-        out = it->get<bool>();
-        return true;
-    }
-
-    bool string(const json::Value& j, const char* key, std::string& out) {
-        const auto it = j.find(key);
-        if (it == j.end()) {
-            return true;
-        }
-        if (!it->is_string()) {
-            return bad(std::string("'") + key + "' must be a string");
-        }
-        out = it->get<std::string>();
-        return true;
-    }
-
-    bool range(const json::Value& j, const char* key, ParticleRange& out) {
-        const auto it = j.find(key);
-        if (it == j.end()) {
-            return true;
-        }
-        if (it->is_number()) {
-            out.min = out.max = it->get<float>();
-            return true;
-        }
-        if (it->is_array() && it->size() == 2 && (*it)[0].is_number() && (*it)[1].is_number()) {
-            out.min = (*it)[0].get<float>();
-            out.max = (*it)[1].get<float>();
-            return true;
-        }
-        return bad(std::string("'") + key + "' must be a number or [min, max]");
-    }
-
-    bool vec3(const json::Value& j, const char* key, Vec3& out) {
-        const auto it = j.find(key);
-        if (it == j.end()) {
-            return true;
-        }
-        return vec3Value(*it, key, out);
-    }
-
-    bool vec3Value(const json::Value& v, const char* key, Vec3& out) {
-        if (!v.is_object()) {
-            return bad(std::string("'") + key + "' must be {\"x\", \"y\", \"z\"}");
-        }
-        for (auto [name, field] : {std::pair{"x", &out.x}, {"y", &out.y}, {"z", &out.z}}) {
-            if (const auto c = v.find(name); c != v.end()) {
-                if (!c->is_number()) {
-                    return bad(std::string("'") + key + "." + name + "' must be a number");
-                }
-                *field = c->get<float>();
-            }
-        }
-        return true;
-    }
-
-    static int hexDigit(char c) {
-        if (c >= '0' && c <= '9') {
-            return c - '0';
-        }
-        if (c >= 'a' && c <= 'f') {
-            return c - 'a' + 10;
-        }
-        if (c >= 'A' && c <= 'F') {
-            return c - 'A' + 10;
-        }
-        return -1;
-    }
-
-    bool colorValue(const json::Value& v, const char* key, Color& out) {
-        if (v.is_string()) {
-            const std::string text = v.get<std::string>();
-            if ((text.size() == 7 || text.size() == 9) && text[0] == '#') {
-                float channels[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-                for (std::size_t i = 0; i + 1 < text.size(); i += 2) {
-                    const int hi = hexDigit(text[i + 1]);
-                    const int lo = hexDigit(text[i + 2]);
-                    if (hi < 0 || lo < 0) {
-                        return bad(std::string("'") + key + "': bad hex color '" + text + "'");
-                    }
-                    channels[i / 2] = static_cast<float>(hi * 16 + lo) / 255.0f;
-                }
-                out = {channels[0], channels[1], channels[2], channels[3]};
-                return true;
-            }
-            return bad(std::string("'") + key + "': colors are \"#rrggbb\" or \"#rrggbbaa\"");
-        }
-        if (v.is_object()) {
-            for (auto [name, field] :
-                 {std::pair{"r", &out.r}, {"g", &out.g}, {"b", &out.b}, {"a", &out.a}}) {
-                if (const auto c = v.find(name); c != v.end()) {
-                    if (!c->is_number()) {
-                        return bad(std::string("'") + key + "." + name + "' must be a number");
-                    }
-                    *field = c->get<float>();
-                }
-            }
-            return true;
-        }
-        return bad(std::string("'") + key + "' must be a color");
-    }
-
-    bool color(const json::Value& j, const char* key, Color& out) {
-        const auto it = j.find(key);
-        return it == j.end() || colorValue(*it, key, out);
-    }
-
-    /// A list of values spread evenly over life, or of {"t", "value"} keys.
-    template <typename T, typename ReadValue>
-    bool curve(const json::Value& j, const char* key, ParticleCurve<T>& out, ReadValue read) {
-        const auto it = j.find(key);
-        if (it == j.end()) {
-            return true;
-        }
-        if (!it->is_array()) {
-            T value{};
-            if (!read(*it, value)) {
-                return false;
-            }
-            out.keys = {{0.0f, value}};
-            return true;
-        }
-        const std::size_t n = it->size();
-        for (std::size_t i = 0; i < n; ++i) {
-            const json::Value& entry = (*it)[i];
-            typename ParticleCurve<T>::Key k;
-            k.t = n > 1 ? static_cast<float>(i) / static_cast<float>(n - 1) : 0.0f;
-            if (entry.is_object() && entry.contains("t")) {
-                if (!entry["t"].is_number() || !entry.contains("value")) {
-                    return bad(std::string("'") + key + "' keys are {\"t\": 0..1, \"value\": ...}");
-                }
-                k.t = entry["t"].get<float>();
-                if (!read(entry["value"], k.value)) {
-                    return false;
-                }
-            } else if (!read(entry, k.value)) {
-                return false;
-            }
-            out.keys.push_back(k);
-        }
-        std::stable_sort(out.keys.begin(), out.keys.end(),
-                         [](const auto& a, const auto& b) { return a.t < b.t; });
-        return true;
-    }
-
-    bool colorCurve(const json::Value& j, const char* key, ParticleCurve<Color>& out) {
-        return curve(j, key, out,
-                     [&](const json::Value& v, Color& c) { return colorValue(v, key, c); });
-    }
-
-    bool floatCurve(const json::Value& j, const char* key, ParticleCurve<float>& out) {
-        return curve(j, key, out, [&](const json::Value& v, float& f) {
-            if (!v.is_number()) {
-                return bad(std::string("'") + key + "' values must be numbers");
-            }
-            f = v.get<float>();
-            return true;
-        });
-    }
-
-    bool parseShape(const json::Value& s, ParticleEffect& e) {
-        if (!s.is_object()) {
-            return bad("'shape' must be an object such as {\"type\": \"cone\", \"angle\": 20}");
-        }
-        if (const auto it = s.find("type"); it != s.end()) {
-            static const std::pair<const char*, ParticleEffect::Shape> kShapes[] = {
-                {"point", ParticleEffect::Shape::Point},
-                {"sphere", ParticleEffect::Shape::Sphere},
-                {"hemisphere", ParticleEffect::Shape::Hemisphere},
-                {"cone", ParticleEffect::Shape::Cone},
-                {"box", ParticleEffect::Shape::Box},
-                {"circle", ParticleEffect::Shape::Circle},
-                {"line", ParticleEffect::Shape::Line},
-            };
-            bool found = false;
-            for (const auto& [name, shape] : kShapes) {
-                if (*it == name) {
-                    e.shape = shape;
-                    found = true;
-                }
-            }
-            if (!found) {
-                return bad("shape 'type' must be point, sphere, hemisphere, cone, box, circle, "
-                           "or line");
-            }
-        }
-        return number(s, "radius", e.radius) && number(s, "angle", e.angle) &&
-               vec3(s, "size", e.boxSize) && boolean(s, "surface", e.fromSurface);
-    }
-
-    bool parseCollision(const json::Value& c, ParticleEffect& e) {
-        if (!c.is_object()) {
-            return bad("'collision' must be an object such as {\"mode\": \"world\"}");
-        }
-        if (const auto it = c.find("mode"); it != c.end()) {
-            if (*it == "none") {
-                e.collision = ParticleEffect::Collision::None;
-            } else if (*it == "plane") {
-                e.collision = ParticleEffect::Collision::Plane;
-            } else if (*it == "world") {
-                e.collision = ParticleEffect::Collision::World;
-            } else {
-                return bad("collision 'mode' must be none, plane, or world");
-            }
-        }
-        return number(c, "height", e.planeHeight) && number(c, "bounce", e.bounce) &&
-               number(c, "friction", e.friction) && boolean(c, "die", e.dieOnCollision);
-    }
-
-    std::string* m_error;
-};
-
-} // namespace
-
-std::optional<ParticleEffect> parseParticleEffect(std::string_view text, std::string* error) {
-    return EffectParser(error).parse(text);
-}
 
 void registerParticleComponents(ComponentRegistry& registry) {
     registry.add<ParticleEmitter>("ParticleEmitter")
@@ -439,21 +47,6 @@ std::vector<std::uint8_t> particleDotPixels(int size) {
     }
     return rgba;
 }
-
-// --- Simulation --------------------------------------------------------------------------
-
-namespace {
-
-struct Particle {
-    Vec3 position;
-    Vec3 velocity;
-    float age = 0.0f;
-    float lifetime = 1.0f;
-    float size = 0.1f;
-    float rotation = 0.0f;
-    float spin = 0.0f;
-    int frame = 0;
-};
 
 float evaluate(const ParticleCurve<float>& curve, float t, float fallback) {
     const auto& k = curve.keys;
@@ -493,10 +86,10 @@ Color evaluate(const ParticleCurve<Color>& curve, float t) {
     return k.back().value;
 }
 
-/// How many particles of an effect are alive at once when it runs steadily.
-float steadyCount(const ParticleEffect& e, float rateScale) {
+float steadyParticleCount(const ParticleEffect& e, float rateScale) {
     const float lifetime = std::max({e.lifetime.min, e.lifetime.max, 0.001f});
-    float count = std::max(e.rate * rateScale, 0.0f) * lifetime;
+    const float emitting = e.loop ? lifetime : std::min(lifetime, e.duration);
+    float count = std::max(e.rate * rateScale, 0.0f) * emitting;
     for (const ParticleEffect::Burst& b : e.bursts) {
         const float cycle = e.loop ? std::min(e.duration, lifetime) : lifetime;
         const float fires = std::min(std::ceil(cycle / b.interval),
@@ -505,8 +98,23 @@ float steadyCount(const ParticleEffect& e, float rateScale) {
         const float cycles = e.loop ? std::ceil(lifetime / e.duration) : 1.0f;
         count += static_cast<float>(b.count) * std::max(fires, 1.0f) * cycles;
     }
-    return std::min(count, static_cast<float>(e.maxParticles));
+    return count;
 }
+
+// --- Simulation --------------------------------------------------------------------------
+
+namespace {
+
+struct Particle {
+    Vec3 position;
+    Vec3 velocity;
+    float age = 0.0f;
+    float lifetime = 1.0f;
+    float size = 0.1f;
+    float rotation = 0.0f;
+    float spin = 0.0f;
+    int frame = 0;
+};
 
 /// Keeps count of particles that only the GPU sees, from when they were born and
 /// how long they may live.
@@ -995,6 +603,9 @@ std::shared_ptr<const ParticleEffect> ParticleSystem::effect(std::string_view pa
     if (path.empty()) {
         return nullptr;
     }
+    if (const auto held = m_held.find(path); held != m_held.end()) {
+        return held->second;
+    }
     const auto* loaded = m_effects->get(path);
     return loaded != nullptr ? *loaded : nullptr;
 }
@@ -1043,7 +654,7 @@ ParticleSystem::Run* ParticleSystem::runFor(World& world, Entity entity,
     }
     run.twoD = twoD;
     run.rateScale = emitter.rateScale;
-    setEffect(run, current);
+    useEffect(run, current);
     if (emitter.playing && !run.playing) {
         run.time = 0.0f; // play() restarts a finished one-shot
     }
@@ -1054,22 +665,27 @@ ParticleSystem::Run* ParticleSystem::runFor(World& world, Entity entity,
     return &run;
 }
 
-void ParticleSystem::setEffect(Run& run, std::shared_ptr<const ParticleEffect> effect) {
+bool ParticleSystem::usesGpu(const ParticleEffect& e, bool twoD) const {
     using Simulation = ParticleEffect::Simulation;
+    const bool world = e.collision == ParticleEffect::Collision::World;
+    const bool wanted =
+        e.simulation == Simulation::Gpu || (e.simulation == Simulation::Auto && !world &&
+                                            e.maxParticles > ParticleEffect::kAutoGpuParticles);
+    // 2D has no depth buffer to collide with.
+    return wanted && !(world && twoD) && m_gpuSupport && m_gpuSupport(twoD);
+}
+
+void ParticleSystem::useEffect(Run& run, std::shared_ptr<const ParticleEffect> effect) {
     run.effect = std::move(effect);
     std::uint32_t capacity = 0;
     run.share = 1.0f;
     if (run.effect) {
         const ParticleEffect& e = *run.effect;
-        const bool world = e.collision == ParticleEffect::Collision::World;
-        const bool wanted =
-            e.simulation == Simulation::Gpu || (e.simulation == Simulation::Auto && !world &&
-                                                e.maxParticles > ParticleEffect::kAutoGpuParticles);
-        // 2D has no depth buffer to collide with.
-        if (wanted && !(world && run.twoD) && m_gpuSupport && m_gpuSupport(run.twoD)) {
+        if (usesGpu(e, run.twoD)) {
             capacity = static_cast<std::uint32_t>(e.maxParticles);
-        } else if (e.simulation == Simulation::Gpu) {
-            const float steady = steadyCount(e, run.rateScale);
+        } else if (e.simulation == ParticleEffect::Simulation::Gpu) {
+            const float steady =
+                std::min(steadyParticleCount(e, run.rateScale), static_cast<float>(e.maxParticles));
             const auto most = static_cast<float>(e.fallbackParticles);
             run.share = steady > most ? most / steady : 1.0f;
         }
@@ -1120,7 +736,107 @@ std::vector<Entity> ParticleSystem::step(World& world, float dt) {
     }
     std::erase_if(m_free,
                   [](const std::unique_ptr<Run>& run) { return run->finished() && run->empty(); });
+    stepPreview(dt);
     return done;
+}
+
+// --- For tools ---------------------------------------------------------------------------
+
+void ParticleSystem::setEffect(std::string_view path, ParticleEffect effect) {
+    clampParticleEffect(effect);
+    m_held.insert_or_assign(std::string(path),
+                            std::make_shared<const ParticleEffect>(std::move(effect)));
+}
+
+void ParticleSystem::restart(Entity emitter) {
+    if (const auto it = m_runs.find(emitter.toBits()); it != m_runs.end()) {
+        it->second->time = 0.0f;
+    }
+}
+
+bool ParticleSystem::finished(Entity emitter) const {
+    const auto it = m_runs.find(emitter.toBits());
+    return it != m_runs.end() && it->second->finished() && it->second->empty();
+}
+
+void ParticleSystem::setPreview(std::optional<ParticlePreview> preview) {
+    if (!preview || !m_preview || preview->effect != m_preview->effect ||
+        preview->twoD != m_preview->twoD) {
+        m_previewRun.reset();
+        m_previewClock = 0.0f;
+    }
+    m_preview = std::move(preview);
+}
+
+void ParticleSystem::restartPreview() {
+    m_previewRun.reset();
+    m_previewClock = 0.0f;
+}
+
+std::size_t ParticleSystem::previewCount() const {
+    return m_previewRun ? m_previewRun->count() : 0;
+}
+
+Mat4 ParticleSystem::previewTransform() const {
+    if (!m_preview) {
+        return Mat4::identity();
+    }
+    Vec3 position = m_preview->position;
+    if (m_preview->moveRadius > 0.0f) {
+        const float angle = m_previewClock * m_preview->moveSpeed / m_preview->moveRadius;
+        const float x = std::cos(angle) * m_preview->moveRadius;
+        const float y = std::sin(angle) * m_preview->moveRadius;
+        position += m_preview->twoD ? Vec3{x, y, 0.0f} : Vec3{x, 0.0f, y};
+    }
+    return Mat4::trs(position, m_preview->rotation, {1.0f, 1.0f, 1.0f});
+}
+
+void ParticleSystem::stepPreview(float dt) {
+    if (!m_preview) {
+        return;
+    }
+    auto current = effect(m_preview->effect);
+    if (!current) {
+        m_previewRun.reset();
+        return;
+    }
+    if (!m_previewRun) {
+        m_previewRun = std::make_unique<Run>();
+        m_previewRun->rng = 0x2545F491u; // the same every time, so that edits can be compared
+    }
+    Run& run = *m_previewRun;
+    dt *= std::max(m_preview->speed, 0.0f);
+    m_previewClock += dt;
+    run.twoD = m_preview->twoD;
+    run.playing = m_preview->playing;
+    run.layer = current->layer;
+    run.transform = previewTransform();
+    useEffect(run, std::move(current));
+    const Vec3 position{run.transform.at(0, 3), run.transform.at(1, 3), run.transform.at(2, 3)};
+    // Dragging it is not motion: only going around the circle is.
+    run.emitterVelocity = {};
+    if (m_preview->moveRadius > 0.0f && run.hasLast && dt > 0.0f) {
+        const Vec3 moved = position - run.lastPosition;
+        run.emitterVelocity = moved / dt;
+        if (run.playing) {
+            run.distanceAccumulator += length(moved) * run.effect->rateOverDistance;
+        }
+    }
+    run.lastPosition = position;
+    run.hasLast = m_preview->moveRadius > 0.0f;
+    run.advance(dt, m_collider);
+    if (run.finished() && run.empty()) {
+        run.time = 0.0f; // a one-shot goes again
+    }
+}
+
+bool ParticleSystem::needsCollider() const {
+    const auto asks = [](const std::unique_ptr<Run>& run) {
+        return run && run->effect && !run->storage && !run->effect->localSpace &&
+               run->effect->collision == ParticleEffect::Collision::World;
+    };
+    return asks(m_previewRun) || std::ranges::any_of(m_free, asks) ||
+           std::ranges::any_of(m_runs, [&](const auto& item) { return asks(item.second); });
 }
 
 void ParticleSystem::burst(World& world, Entity emitter, int count) {
@@ -1151,7 +867,7 @@ bool ParticleSystem::spawn(std::string_view path, Vec3 position, Quat rotation, 
         once->loop = false;
         loaded = std::move(once);
     }
-    setEffect(*run, std::move(loaded));
+    useEffect(*run, std::move(loaded));
     run->advance(1e-6f, m_collider); // fires bursts at time 0 now
     m_free.push_back(std::move(run));
     return true;
@@ -1247,6 +963,9 @@ void ParticleSystem::draw3D(Renderer3D& renderer, RenderAssets3D& assets) {
     for (const auto& run : m_free) {
         drawRun(*run);
     }
+    if (m_previewRun) {
+        drawRun(*m_previewRun);
+    }
 }
 
 void ParticleSystem::draw2D(Renderer2D& renderer, AssetCache<Texture>& textures) {
@@ -1311,6 +1030,9 @@ void ParticleSystem::draw2D(Renderer2D& renderer, AssetCache<Texture>& textures)
     }
     for (const auto& run : m_free) {
         drawRun(*run);
+    }
+    if (m_previewRun) {
+        drawRun(*m_previewRun);
     }
 }
 

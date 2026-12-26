@@ -15,8 +15,8 @@ gaps to the implementer's discretion.
 3. Rendering quality (MSAA, soft and lit particles, terrain textures on cliffs): done.
 4. Faster scripting (number lists and tables passed straight between Lua and C++, and less
    work around each script call; see [Scripting](ARCHITECTURE.md#scripting)): done.
-5. Particle effects editor. **Next.**
-6. Localization.
+5. Particle effects editor (the Effect panel; see [Editor](ARCHITECTURE.md#editor)): done.
+6. Localization. **Next.**
 7. Android, then iOS.
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
@@ -215,8 +215,8 @@ Known flagged gaps left by step 5, any of which he might ask for:
   no spray, and the web and software renderers show liquids as an even color.
 - Lighting: software and web paths get tonemapping, spot lights and sky
   light only (no point or spot shadows, bloom, SSAO).
-- Particles: no sub-emitters or trails, no editor panel
-  for effects. On the GPU, world collisions hit only what the camera sees, and 2D ones
+- Particles: no sub-emitters or trails. The Effect panel edits one effect at a time, and an
+  edit drops comments from its file. On the GPU, world collisions hit only what the camera sees, and 2D ones
   stay on the CPU; the web has no GPU simulation. Speed on a real GPU, and
   Direct3D 12 and Metal in a window, are unverified.
 - Networking assumes trusted peers with matching assets. There is no built-in
