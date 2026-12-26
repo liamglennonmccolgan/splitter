@@ -20,6 +20,7 @@ add_executable(splitter_tests
     ui/test_ui.cpp
     render/test_mesh.cpp
     render/test_compressed_textures.cpp
+    render/test_draw_list.cpp
     render/test_renderer3d.cpp
     render/test_animation.cpp
     render/test_animation_graph.cpp
@@ -68,6 +69,7 @@ add_executable(splitter_tests
     apps/test_crpg_sample.cpp
     apps/test_fluids_sample.cpp
     apps/test_rts_sample.cpp
+    apps/test_stress_scenes.cpp
 )
 
 target_link_libraries(splitter_tests PRIVATE Splitter::Engine doctest::doctest nlohmann_json::nlohmann_json)
@@ -143,6 +145,12 @@ if(SPLITTER_BUILD_APPS)
     add_test(NAME rts_headless_smoke
              COMMAND splitter_rts --headless --frames 120
              WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_rts>)
+    if(TARGET splitter_stress)
+        foreach(scene battle horde demolition city flood storm swarm)
+            add_test(NAME stress_${scene}_headless_smoke
+                     COMMAND splitter_stress --scene ${scene} --scale 0.1 --headless --frames 60)
+        endforeach()
+    endif()
     if(TARGET splitter_editor_app)
         add_test(NAME editor_headless_smoke
                  COMMAND splitter_editor_app --headless --frames 120 --select hero)

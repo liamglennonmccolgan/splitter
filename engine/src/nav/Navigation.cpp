@@ -1,5 +1,6 @@
 #include "splitter/nav/Navigation.hpp"
 
+#include "nav/Crowd.hpp"
 #include "nav/NavMesh.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
@@ -7,13 +8,11 @@
 #include "splitter/ecs/World.hpp"
 #include "splitter/physics/Physics.hpp"
 
-#include <DetourCommon.h>
-#include <DetourCrowd.h>
-
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <unordered_map>
-#include <unordered_set>
+#include <vector>
 
 namespace splitter {
 
@@ -46,10 +45,8 @@ void registerNavComponents(ComponentRegistry& registry) {
 
 namespace {
 
+using nav::Crowd;
 using nav::flatDistance;
-using nav::kMaxPath;
-using nav::kSnapSideways;
-using nav::toVec3;
 
 /// An agent moved by something else farther than this is placed again
 /// instead of sliding its path along.
@@ -61,8 +58,14 @@ constexpr float kReplanInterval = 0.25f;
 constexpr float kProgress = 0.05f;
 constexpr float kStuckTime = 1.0f;
 
+/// Orders planned in one step. An army sent off at once would otherwise hold up the game;
+/// this way its last soldiers start a few steps after the first.
+constexpr std::size_t kPlansPerStep = 128;
+
 struct AgentRecord {
     int index = -1;
+    std::uint64_t seen = 0; // the last step that found the agent in the world
+    bool waiting = false;   // for its order to be planned
     Vec3 lastWritten;
     Vec3 lastDestination;
     bool lastMoving = false;
@@ -80,130 +83,90 @@ struct AgentRecord {
     bool avoidOthers = true;
 };
 
-struct CrowdDeleter {
-    void operator()(dtCrowd* p) const { dtFreeCrowd(p); }
-};
-
 } // namespace
 
 struct NavWorld::Impl {
     nav::NavMesh mesh;
-    std::unique_ptr<dtCrowd, CrowdDeleter> crowd;
-    int crowdCapacity = 0;
-    float crowdRadius = 0.0f;
+    std::unique_ptr<Crowd> crowd;
     int crowdGeneration = -1;
+    float crowdRadius = 0.0f;
     std::unordered_map<std::uint64_t, AgentRecord> agents;
+    std::uint64_t steps = 0;
+    /// Agents whose orders are still to be planned, the longest waiting first.
+    std::vector<Entity> waiting;
 
     void clear() {
         crowd.reset();
-        crowdCapacity = 0;
         crowdRadius = 0.0f;
         agents.clear();
+        waiting.clear();
         mesh.clear();
     }
 
     // --- Agents ---------------------------------------------------------------------------
 
-    void ensureCrowd(int wantedAgents, float wantedRadius) {
+    void ensureCrowd(float wantedRadius) {
         if (mesh.detour() == nullptr) {
             return;
         }
-        if (crowd && crowdGeneration == mesh.generation() && wantedAgents <= crowdCapacity &&
-            wantedRadius <= crowdRadius) {
-            return;
+        if (!crowd || crowdGeneration != mesh.generation() || wantedRadius > crowdRadius) {
+            crowdRadius = std::max(wantedRadius, crowdRadius);
+            crowd = std::make_unique<Crowd>(mesh.detour(), mesh.filter(), crowdRadius);
+            crowdGeneration = mesh.generation();
+            for (auto& [id, agent] : agents) {
+                agent.index = -1; // placed again in step()
+            }
         }
-        if (wantedAgents > crowdCapacity) {
-            crowdCapacity = std::max({64, wantedAgents, crowdCapacity * 2});
-        }
-        crowdRadius = std::max(wantedRadius, crowdRadius);
-        crowd.reset(dtAllocCrowd());
-        if (!crowd || !crowd->init(crowdCapacity, crowdRadius, mesh.detour())) {
-            log::error("Could not create the crowd for {} agents", crowdCapacity);
-            crowd.reset();
-            crowdCapacity = 0;
-            return;
-        }
-        *crowd->getEditableFilter(0) = mesh.filter();
-        crowdGeneration = mesh.generation();
-        // Detour's default looks 2.5 s ahead, which makes agents crawl toward a
-        // destination next to a wall; 1 s still steers smoothly around others.
-        dtObstacleAvoidanceParams avoidance = *crowd->getObstacleAvoidanceParams(0);
-        avoidance.horizTime = 1.0f;
-        crowd->setObstacleAvoidanceParams(0, &avoidance);
-        for (auto& [id, agent] : agents) {
-            agent.index = -1; // placed again in syncAgents
-        }
+        // NavArea costs may have changed.
+        crowd->setFilter(mesh.filter());
     }
 
-    static dtCrowdAgentParams paramsFor(const NavAgent& a) {
-        dtCrowdAgentParams p{};
-        p.radius = a.radius;
-        p.height = a.height;
-        p.maxAcceleration = a.acceleration;
-        p.maxSpeed = a.speed;
-        p.collisionQueryRange = a.radius * 12.0f;
-        p.pathOptimizationRange = a.radius * 30.0f;
-        p.separationWeight = 2.0f;
-        p.updateFlags = DT_CROWD_ANTICIPATE_TURNS | DT_CROWD_OPTIMIZE_VIS | DT_CROWD_OPTIMIZE_TOPO;
-        if (a.avoidOthers) {
-            p.updateFlags |= DT_CROWD_OBSTACLE_AVOIDANCE | DT_CROWD_SEPARATION;
-        }
-        p.obstacleAvoidanceType = 0;
-        p.queryFilterType = 0;
-        return p;
+    static Crowd::Params paramsFor(const NavAgent& a) {
+        return {a.radius, a.height, a.speed, a.acceleration, a.avoidOthers};
     }
 
-    void request(AgentRecord& record, NavAgent& a) {
-        record.requested = false;
-        Vec3 target;
-        dtPolyRef ref = mesh.nearest(a.destination, kSnapSideways, &target);
-        const dtCrowdAgent* ag = record.index >= 0 ? crowd->getAgent(record.index) : nullptr;
-        if (ref == 0 || ag == nullptr || ag->state != DT_CROWDAGENT_STATE_WALKING) {
-            a.state = "unreachable";
-            a.moving = false;
-            return;
+    void planWaiting(World& world) {
+        std::vector<Crowd::Order> orders;
+        std::vector<Entity> ordered;
+        std::size_t taken = 0;
+        for (; taken < waiting.size() && orders.size() < kPlansPerStep; ++taken) {
+            const Entity e = waiting[taken];
+            const auto record = agents.find(e.toBits());
+            if (record == agents.end() || !record->second.waiting) {
+                continue; // gone, or told to stop
+            }
+            record->second.waiting = false;
+            if (const auto* a = world.get<NavAgent>(e); a != nullptr && record->second.index >= 0) {
+                Crowd::Order& order = orders.emplace_back();
+                order.agent = record->second.index;
+                order.destination = a->destination;
+                ordered.push_back(e);
+            }
         }
-        // Find out now whether the destination can be reached. If not, aim at the
-        // closest reachable point instead, so the agent walks there and stops.
-        std::vector<dtPolyRef> polys(kMaxPath);
-        int polyCount = 0;
-        const float t[3] = {target.x, target.y, target.z};
-        // The agent's polygon may be gone if its tile was just rebuilt; find it again.
-        dtPolyRef startRef = ag->corridor.getFirstPoly();
-        float start[3];
-        dtVcopy(start, ag->npos);
-        if (!mesh.query()->isValidPolyRef(startRef, &mesh.filter())) {
-            Vec3 snapped;
-            startRef = mesh.nearest(toVec3(ag->npos), kSnapSideways, &snapped);
-            start[0] = snapped.x;
-            start[1] = snapped.y;
-            start[2] = snapped.z;
+        waiting.erase(waiting.begin(), waiting.begin() + static_cast<std::ptrdiff_t>(taken));
+        crowd->plan(orders);
+        for (std::size_t i = 0; i < orders.size(); ++i) {
+            AgentRecord& record = agents.at(ordered[i].toBits());
+            NavAgent& a = *world.get<NavAgent>(ordered[i]);
+            if (orders[i].result == Crowd::Plan::Unreachable) {
+                crowd->stop(record.index);
+                record.requested = false;
+                a.moving = record.lastMoving = false;
+                a.state = "unreachable";
+                continue;
+            }
+            record.requested = true;
+            record.partial = orders[i].result == Crowd::Plan::Partial;
+            record.target = orders[i].target;
+            record.version = mesh.version();
+            record.sincePlan = 0.0f;
+            record.bestDistance = 1e30f;
+            record.stuckTime = 0.0f;
         }
-        mesh.query()->findPath(startRef, ref, start, t, &mesh.filter(), polys.data(), &polyCount,
-                               kMaxPath);
-        record.partial = polyCount == 0 || polys[static_cast<std::size_t>(polyCount - 1)] != ref;
-        if (record.partial && polyCount > 0) {
-            float closest[3];
-            ref = polys[static_cast<std::size_t>(polyCount - 1)];
-            mesh.query()->closestPointOnPoly(ref, t, closest, nullptr);
-            target = toVec3(closest);
-        }
-        const float goal[3] = {target.x, target.y, target.z};
-        if (polyCount == 0 || !crowd->requestMoveTarget(record.index, ref, goal)) {
-            a.state = "unreachable";
-            a.moving = false;
-            return;
-        }
-        record.requested = true;
-        record.target = target;
-        record.version = mesh.version();
-        record.sincePlan = 0.0f;
-        record.bestDistance = 1e30f;
-        record.stuckTime = 0.0f;
-        a.state = "moving";
     }
 
     void step(World& world, float dt) {
+        ++steps;
         int count = 0;
         float maxRadius = 0.0f;
         world.each<NavAgent, Transform3D>([&](Entity, NavAgent& a, Transform3D&) {
@@ -213,60 +176,50 @@ struct NavWorld::Impl {
         if (count == 0) {
             for (auto& [id, agent] : agents) {
                 if (crowd && agent.index >= 0) {
-                    crowd->removeAgent(agent.index);
+                    crowd->remove(agent.index);
                 }
             }
             agents.clear();
+            waiting.clear();
             return;
         }
         mesh.update(world);
-        ensureCrowd(count, maxRadius);
+        ensureCrowd(maxRadius);
         if (!crowd) {
             return;
         }
-        // NavArea costs may have changed.
-        *crowd->getEditableFilter(0) = mesh.filter();
 
         // Add, place, and command agents.
-        std::unordered_set<std::uint64_t> seen;
         world.each<NavAgent, Transform3D>([&](Entity e, NavAgent& a, Transform3D& t) {
             const std::uint64_t id = e.toBits();
-            seen.insert(id);
             AgentRecord& record = agents[id];
+            record.seen = steps;
             const bool paramsChanged =
                 record.radius != a.radius || record.height != a.height || record.speed != a.speed ||
                 record.acceleration != a.acceleration || record.avoidOthers != a.avoidOthers;
             const bool driven = world.has<CharacterController>(e);
             if (record.index >= 0) {
                 if (paramsChanged) {
-                    const dtCrowdAgentParams p = paramsFor(a);
-                    crowd->updateAgentParameters(record.index, &p);
+                    crowd->setParams(record.index, paramsFor(a));
                 }
                 // Follow moves made by physics (driven agents) or by game code (teleports).
-                dtCrowdAgent* ag = crowd->getEditableAgent(record.index);
                 const Vec3 pos = t.position;
                 if (driven || distance(pos, record.lastWritten) > 1e-4f) {
-                    if (distance(pos, toVec3(ag->npos)) > kTeleportDistance ||
-                        ag->state != DT_CROWDAGENT_STATE_WALKING) {
-                        crowd->removeAgent(record.index);
+                    if (distance(pos, crowd->position(record.index)) > kTeleportDistance ||
+                        !crowd->placed(record.index)) {
+                        crowd->remove(record.index);
                         record.index = -1;
                     } else {
-                        const float p[3] = {pos.x, pos.y, pos.z};
-                        ag->corridor.movePosition(p, mesh.query(), &mesh.filter());
-                        dtVcopy(ag->npos, ag->corridor.getPos());
+                        crowd->move(record.index, pos);
                     }
                 }
             }
             if (record.index < 0) {
-                const dtCrowdAgentParams p = paramsFor(a);
-                const float pos[3] = {t.position.x, t.position.y, t.position.z};
-                record.index = crowd->addAgent(pos, &p);
-                if (record.index < 0) {
-                    return;
-                }
+                record.index = crowd->add(t.position, paramsFor(a));
                 record.lastWritten = t.position;
                 // Re-issue the current order, if any, from the new place.
                 record.lastMoving = false;
+                record.requested = false;
             }
             record.radius = a.radius;
             record.height = a.height;
@@ -281,10 +234,15 @@ struct NavWorld::Impl {
                                 record.sincePlan >= kReplanInterval;
             if (a.moving &&
                 (replan || !record.lastMoving || !(a.destination == record.lastDestination))) {
-                request(record, a);
+                if (!record.waiting) {
+                    record.waiting = true;
+                    waiting.push_back(e);
+                }
+                a.state = "moving";
             } else if (!a.moving && record.lastMoving) {
-                crowd->resetMoveTarget(record.index);
+                crowd->stop(record.index);
                 record.requested = false;
+                record.waiting = false;
                 if (a.state == "moving") {
                     a.state = "idle";
                 }
@@ -293,17 +251,18 @@ struct NavWorld::Impl {
             record.lastDestination = a.destination;
         });
         for (auto it = agents.begin(); it != agents.end();) {
-            if (seen.contains(it->first)) {
+            if (it->second.seen == steps) {
                 ++it;
             } else {
                 if (it->second.index >= 0) {
-                    crowd->removeAgent(it->second.index);
+                    crowd->remove(it->second.index);
                 }
                 it = agents.erase(it);
             }
         }
 
-        crowd->update(dt, nullptr);
+        planWaiting(world);
+        crowd->step(dt);
 
         // Write results back.
         world.each<NavAgent, Transform3D>([&](Entity e, NavAgent& a, Transform3D& t) {
@@ -312,31 +271,30 @@ struct NavWorld::Impl {
                 return;
             }
             AgentRecord& record = it->second;
-            const dtCrowdAgent* ag = crowd->getAgent(record.index);
-            const Vec3 velocity = toVec3(ag->vel);
+            const Vec3 here = crowd->position(record.index);
+            const Vec3 velocity = crowd->velocity(record.index);
             a.velocity = velocity;
             if (auto* cc = world.get<CharacterController>(e)) {
                 cc->move = {velocity.x, 0.0f, velocity.z};
             } else {
-                t.position = toVec3(ag->npos);
+                t.position = here;
                 record.lastWritten = t.position;
             }
             const float flatSpeed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
             if (a.faceMovement && flatSpeed > 0.1f) {
                 t.rotation = Quat::fromEuler({0.0f, std::atan2(-velocity.x, -velocity.z), 0.0f});
             }
-            if (!a.moving || !record.requested) {
+            if (!a.moving || !record.requested || record.waiting) {
                 return;
             }
-            if (ag->targetState == DT_CROWDAGENT_TARGET_FAILED) {
-                crowd->resetMoveTarget(record.index);
+            if (crowd->lost(record.index)) {
+                crowd->stop(record.index);
                 record.requested = false;
                 a.moving = record.lastMoving = false;
                 a.state = "unreachable";
                 return;
             }
             // Arrived: at the destination, or as close as it can get.
-            const Vec3 here = toVec3(ag->npos);
             const float dx = record.target.x - here.x;
             const float dz = record.target.z - here.z;
             const float stop = std::max(a.stoppingDistance, 0.01f);
@@ -354,7 +312,7 @@ struct NavWorld::Impl {
                 return;
             }
             const bool reached = !record.partial;
-            crowd->resetMoveTarget(record.index);
+            crowd->stop(record.index);
             record.requested = false;
             a.moving = record.lastMoving = false;
             a.state = reached ? "arrived" : "unreachable";

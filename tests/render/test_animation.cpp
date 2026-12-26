@@ -273,11 +273,12 @@ TEST_CASE("posed models give each skinned draw its own palette and posed bounds"
     r.endFrame();
     const Frame3D& frame = r.frame();
     REQUIRE(frame.palettes.size() == 2);
-    REQUIRE(frame.batches.size() == 2); // skinned draws never share a batch
-    CHECK(frame.batches[0].palette != frame.batches[1].palette);
-    const auto& bent = frame.palettes[static_cast<std::size_t>(frame.batches[1].palette)];
+    REQUIRE(frame.batches.size() == 1); // one draw call, in different poses
+    REQUIRE(frame.batches[0].palettes == std::vector<int>{0, 1});
+    const auto& bent = frame.palettes[1];
     CHECK(near(transformPoint(bent[1], {0.0f, 2.0f, 0.0f}), {-1.0f, 1.0f, 0.0f}));
-    CHECK(frame.shadowBatches.size() == 2);
+    REQUIRE(frame.shadowBatches.size() == 1);
+    CHECK(frame.shadowBatches[0].palettes == std::vector<int>{0, 1});
     CHECK(r.stats().visible == 2);
 }
 
@@ -321,9 +322,9 @@ TEST_CASE("the software backend skins on the CPU") {
         skinMatrices(data.rig, 0, bentPose(data.rig), frame.palettes[0]);
         Batch3D bar;
         bar.mesh = 1;
-        bar.palette = 0;
+        bar.palettes.push_back(0);
         bar.instances.push_back({Mat4::identity(), {0.9f, 0.1f, 0.1f, 1.0f}});
-        frame.batches = {bar};
+        frame.batches.push_back(bar);
         backend->render(frame);
         SDL_FlushRenderer(sdl);
     }
@@ -353,8 +354,11 @@ TEST_CASE("the GPU backend skins in the vertex shader (skipped without a GPU)") 
             SunLight sun;
             sun.direction = normalize(Vec3{0.2f, -1.0f, -0.6f});
             r.setSun(sun);
+            // Another in a pose of its own, in the same draw call.
+            r.draw(model, Mat4::translation({3.0f, 0.0f, 0.0f}));
             r.draw(model, Mat4::identity(), {}, &pose);
             r.endFrame();
+            REQUIRE(r.frame().batches.size() == 1);
             r.render();
             const auto image = r.readPixels();
             REQUIRE(image.has_value());
@@ -511,8 +515,8 @@ TEST_CASE("morphed draws carry their weights and are not culled where they move 
         const Frame3D& frame = r.frame();
         CHECK(r.stats().visible == 3);
         CHECK(frame.morphs.size() == frame.palettes.size());
-        // Rigid boxes at rest still share one instanced draw.
-        CHECK(frame.batches.size() == (skinned ? 3 : 2));
+        // Boxes at rest still share one instanced draw.
+        CHECK(frame.batches.size() == 2);
         int bent = 0;
         for (const auto& weights : frame.morphs) {
             bent += weights == std::vector<float>{1.0f, 0.0f} ? 1 : 0;
@@ -539,9 +543,9 @@ TEST_CASE("the software backend bends meshes by their morph targets") {
                 frame.morphs = {{slide, turn}};
                 Batch3D box;
                 box.mesh = 1;
-                box.palette = 0;
+                box.palettes.push_back(0);
                 box.instances.push_back({Mat4::identity(), data.parts[0].color});
-                frame.batches = {box};
+                frame.batches.push_back(box);
                 backend->render(frame);
                 SDL_FlushRenderer(sdl);
             }

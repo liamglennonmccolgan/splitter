@@ -1,0 +1,24 @@
+{
+  "parameters": {"wave": "trigger", "blinkRate": 1.0},
+  "states": {
+    "locomotion": {
+      "blendBy": "$speed",
+      "clips": [
+        {"clip": "idle", "at": 0.0},
+        {"clip": "walk", "at": 1.8},
+        {"clip": "walk", "at": 5.0, "speed": 2.6}
+      ]
+    }
+  },
+  "layers": {
+    // The wave moves one arm and the face, so it can play while the legs walk.
+    "gesture": {
+      "states": {"none": {}, "wave": {"clip": "wave", "loop": false}},
+      "transitions": [
+        {"from": "none", "to": "wave", "when": "wave", "blend": 0.15},
+        {"from": "wave", "to": "none", "atEnd": true, "blend": 0.3}
+      ]
+    },
+    "blink": {"additive": true, "states": {"blink": {"clip": "blink", "speedBy": "blinkRate"}}}
+  }
+}

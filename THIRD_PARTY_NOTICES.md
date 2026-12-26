@@ -47,7 +47,8 @@ should carry these notices:
 - **Inter:** keep `Inter-LICENSE.txt` with the game. The font may be bundled
   and embedded freely but not sold on its own.
 - **zlib-licensed libraries (SDL3, SDL_ttf, Recast & Detour):** no credit is
-  required in binaries, though it is appreciated.
+  required in binaries, though it is appreciated. `engine/src/nav/Crowd.cpp` is an
+  altered copy of Detour's `dtCrowd` and says so, as that license asks.
 
 The Basis Universal encoder contains code from other projects (tinyexr, qoi,
 tinydds, Android's ASTC decoder); it is part of `splitter_cook`, not of a game.

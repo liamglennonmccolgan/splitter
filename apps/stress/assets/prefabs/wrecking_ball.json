@@ -1,0 +1,7 @@
+{
+  "name": "wrecking ball",
+  "Transform3D": {"scale": {"x": 2.0, "y": 2.0, "z": 2.0}},
+  "MeshRenderer": {"mesh": "sphere", "metallic": 1.0, "roughness": 0.3},
+  "Collider": {"shape": "sphere"},
+  "RigidBody": {"mass": 2000.0}
+}

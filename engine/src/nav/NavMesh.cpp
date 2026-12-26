@@ -29,7 +29,6 @@ namespace {
 constexpr unsigned short kWalkFlag = 1;
 constexpr int kVertsPerPoly = 6;
 constexpr int kQueryNodes = 4096;
-constexpr float kSnapVertical = 4.0f;
 
 /// Routes Recast's build errors to the engine log.
 class BuildContext : public rcContext {

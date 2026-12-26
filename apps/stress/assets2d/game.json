@@ -1,0 +1,6 @@
+{
+  "title": "Splitter Stress Scenes (2D)",
+  "window": {"width": 1280, "height": 720},
+  "startScene": "scenes/swarm.json",
+  "hotReload": true
+}

@@ -13,11 +13,38 @@ gaps to the implementer's discretion.
 2. Richer animation (blend spaces, layers and masks, morph targets; see
    [Skeletal animation](ARCHITECTURE.md#skeletal-animation)): done.
 3. Rendering quality (MSAA, soft and lit particles, terrain textures on cliffs): done.
-4. Faster scripting (number lists and tables passed straight between Lua and C++, and an
-   optimized Lua in Debug builds; see [Scripting](ARCHITECTURE.md#scripting)): done.
+4. Faster scripting (number lists and tables passed straight between Lua and C++, and less
+   work around each script call; see [Scripting](ARCHITECTURE.md#scripting)): done.
 5. Particle effects editor. **Next.**
 6. Localization.
 7. Android, then iOS.
+
+**Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
+scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
+[Stress scenes](ARCHITECTURE.md#stress-scenes). Average (worst) ms per frame of CPU work,
+headless in Debug on a 4-core cloud machine:
+
+| Scene | Before | After |
+|-------|--------|-------|
+| battle | 53 (132) | 5.3 (7.2) |
+| horde | 58 (64) | 2.7 (5.5) |
+| demolition | 47 (196) | 5.1 (13) |
+| city | 48 (87) | 3.0 (3.8) |
+| flood | 46 (58) | 18 (22) |
+| storm | 13 (20) | 1.5 (2.6) |
+| swarm | 23 (28) | 7.3 (8.7) |
+
+On Liam's PC (Windows, i7-13700F, RTX 5070 Ti, Debug) the battle went from 362 ms to 6, the
+horde from 147 to 7, demolition from 417 to 4, the city from 118 to 6, the flood from 350 to
+22, the storm from 62 to 3, the swarm from 352 to 11, the village from 14 to 5, and the FPS sample
+from 13 to 4 (CPU work; before in a window, after headless). The GPU needs under 2 ms a
+frame in every 3D scene, and 4x MSAA under 0.2 ms of that.
+
+Item 4 then took the swarm's scripts from 5.5 ms to 3.7 on the cloud machine.
+
+What is left: the flood is particle fluid and its skin, demolition is mostly Jolt itself,
+and the swarm is mostly Lua. Only the 8 nearest point and spot lights are drawn, so a
+city's other lamps stay dark; clustered lighting would lift that.
 
 Updated 2026-12-26 for whoever picks up Splitter next (Codex, another agent,
 or a person). It records where the project stands, what is open, what comes
@@ -33,7 +60,7 @@ SDL_ttf, Dear ImGui, cgltf, ENet, CivetWeb). Games are data: a `game.json`, JSON
 prefabs, Lua scripts, RML/RCSS UI, glTF models. It runs on Windows, macOS,
 Linux and the web (Emscripten). Four samples prove it: `apps/platformer`
 (2D), `apps/fps`, `apps/crpg` (isometric RPG village), `apps/rts`
-(240 units), plus `apps/fluids` (a bench for testing liquids by hand), `apps/sandbox` and the standalone `apps/editor`.
+(240 units), plus `apps/fluids` (a bench for testing liquids by hand), `apps/stress` (heavy scenes for finding slowdowns), `apps/sandbox` and the standalone `apps/editor`.
 
 The owner's north star: no fixed list of use cases. It should be as
 versatile as Unity without Unity's jank, and friendly to both people and

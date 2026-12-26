@@ -1,0 +1,7 @@
+{
+  "name": "crate",
+  "Transform3D": {},
+  "MeshRenderer": {"color": {"r": 0.72, "g": 0.5, "b": 0.28, "a": 1.0}},
+  "Collider": {},
+  "RigidBody": {"mass": 20.0}
+}

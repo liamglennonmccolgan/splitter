@@ -94,14 +94,22 @@ FetchContent_Declare(nlohmann_json
 FetchContent_MakeAvailable(nlohmann_json)
 
 # --- Lua 5.4: gameplay scripting ------------------------------------------------
-# The official repository has no CMake build, so cmake/lua compiles its sources.
+# The official repository has no CMake build, so we compile its sources here.
 FetchContent_Declare(lua
     GIT_REPOSITORY https://github.com/lua/lua.git
     GIT_TAG        v5.4.8
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(lua)
 
-add_subdirectory(cmake/lua)
+file(GLOB SPLITTER_LUA_SOURCES "${lua_SOURCE_DIR}/l*.c")
+list(FILTER SPLITTER_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|ltests)\\.c$")
+add_library(splitter_lua STATIC ${SPLITTER_LUA_SOURCES})
+set_target_properties(splitter_lua PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+target_include_directories(splitter_lua SYSTEM PUBLIC "${lua_SOURCE_DIR}")
+if(UNIX AND NOT EMSCRIPTEN)
+    target_compile_definitions(splitter_lua PRIVATE LUA_USE_POSIX)
+    target_link_libraries(splitter_lua PUBLIC m)
+endif()
 
 # --- stb: PNG/JPEG/HDR decoding (stb_image), PNG writing (stb_image_write), and Ogg
 # Vorbis decoding (stb_vorbis) ----------------------------------------------------

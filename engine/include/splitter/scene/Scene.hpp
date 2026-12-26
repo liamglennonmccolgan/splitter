@@ -3,6 +3,7 @@
 #include "splitter/ecs/Entity.hpp"
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -71,10 +72,30 @@ namespace scene {
 bool load(World& world, std::string_view json, std::string* error = nullptr,
           const LoadOptions& options = {});
 
+/// Prefabs that were read and parsed before, so that a game that makes many copies of
+/// one (bullets, sparks, a crowd) reads its file only once. For one world.
+class PrefabCache {
+public:
+    PrefabCache();
+    ~PrefabCache();
+    PrefabCache(const PrefabCache&) = delete;
+    PrefabCache& operator=(const PrefabCache&) = delete;
+
+    /// Reads all of them again when they are next used. Call when a file changed.
+    void clear();
+
+    struct Impl;
+    [[nodiscard]] Impl& impl() { return *m_impl; }
+
+private:
+    std::unique_ptr<Impl> m_impl;
+};
+
 /// Creates one entity from a prefab file (with a Prefab component naming it).
-/// Returns kNullEntity and fills `error` if the prefab cannot be used.
+/// Returns kNullEntity and fills `error` if the prefab cannot be used. `prefabs` is not
+/// asked for what is in `cache`.
 Entity instantiate(World& world, std::string_view prefabPath, const PrefabReader& prefabs,
-                   std::string* error = nullptr);
+                   std::string* error = nullptr, PrefabCache* cache = nullptr);
 
 /// Serializes every entity in `world` that has at least one registered
 /// component. With `prefabs`, prefab instances save only their changes.

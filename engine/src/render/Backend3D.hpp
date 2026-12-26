@@ -22,6 +22,8 @@ public:
     virtual ~Backend3D() = default;
     [[nodiscard]] virtual std::string name() const = 0;
     virtual bool createMesh(std::uint32_t id, std::shared_ptr<const MeshData> data) = 0;
+    /// Replaces a mesh that has neither joints nor morph targets, before or after.
+    virtual bool updateMesh(std::uint32_t id, std::shared_ptr<const MeshData> data) = 0;
     virtual void destroyMesh(std::uint32_t id) = 0;
     /// Whether createTexture() takes this format. Every backend takes RGBA8.
     [[nodiscard]] virtual bool supports(TextureFormat format) const = 0;

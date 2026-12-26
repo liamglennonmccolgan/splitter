@@ -61,6 +61,10 @@ public:
         return true;
     }
 
+    bool updateMesh(std::uint32_t id, std::shared_ptr<const MeshData> data) override {
+        return createMesh(id, std::move(data));
+    }
+
     void destroyMesh(std::uint32_t id) override { m_meshes.erase(id); }
 
     [[nodiscard]] bool supports(TextureFormat format) const override {
@@ -150,8 +154,9 @@ public:
             }
             m_layer = std::max(batch.surface.groundLayer, 0);
             m_terrain = hasTerrain && batch.surface.groundLayer < 0;
-            for (const Instance3D& instance : batch.instances) {
-                addInstance(frame, viewProj, *mesh->second, instance, batch, texture, size);
+            for (std::size_t i = 0; i < batch.instances.size(); ++i) {
+                addInstance(frame, viewProj, *mesh->second, batch.instances[i], batch,
+                            batch.palettes.empty() ? -1 : batch.palettes[i], texture, size);
             }
         }
         m_layer = 0;
@@ -288,8 +293,8 @@ private:
     }
 
     void addInstance(const Frame3D& frame, const Mat4& viewProj, const MeshData& mesh,
-                     const Instance3D& instance, const Batch3D& batch, SDL_Texture* texture,
-                     Vec2 size) {
+                     const Instance3D& instance, const Batch3D& batch, int pose,
+                     SDL_Texture* texture, Vec2 size) {
         const Mat4 normalMatrix = transpose(inverse(instance.world));
         const ClipRegion3D* region =
             batch.clipRegion != 0 && batch.clipRegion <= frame.clipRegions.size()
@@ -297,13 +302,13 @@ private:
                 : nullptr;
         // Skinned meshes are skinned here on the CPU: blend each vertex's joints.
         const std::vector<Mat4>* palette = nullptr;
-        if (batch.palette >= 0 && mesh.skin.size() == mesh.vertices.size()) {
-            palette = &frame.palettes[static_cast<std::size_t>(batch.palette)];
+        if (pose >= 0 && mesh.skin.size() == mesh.vertices.size()) {
+            palette = &frame.palettes[static_cast<std::size_t>(pose)];
         }
         // Morph targets move the vertices before their joints do.
         std::vector<std::pair<const MorphTarget*, float>> morphs;
-        if (batch.palette >= 0 && static_cast<std::size_t>(batch.palette) < frame.morphs.size()) {
-            const auto& weights = frame.morphs[static_cast<std::size_t>(batch.palette)];
+        if (pose >= 0 && static_cast<std::size_t>(pose) < frame.morphs.size()) {
+            const auto& weights = frame.morphs[static_cast<std::size_t>(pose)];
             for (std::size_t t = 0; t < weights.size() && t < mesh.morphs.size(); ++t) {
                 if (weights[t] != 0.0f) {
                     morphs.emplace_back(&mesh.morphs[t], weights[t]);
