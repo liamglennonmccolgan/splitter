@@ -156,7 +156,8 @@ TEST_CASE("game.json sets the quality for computers and for phones") {
     for (const char* wrong :
          {R"({"quality": "best"})", R"({"quality": 3})", R"({"phoneQuality": {"lines": "all"}})",
           R"({"quality": {"line": 3}})", R"({"quality": {"sunShadowSize": 1000}})",
-          R"({"quality": {"targetFps": 0}})"}) {
+          R"({"quality": {"targetFps": 0}})", R"({"quality": {"foliage": 2}})",
+          R"({"quality": {"gpuParticles": -1}})"}) {
         std::string error;
         CAPTURE(wrong);
         CHECK_FALSE(load(wrong, &error));

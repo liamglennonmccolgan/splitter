@@ -205,6 +205,17 @@ TEST_CASE("large effects go to the GPU, and to a thinner version on the CPU with
     }
     CHECK(thin.particles.count(thin.entity) == doctest::Approx(500).epsilon(0.05));
     CHECK(full.particles.count(full.entity) == doctest::Approx(20000).epsilon(0.05));
+
+    // With a slow one: a share of them all, and no room for more.
+    Stage slow("gpu-share", on("gpu", "{" + rain), headless, true);
+    slow.particles.setGpuShare(0.25f);
+    for (int i = 0; i < 90; ++i) {
+        slow.step();
+    }
+    slow.draw();
+    CHECK(slow.particles.count(slow.entity) == doctest::Approx(5000).epsilon(0.05));
+    REQUIRE(slow.simulation() != nullptr);
+    CHECK(slow.simulation()->storage->capacity() == 12500);
 }
 
 TEST_CASE("the renderer is told what is born and how much time passes on the GPU") {
@@ -387,11 +398,13 @@ TEST_CASE("GPU particles are packed, sorted, and die on time (skipped without a 
         // Blended particles are drawn far to near, whatever their number.
         for (const int count : {1, 500, 513, 5000}) {
             CAPTURE(count);
-            Stage stage("gpu-sort",
-                        on("gpu", R"({"bursts": [{"count": )" + std::to_string(count) +
-                                      R"(}], "maxParticles": 6000, "lifetime": 5, "speed": [1, 4],
+            Stage stage(
+                "gpu-sort",
+                on("gpu",
+                   R"({"bursts": [{"count": )" + std::to_string(count) +
+                       R"(}], "color": ["#ff0000", "#0000ff"], "maxParticles": 6000, "lifetime": 5, "speed": [1, 4],
                 "shape": {"type": "sphere", "radius": 3}})"),
-                        renderer);
+                renderer);
             stage.run(3);
             const auto list = stage.drawn();
             REQUIRE(list.size() == static_cast<std::size_t>(count));

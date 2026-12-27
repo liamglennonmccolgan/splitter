@@ -341,14 +341,14 @@ struct ParticleSystem::Run {
         if (!effect || count <= 0) {
             return;
         }
-        if (storage) {
-            emitOnGpu(count);
-            return;
-        }
         if (share < 1.0f) {
             shareAccumulator += static_cast<float>(count) * share;
             count = static_cast<int>(shareAccumulator);
             shareAccumulator -= static_cast<float>(count);
+        }
+        if (storage) {
+            emitOnGpu(count);
+            return;
         }
         const ParticleEffect& e = *effect;
         const std::size_t limit = std::min(e.maxParticles, ParticleEffect::kMaxCpuParticles);
@@ -682,7 +682,10 @@ void ParticleSystem::useEffect(Run& run, std::shared_ptr<const ParticleEffect> e
     if (run.effect) {
         const ParticleEffect& e = *run.effect;
         if (usesGpu(e, run.twoD)) {
-            capacity = static_cast<std::uint32_t>(e.maxParticles);
+            run.share = std::clamp(m_gpuShare, 0.0f, 1.0f);
+            capacity = std::max(static_cast<std::uint32_t>(
+                                    std::ceil(static_cast<float>(e.maxParticles) * run.share)),
+                                1u);
         } else if (e.simulation == ParticleEffect::Simulation::Gpu) {
             const float steady =
                 std::min(steadyParticleCount(e, run.rateScale), static_cast<float>(e.maxParticles));

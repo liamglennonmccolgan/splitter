@@ -28,6 +28,8 @@ std::optional<Quality3D> Quality3D::preset(std::string_view name) {
         q.lightShadowSize = 256;
         q.smoothShadows = false;
         q.detailedLiquids = false;
+        q.foliage = 0.6f;
+        q.gpuParticles = 0.4f;
         q.compactColor = true;
         return q;
     }

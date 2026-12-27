@@ -2143,13 +2143,17 @@ private:
             }
             const Surface3D& surface = batch.surface;
             SDL_GPUTexture* normal = textureOr(surface.normalTexture, nullptr);
+            SDL_GPUTexture* metallicRoughness =
+                textureOr(surface.metallicRoughnessTexture, nullptr);
+            SDL_GPUTexture* occlusion = textureOr(surface.occlusionTexture, nullptr);
+            SDL_GPUTexture* emissive = textureOr(surface.emissiveTexture, nullptr);
             const SDL_GPUTextureSamplerBinding samplers[11] = {
                 colorTexture(surface),
                 {m_shadowMap, m_shadowSampler},
                 {normal != nullptr ? normal : m_flatNormal, m_linearSampler},
-                {textureOr(surface.metallicRoughnessTexture, m_white), m_linearSampler},
-                {textureOr(surface.occlusionTexture, m_white), m_linearSampler},
-                {textureOr(surface.emissiveTexture, m_white), m_linearSampler},
+                {metallicRoughness != nullptr ? metallicRoughness : m_white, m_linearSampler},
+                {occlusion != nullptr ? occlusion : m_white, m_linearSampler},
+                {emissive != nullptr ? emissive : m_white, m_linearSampler},
                 {environment != nullptr ? environment->texture : m_blackEnvironment,
                  m_environmentSampler},
                 {m_shadowAtlas, m_shadowSampler},
@@ -2164,6 +2168,9 @@ private:
                                     ? 1.0f
                                     : 0.0f;
             lighting.screen.w = surface.groundSides ? 1.0f : 0.0f;
+            lighting.sunColor.w = metallicRoughness != nullptr ? 1.0f : 0.0f;
+            lighting.ambient.w = occlusion != nullptr ? 1.0f : 0.0f;
+            lighting.sky.w = emissive != nullptr ? 1.0f : 0.0f;
             lighting.material = {surface.unlit ? 1.0f : 0.0f, pbr.metallic, pbr.roughness,
                                  surface.specular};
             lighting.surface = {pbr.normalScale, pbr.occlusionStrength,

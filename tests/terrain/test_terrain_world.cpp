@@ -473,4 +473,19 @@ TEST_CASE("terrain meshes meet at tile edges, coarsen by steps, and skip holes")
     data.setMask(holes, 5, 5, 1.0f);
     const MeshData holed = detail::terrainTileMesh(data, holes, 0, 0, 1, nullptr);
     CHECK(holed.triangleCount() == 32 * 32 * 2 - 6);
+    // A layer has triangles only where it shows.
+    terrain::paint(data, "path", {{-16, 0}, 4.0f, 1.0f}, 1.0f, 1.0f);
+    TerrainLayer path;
+    path.mask = "path";
+    const TerrainRule rule = ruleOf(path, data);
+    const MeshData layer = detail::terrainTileMesh(data, -1, 0, 0, 1, &rule);
+    CHECK(layer.triangleCount() > 60);
+    CHECK(layer.triangleCount() < 200);
+    std::size_t bare = 0;
+    for (std::size_t i = 0; i < layer.indices.size(); i += 3) {
+        bare += layer.vertices[layer.indices[i]].uv.x + layer.vertices[layer.indices[i + 1]].uv.x +
+                    layer.vertices[layer.indices[i + 2]].uv.x <=
+                0.0f;
+    }
+    CHECK(bare == 0);
 }

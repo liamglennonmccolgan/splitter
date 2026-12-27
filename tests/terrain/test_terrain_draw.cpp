@@ -5,6 +5,7 @@
 #include <splitter/ecs/Hierarchy.hpp>
 #include <splitter/ecs/Transform.hpp>
 #include <splitter/ecs/World.hpp>
+#include <splitter/physics/Physics.hpp>
 #include <splitter/render/Components3D.hpp>
 #include <splitter/render/RenderSystem3D.hpp>
 #include <splitter/terrain/TerrainSystem.hpp>
@@ -124,4 +125,45 @@ TEST_CASE("the GPU backend draws ground, layers, holes, and foliage (skipped wit
     }
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+}
+
+TEST_CASE("low quality thins out plants, but not those that things run into") {
+    test::TempDir dir("terrain-thin");
+    AssetManager assets(dir.path());
+    TerrainSystem terrains(assets, true);
+    terrains.setFile("land.terrain.json", TerrainData(32, 32, 1.0f));
+    World world;
+    const Entity ground = world.create("ground");
+    world.add<Transform3D>(ground);
+    world.add<Terrain>(ground).file = "land.terrain.json";
+    world.add<MeshRenderer>(ground);
+    const Entity plants = world.create("plants");
+    world.add<Transform3D>(plants);
+    REQUIRE(world.setParent(plants, ground));
+    world.add<Foliage>(plants).density = 4.0f;
+    world.add<MeshRenderer>(plants).mesh = "cube";
+    terrains.update(world);
+    const auto copies = [&](float share) {
+        Renderer3D r; // headless
+        Quality3D quality;
+        quality.foliage = share;
+        r.setQuality(quality);
+        RenderAssets3D models(r, assets);
+        View3D view;
+        view.eye = {0.0f, 40.0f, 0.0f};
+        view.view = Mat4::lookAt(view.eye, {}, {0.0f, 0.0f, -1.0f});
+        view.projection = Mat4::perspective(degreesToRadians(60.0f), 1.0f, 0.1f, 100.0f);
+        renderWorld3D(world, r, models, 1.0f, &view);
+        std::size_t count = 0;
+        for (const auto& scatter : r.frame().scatters) {
+            count += scatter.copies->size();
+        }
+        return static_cast<double>(count);
+    };
+    const double all = copies(1.0f);
+    CHECK(all > 3000.0);
+    CHECK(copies(0.6f) == doctest::Approx(0.6 * all).epsilon(0.05));
+    CHECK(copies(0.0f) == 0.0);
+    world.add<Collider>(plants).shape = "cylinder";
+    CHECK(copies(0.6f) == all);
 }

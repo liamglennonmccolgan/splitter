@@ -20,15 +20,15 @@ const int kMaxClipPlanes = 12;
 
 layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 sunDirection;  // xyz: direction the light travels; w: 1 if shadows are on
-    vec4 sunColor;      // rgb: color * intensity
-    vec4 ambient;       // rgb
+    vec4 sunColor;      // rgb: color * intensity; w: 1 if there is a metallic-roughness map
+    vec4 ambient;       // rgb; w: 1 if there is an occlusion map
     vec4 fog;           // rgb: color; a: density
     vec4 cameraPosition;
     vec4 shadowParams;  // x: shadow map texel size; y: depth bias; z: atlas texel size; w: 1 for 4 lookups, not 9
     vec4 material;      // x: 1 if unlit; y: metallic; z: roughness; w: specular (reflectance)
     vec4 surface;       // x: normal scale; y: occlusion strength; z: 1 if there is a normal map; w: u scale
     vec4 emissive;      // rgb: emissive factor; w: v scale
-    vec4 sky;           // rgb: the sky's color (linear), for reflections
+    vec4 sky;           // rgb: the sky's color (linear), for reflections; w: 1 if there is an emissive map
     vec4 counts;        // x: number of lights; y: number of clip planes; z: alpha cutoff; w: 1 if two-sided
     vec4 environment;   // x: 1 with an environment map; y: its intensity; z: its last mip; w: 1 with SSAO
     vec4 screen;        // xy: 1 / target size; z: 1 if alpha says how much of a pixel is covered;

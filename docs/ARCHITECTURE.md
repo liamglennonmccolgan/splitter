@@ -659,7 +659,8 @@ the FPS sample's tile maps.
     and read it back in the middle of a frame: multisampling together with liquids or soft
     particles, and the depth prepass. It also lights the scene in 32 bits per pixel
     (`compactColor`), uses smaller shadow maps with fewer lookups, and gives liquids no mirrored
-    scene and fewer ripples.
+    scene and fewer ripples. It draws 60% of the foliage that has no `Collider` (`foliage`) and 40%
+    of the particles of effects that run on the GPU (`gpuParticles`).
 - The software backend (and so the web build) applies exposure and tone
   mapping per vertex, lights with spot cones and sky light, and fills the
   background with the sky's color; it draws no shadows, sky image, bloom,
@@ -711,7 +712,9 @@ hot-reloads it without losing live particles.
   since the last frame, and compute shaders (`particle_*.comp`) do the rest:
   - *Spawn* adds particles behind the live ones; *step* moves them and copies
     those still alive to a second buffer, so live ones stay packed; *keys* and
-    *sort* order blended ones far to near (a bitonic sort); *build* writes the
+    *sort* order blended ones far to near (a bitonic sort, left out when
+    all have one color, as rain does, because the order does not show then);
+    *build* writes the
     same 64-byte instances the CPU path uploads, and an indirect draw call.
   - Rules are tested to match the CPU's. A change to one side needs the same change
     in the other: `ParticleSystem::Run` and the shaders.
@@ -1514,13 +1517,14 @@ road          Spline, SplineTerrain (levels the ground, paints "path")
 - **`TerrainLayer`** covers part of the ground with its entity's material,
   where its mask is painted and its slope and height limits allow. Layers are
   drawn in the order they are listed. There is no limit on how many: each
-  costs one more draw for the tiles it shows on.
+  costs one more draw for the tiles it shows on, and lights the pixels there once more.
 - **`Foliage`** scatters copies of its entity's model by `density` (a square
   meter), with a mask to grow on, masks to `avoid`, and slope and height
   limits. Copies are not entities, so hundreds of thousands are fine. Where
   each one stands is worked out from its own grid coordinates, so an edit
   leaves the others alone, and every machine gets the same arrangement. With a
-  `Collider` on the entity every copy is solid and paths go around it. Things
+  `Collider` on the entity every copy is solid and paths go around it. Without
+  one, low quality draws only a share of the copies. Things
   that need a life of their own are prefabs instead; the editor's Scatter brush
   places those.
 - **`SplineTerrain`** shapes the ground along a `Spline`: level with it (roads),

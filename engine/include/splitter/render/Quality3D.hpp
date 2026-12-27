@@ -31,6 +31,12 @@ struct Quality3D {
     /// Liquids mirror the scene, are lit through their depth, and have fine ripples. Without
     /// this they mirror only the sky.
     bool detailedLiquids = true;
+    /// The share (0 to 1) of foliage that is drawn, where it is only for show: what has a
+    /// Collider is always all there.
+    float foliage = 1.0f;
+    /// The share (0 to 1) of the particles of effects that run on the GPU, which are the ones
+    /// with many thousands (rain, snow).
+    float gpuParticles = 1.0f;
     /// Lights the scene in 32 bits per pixel rather than 64, where the GPU can. Halves the memory
     /// traffic, and may show faint bands in smooth gradients. Read when the renderer starts.
     bool compactColor = false;

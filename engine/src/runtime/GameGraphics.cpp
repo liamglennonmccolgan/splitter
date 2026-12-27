@@ -2,6 +2,7 @@
 // resolution that follows the frame rate.
 
 #include "splitter/core/Log.hpp"
+#include "splitter/render/Particles.hpp"
 #include "splitter/runtime/Game.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 #include "json/Json.hpp"
@@ -66,6 +67,8 @@ std::optional<Quality3D> readQuality(const json::Value& from, std::string* error
                            (key == "lightShadowSize" && number(quality->lightShadowSize)) ||
                            (key == "smoothShadows" && flag(quality->smoothShadows)) ||
                            (key == "detailedLiquids" && flag(quality->detailedLiquids)) ||
+                           (key == "foliage" && number(quality->foliage)) ||
+                           (key == "gpuParticles" && number(quality->gpuParticles)) ||
                            (key == "compactColor" && flag(quality->compactColor));
         if (!known) {
             return fail("invalid quality setting '" + key + "'");
@@ -78,6 +81,10 @@ std::optional<Quality3D> readQuality(const json::Value& from, std::string* error
         !validShadowSize(quality->lightShadowSize, 2048)) {
         return fail("quality: shadow sizes are powers of two, from 64 to 8192 for sunShadowSize "
                     "and to 2048 for lightShadowSize");
+    }
+    const auto share = [](float value) { return value >= 0.0f && value <= 1.0f; };
+    if (!share(quality->foliage) || !share(quality->gpuParticles)) {
+        return fail("quality: foliage and gpuParticles are shares, from 0 to 1");
     }
     quality->msaa = std::clamp(quality->msaa, 1, 8);
     return quality;
@@ -134,6 +141,7 @@ void Game::startGraphics() {
 void Game::setQuality(const Quality3D& quality) {
     m_settings.quality = quality;
     m_renderer3D.setQuality(quality);
+    m_particles->setGpuShare(quality.gpuParticles);
     m_shorterSide = 0; // starts the governor over
 }
 
