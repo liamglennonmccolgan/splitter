@@ -14,6 +14,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 struct lua_State;
@@ -88,6 +89,9 @@ public:
     std::optional<Vec3> optVec3(int index, const char* key);
     std::optional<Color> optColor(int index, const char* key);
     std::optional<std::vector<double>> optNumbers(int index, const char* key);
+    /// Every field of a table that holds a number or a string, sorted by name. List items are
+    /// named by their place: "1", "2". Records an error for other values; empty for no table.
+    std::vector<std::pair<std::string, std::variant<double, std::string>>> fields(int index);
     /// The argument (a table, number, string, or boolean) as JSON text.
     /// Tables with keys 1..n become arrays, other tables objects; functions
     /// and other non-data values are left out. Records an error for

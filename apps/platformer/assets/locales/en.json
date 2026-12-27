@@ -1,0 +1,58 @@
+{
+  "name": "English",
+  "text": {
+    "menu": {
+      "paused": "Paused",
+      "resume": "Resume",
+      "save": "Save game",
+      "load": "Load game",
+      "controls": "Controls",
+      "language": "Language: English",
+      "restart": "Restart level",
+      "quit": "Quit",
+      "master": "Master",
+      "music": "Music",
+      "effects": "Effects"
+    },
+    "controls": {
+      "action": "Action",
+      "keyboard": "Keyboard / mouse",
+      "gamepad": "Gamepad",
+      "left": "Move left",
+      "right": "Move right",
+      "jump": "Jump",
+      "restart": "Restart",
+      "quicksave": "Quick save",
+      "quickload": "Quick load",
+      "none": "none",
+      "hint": "Click a binding to change it.",
+      "waiting": "Press the new control, or Escape to cancel.",
+      "defaults": "Restore defaults",
+      "back": "Back"
+    },
+    "hud": {
+      "coins": "Coins: {got} / {total}"
+    },
+    "level1": {
+      "sign": "Grab the coins and\nrun for the flag!"
+    },
+    "input": {
+      "Space": "Space",
+      "Escape": "Escape",
+      "Left": "Left",
+      "Right": "Right",
+      "Up": "Up",
+      "Down": "Down",
+      "Back": "Back",
+      "Start": "Start",
+      "D-pad left": "D-pad left",
+      "D-pad right": "D-pad right",
+      "D-pad up": "D-pad up",
+      "D-pad down": "D-pad down",
+      "Bottom button": "Bottom button",
+      "Right button": "Right button",
+      "Left button": "Left button",
+      "Top button": "Top button"
+    }
+  }
+}

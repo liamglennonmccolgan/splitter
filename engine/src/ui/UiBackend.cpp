@@ -87,6 +87,18 @@ double UiSystemInterface::GetElapsedTime() {
     return static_cast<double>(SDL_GetTicksNS()) * 1e-9;
 }
 
+int UiSystemInterface::TranslateString(Rml::String& translated, const Rml::String& input) {
+    const char* at = input.data();
+    std::size_t left = input.size();
+    while (left > 0 && !sawOtherLetters) {
+        const Uint32 c = SDL_StepUTF8(&at, &left);
+        // Inter covers Latin, Greek, Cyrillic, and most punctuation and symbols.
+        sawOtherLetters = (c >= 0x0530 && c < 0x1E00) || c >= 0x2E80;
+    }
+    translated = input;
+    return 0;
+}
+
 bool UiSystemInterface::LogMessage(Rml::Log::Type type, const Rml::String& message) {
     switch (type) {
     case Rml::Log::LT_ERROR:

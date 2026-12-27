@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace splitter {
 
@@ -20,7 +21,8 @@ public:
     explicit AssetManager(std::string root = ".");
 
     [[nodiscard]] const std::string& root() const { return m_root; }
-    /// Full path for an asset path ("sprites/hero.png" -> "<root>/sprites/hero.png").
+    /// Full path for an asset path ("sprites/hero.png" -> "<root>/sprites/hero.png"), or for what
+    /// replaces it (see setReplacements).
     [[nodiscard]] std::string resolve(std::string_view assetPath) const;
 
     /// Reads an asset as text or bytes. Logs and returns nullopt on failure.
@@ -38,6 +40,11 @@ public:
     WatchId watch(std::string assetPath, std::function<void()> onChanged);
     void unwatch(WatchId id);
 
+    /// Uses some assets in place of others, by asset path: {"signs/exit.png": "signs/exit.fr.png"}.
+    /// Whoever asks for the first gets the second, until the next call. Assets whose contents
+    /// change by this are reported to their watchers at once, so they reload as if edited.
+    void setReplacements(std::map<std::string, std::string, std::less<>> replacements);
+
     /// Checks every watched file and runs callbacks for those that changed.
     /// Returns how many callbacks ran. Cheap enough to call a few times a second.
     int pollChanges();
@@ -49,7 +56,11 @@ private:
         std::function<void()> onChanged;
     };
 
+    /// Runs the callbacks of those watches that still exist.
+    int fire(const std::vector<WatchId>& changed);
+
     std::string m_root;
+    std::map<std::string, std::string, std::less<>> m_replacements;
     std::map<WatchId, Watch> m_watches;
     WatchId m_nextWatch = 1;
 };

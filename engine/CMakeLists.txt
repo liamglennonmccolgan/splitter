@@ -39,6 +39,10 @@ add_library(splitter_engine
     src/spline/Polygon.cpp
     # assets
     src/assets/AssetManager.cpp
+    # loc
+    src/loc/Language.cpp
+    src/loc/Message.cpp
+    src/loc/Localization.cpp
     # terrain
     src/terrain/TerrainData.cpp
     src/terrain/GrayPng.cpp
@@ -54,6 +58,7 @@ add_library(splitter_engine
     src/render/Texture.cpp
     src/render/Components.cpp
     src/render/Text.cpp
+    src/render/TextDirection.cpp
     src/render/TextSystem.cpp
     src/render/Mesh.cpp
     src/render/GltfLoader.cpp
@@ -89,6 +94,7 @@ add_library(splitter_engine
     src/runtime/Game.cpp
     src/runtime/GameAudio.cpp
     src/runtime/GameInput.cpp
+    src/runtime/GameLocalization.cpp
     src/runtime/GameNdim.cpp
     src/runtime/GameSpline.cpp
     src/runtime/GameFluid.cpp

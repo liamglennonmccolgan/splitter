@@ -15,7 +15,7 @@ body {
     top: 50%;
     width: 360dp;
     margin-left: -214dp;
-    margin-top: -258dp;
+    margin-top: -285dp;
     padding: 28dp 32dp;
     background-color: #1f2d4aee;
     border: 2dp #f6c84c;
@@ -70,7 +70,7 @@ input.range {
     position: absolute;
     right: 0;
     top: 3dp;
-    width: 272dp;
+    width: 250dp;
     height: 14dp;
     cursor: pointer;
 }

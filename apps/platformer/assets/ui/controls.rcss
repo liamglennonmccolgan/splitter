@@ -1,7 +1,7 @@
 /* The controls screen: menu.rcss plus a table of actions and their bindings. */
 #panel {
-    width: 560dp;
-    margin-left: -314dp;
+    width: 650dp;
+    margin-left: -359dp;
     margin-top: -262dp;
 }
 
@@ -21,7 +21,7 @@
 
 .action {
     display: inline-block;
-    width: 130dp;
+    width: 220dp;
 }
 
 .slot {

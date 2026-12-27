@@ -161,6 +161,8 @@ struct PostProcess {
 /// at any distance and hides behind the camera or past `maxDistance`.
 struct Label3D {
     std::string text;
+    /// Shows the translation with this key, if there is one, instead of `text` (see Localization).
+    std::string key;
     std::string font;
     /// Font size in pixels.
     float size = 20.0f;

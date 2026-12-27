@@ -1,0 +1,58 @@
+{
+  "name": "Español",
+  "text": {
+    "menu": {
+      "paused": "En pausa",
+      "resume": "Continuar",
+      "save": "Guardar partida",
+      "load": "Cargar partida",
+      "controls": "Controles",
+      "language": "Idioma: español",
+      "restart": "Reiniciar nivel",
+      "quit": "Salir",
+      "master": "General",
+      "music": "Música",
+      "effects": "Efectos"
+    },
+    "controls": {
+      "action": "Acción",
+      "keyboard": "Teclado / ratón",
+      "gamepad": "Mando",
+      "left": "Ir a la izquierda",
+      "right": "Ir a la derecha",
+      "jump": "Saltar",
+      "restart": "Reiniciar",
+      "quicksave": "Guardado rápido",
+      "quickload": "Carga rápida",
+      "none": "ninguno",
+      "hint": "Haz clic en un control para cambiarlo.",
+      "waiting": "Pulsa el nuevo control, o Escape para cancelar.",
+      "defaults": "Restablecer controles",
+      "back": "Volver"
+    },
+    "hud": {
+      "coins": "Monedas: {got} / {total}"
+    },
+    "level1": {
+      "sign": "¡Recoge las monedas\ny corre a la bandera!"
+    },
+    "input": {
+      "Space": "Espacio",
+      "Escape": "Escape",
+      "Left": "Izquierda",
+      "Right": "Derecha",
+      "Up": "Arriba",
+      "Down": "Abajo",
+      "Back": "Atrás",
+      "Start": "Start",
+      "D-pad left": "Cruceta izquierda",
+      "D-pad right": "Cruceta derecha",
+      "D-pad up": "Cruceta arriba",
+      "D-pad down": "Cruceta abajo",
+      "Bottom button": "Botón inferior",
+      "Right button": "Botón derecho",
+      "Left button": "Botón izquierdo",
+      "Top button": "Botón superior"
+    }
+  }
+}

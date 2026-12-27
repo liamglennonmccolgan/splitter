@@ -8,7 +8,7 @@ be easy to work on for both humans and LLM coding assistants.
 > hot-reloading assets, 2D and 3D renderers (Vulkan, Direct3D 12, Metal, or a
 > software fallback), camera rigs, 2D and 3D physics (Box2D and Jolt, each with a character controller),
 > navmesh pathfinding with crowds (Recast & Detour) and tilemap pathfinding,
-> audio, Lua scripting, and JSON scenes work, and a small platformer, a
+> audio, Lua scripting, localization, and JSON scenes work, and a small platformer, a
 > first-person room, an isometric village, and a 240-unit RTS field run on
 > them. A Dear ImGui editor (scene view with gizmos, hierarchy, inspector,
 > assets, console, undo, play mode) attaches to any of them, and the samples

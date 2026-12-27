@@ -16,6 +16,7 @@ namespace splitter {
 
 class AssetManager;
 class ComponentRegistry;
+class Localization;
 class Renderer2D;
 class World;
 
@@ -56,6 +57,13 @@ public:
     /// False if RmlUi could not start (or another UiSystem is alive).
     [[nodiscard]] bool ready() const;
 
+    /// Translates documents, now and whenever the language changes. An element with a `loc`
+    /// attribute shows the text with that key, `<button loc="menu.quit">Quit</button>`, and
+    /// `loc-<name>` fills in another attribute, `<input loc-placeholder="chat.hint"/>`. What the
+    /// markup says itself stays where there is no text for the key. `localization` must outlive
+    /// this, or be replaced by nullptr.
+    void setLocalization(const Localization* localization);
+
     /// Opens, closes, shows, and hides documents to match the world's
     /// UiDocument components. Call once per frame, before update().
     void sync(World& world);
@@ -73,6 +81,7 @@ public:
 
     /// Element access, by the document's entity and the element's id.
     /// Each returns false if the document or element does not exist.
+    /// Setting an element's text or markup ends its translation by a `loc` attribute.
     bool setText(Entity document, std::string_view id, std::string_view text);
     bool setRml(Entity document, std::string_view id, std::string_view rml);
     bool setClass(Entity document, std::string_view id, std::string_view name, bool on);

@@ -13,12 +13,6 @@ namespace {
 
 constexpr std::string_view kBindingsSlot = "bindings";
 
-/// Settings sit beside the slots, not among them, so save.list() stays the
-/// player's own saves.
-SaveStore settingsStore(const SaveStore& saves) {
-    return SaveStore(saves.directory() + "/settings");
-}
-
 std::optional<InputBinding> bindingArgument(ScriptCall& call, int index) {
     const std::string text = call.string(index);
     if (call.failed()) {
@@ -32,6 +26,10 @@ std::optional<InputBinding> bindingArgument(ScriptCall& call, int index) {
 }
 
 } // namespace
+
+SaveStore Game::settingsStore() {
+    return SaveStore(saves().directory() + "/settings");
+}
 
 bool Game::loadInputMap() {
     const auto text = m_assets.readText(m_settings.inputMap);
@@ -65,7 +63,7 @@ void Game::loadSavedBindings() {
         return; // the web build is still reading browser storage
     }
     m_bindingsPending = false;
-    const auto text = settingsStore(saves()).read(kBindingsSlot);
+    const auto text = settingsStore().read(kBindingsSlot);
     if (!text) {
         return;
     }
@@ -80,7 +78,7 @@ void Game::loadSavedBindings() {
 }
 
 bool Game::saveBindings() {
-    return settingsStore(saves()).write(kBindingsSlot, m_input.changedBindings().toJson());
+    return settingsStore().write(kBindingsSlot, m_input.changedBindings().toJson());
 }
 
 void Game::bindInputScripts() {
@@ -145,9 +143,11 @@ void Game::bindInputScripts() {
             call.push(m_input.actionMap().usedBy(*binding));
         }
     });
-    m_scripts->bind("input", "label", [](ScriptCall& call) {
+    m_scripts->bind("input", "label", [this](ScriptCall& call) {
         if (const auto binding = bindingArgument(call, 1)) {
-            call.push(std::string_view(binding->label()));
+            // "Space" and "D-pad left" can be translated, under "input.Space" and so on.
+            const std::string label = binding->label();
+            call.push(std::string_view(m_localization.find("input." + label).value_or(label)));
         }
     });
     // input.capture({keyboard = true, mouse = true, gamepad = false}): devices

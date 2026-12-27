@@ -26,6 +26,7 @@ void registerRenderComponents(ComponentRegistry& registry) {
         .field("clearColor", &Camera2D::clearColor);
     registry.add<Text>("Text")
         .field("text", &Text::text)
+        .field("key", &Text::key)
         .field("font", &Text::font)
         .field("size", &Text::size)
         .field("color", &Text::color)
@@ -35,6 +36,7 @@ void registerRenderComponents(ComponentRegistry& registry) {
         .field("layer", &Text::layer);
     registry.add<ScreenText>("ScreenText")
         .field("text", &ScreenText::text)
+        .field("key", &ScreenText::key)
         .field("font", &ScreenText::font)
         .field("size", &ScreenText::size)
         .field("color", &ScreenText::color)

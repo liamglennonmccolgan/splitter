@@ -4,6 +4,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+
 namespace splitter::fs {
 
 std::optional<std::string> readFile(const std::string& path) {
@@ -32,6 +34,24 @@ std::optional<std::int64_t> lastWriteTime(const std::string& path) {
         return std::nullopt;
     }
     return static_cast<std::int64_t>(info.modify_time);
+}
+
+std::vector<std::string> listFiles(const std::string& folder) {
+    std::vector<std::string> files;
+    if (SDL_GetPathInfo(folder.c_str(), nullptr)) {
+        int count = 0;
+        char** found = SDL_GlobDirectory(folder.c_str(), nullptr, 0, &count);
+        for (int i = 0; found != nullptr && i < count; ++i) {
+            SDL_PathInfo info;
+            if (SDL_GetPathInfo((folder + "/" + found[i]).c_str(), &info) &&
+                info.type == SDL_PATHTYPE_FILE) {
+                files.emplace_back(found[i]);
+            }
+        }
+        SDL_free(static_cast<void*>(found));
+    }
+    std::sort(files.begin(), files.end());
+    return files;
 }
 
 } // namespace splitter::fs

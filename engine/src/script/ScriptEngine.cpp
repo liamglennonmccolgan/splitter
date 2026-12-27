@@ -7,6 +7,7 @@
 #include "splitter/ecs/World.hpp"
 #include "json/Json.hpp"
 
+#include <algorithm>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -423,6 +424,45 @@ void pushJsonValue(lua_State* L, const json::Value& v) {
 }
 
 } // namespace
+
+std::vector<std::pair<std::string, std::variant<double, std::string>>>
+ScriptCall::fields(int index) {
+    std::vector<std::pair<std::string, std::variant<double, std::string>>> out;
+    if (isNil(index)) {
+        return out;
+    }
+    if (lua_type(m_state, index) != LUA_TTABLE) {
+        fail("argument " + std::to_string(index) + " must be a table");
+        return out;
+    }
+    const int table = lua_absindex(m_state, index);
+    lua_pushnil(m_state);
+    while (lua_next(m_state, table) != 0) {
+        // Read a copy of the name: lua_tolstring would turn a number into text in place, and
+        // lua_next could not go on from it.
+        lua_pushvalue(m_state, -2);
+        const std::string name =
+            lua_tostring(m_state, -1) != nullptr ? lua_tostring(m_state, -1) : "";
+        lua_pop(m_state, 1);
+        const int type = lua_type(m_state, -1);
+        if (name.empty() || (type != LUA_TNUMBER && type != LUA_TSTRING)) {
+            fail("'" + name + "' must be a number or a string");
+            lua_pop(m_state, 2);
+            return out;
+        }
+        if (type == LUA_TNUMBER) {
+            out.emplace_back(name, static_cast<double>(lua_tonumber(m_state, -1)));
+        } else {
+            std::size_t length = 0;
+            const char* text = lua_tolstring(m_state, -1, &length);
+            out.emplace_back(name, std::string(text, length));
+        }
+        lua_pop(m_state, 1);
+    }
+    std::sort(out.begin(), out.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    return out;
+}
 
 std::string ScriptCall::json(int index) {
     json::Value value;

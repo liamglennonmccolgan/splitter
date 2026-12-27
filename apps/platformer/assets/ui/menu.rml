@@ -5,23 +5,24 @@
 </head>
 <body>
     <div id="panel">
-        <h1>Paused</h1>
-        <button id="resume">Resume</button>
-        <button id="save">Save game</button>
-        <button id="load">Load game</button>
-        <button id="controls">Controls</button>
-        <button id="restart">Restart level</button>
-        <button id="quit">Quit</button>
+        <h1 loc="menu.paused">Paused</h1>
+        <button id="resume" loc="menu.resume">Resume</button>
+        <button id="save" loc="menu.save">Save game</button>
+        <button id="load" loc="menu.load">Load game</button>
+        <button id="controls" loc="menu.controls">Controls</button>
+        <button id="language" loc="menu.language">Language</button>
+        <button id="restart" loc="menu.restart">Restart level</button>
+        <button id="quit" loc="menu.quit">Quit</button>
         <div class="level">
-            Master
+            <span loc="menu.master">Master</span>
             <input id="volume" type="range" min="0" max="1" step="0.05" value="1"/>
         </div>
         <div class="level">
-            Music
+            <span loc="menu.music">Music</span>
             <input id="music" type="range" min="0" max="1" step="0.05" value="1"/>
         </div>
         <div class="level">
-            Effects
+            <span loc="menu.effects">Effects</span>
             <input id="effects" type="range" min="0" max="1" step="0.05" value="1"/>
         </div>
     </div>

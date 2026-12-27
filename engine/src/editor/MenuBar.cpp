@@ -73,6 +73,40 @@ void playControls(Context& ctx) {
     }
 }
 
+/// Shows the game in another of its languages. This is not kept for the next run.
+void languageMenu(Context& ctx) {
+    const Localization& localization = ctx.game->localization();
+    if (!ImGui::BeginMenu("Language", !localization.languages().empty())) {
+        return;
+    }
+    std::string chosen;
+    const auto item = [&](const std::string& label, const std::string& code) {
+        if (ImGui::MenuItem(label.c_str(), nullptr, localization.language() == code)) {
+            chosen = code;
+        }
+    };
+    for (const LanguageInfo& language : localization.languages()) {
+        // The editor's font only has the letters up to U+00FF, whose UTF-8 bytes are below C4.
+        const bool shown = std::none_of(language.name.begin(), language.name.end(), [](char c) {
+            return static_cast<unsigned char>(c) >= 0xC4;
+        });
+        item(language.code + (shown ? "  " + language.name : ""), language.code);
+    }
+    ImGui::Separator();
+    item("Stretched, with accents", std::string(Localization::kPseudoLanguage));
+    ImGui::SetItemTooltip("Text that stays plain cannot be translated.\n"
+                          "Text that is cut off will not fit in some languages.");
+    ImGui::Separator();
+    if (ImGui::MenuItem("Check Translations")) {
+        localization.logProblems();
+        ctx.showConsole = true;
+    }
+    ImGui::EndMenu();
+    if (!chosen.empty()) {
+        ctx.game->setLanguage(chosen);
+    }
+}
+
 void gizmoControls(Context& ctx) {
     auto modeButton = [&](const char* label, GizmoOp op) {
         const bool active = ctx.gizmo == op && !brushActive(ctx);
@@ -197,6 +231,8 @@ void drawMenuBar(Context& ctx) {
         if (ctx.is3D()) {
             ImGui::MenuItem("Orthographic", nullptr, &ctx.camera3D.orthographic);
         }
+        ImGui::Separator();
+        languageMenu(ctx);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout")) {
             ctx.resetLayout = true;

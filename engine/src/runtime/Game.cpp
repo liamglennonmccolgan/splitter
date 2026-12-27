@@ -80,6 +80,10 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     settings.use3D = graphics == "3d";
     settings.useGpu = d.value("gpu", settings.useGpu);
     settings.hotReload = d.value("hotReload", settings.hotReload);
+    if (const auto l = d.find("localization"); l != d.end() && l->is_object()) {
+        settings.localeFolder = l->value("folder", settings.localeFolder);
+        settings.sourceLanguage = l->value("source", settings.sourceLanguage);
+    }
     settings.profilerKey = d.value("profilerKey", settings.profilerKey);
     if (!settings.profilerKey.empty() && !keyFromName(settings.profilerKey)) {
         if (error != nullptr) {
@@ -216,6 +220,7 @@ bool Game::onStart() {
         showProfiler(true);
     }
     m_ui = std::make_unique<UiSystem>(m_assets, m_renderer);
+    startLocalization();
     if (m_settings.use3D) {
         m_renderer3D.init(m_renderer);
         m_renderAssets3D = std::make_unique<RenderAssets3D>(m_renderer3D, m_assets);
@@ -427,6 +432,9 @@ bool Game::saveGame(std::string_view slot) {
     json::Value doc = json::Value::object();
     doc["version"] = 1;
     doc["scene"] = m_scenePath;
+    if (!m_localization.language().empty()) {
+        doc["language"] = m_localization.language();
+    }
     doc["timeScale"] = json::cleanFloat(m_timeScale);
     doc["world"] = *json::parse(worldJson);
     // Script state, keyed by the entity's position in "world".
@@ -521,6 +529,9 @@ void Game::applyPendingSave() {
             }
         }
     }
+    // Texts that scripts made are in the language of the time.
+    m_tellLanguage = m_tellLanguage ||
+                     doc->value("language", m_localization.language()) != m_localization.language();
     log::info("Loaded saved game");
 }
 
@@ -679,6 +690,7 @@ void Game::bindEngineScripts() {
     m_scripts->bind("game", "timeScale",
                     [this](ScriptCall& call) { call.push(static_cast<double>(m_timeScale)); });
     bindInputScripts();
+    bindLocalizationScripts();
     bindProfilerScripts();
 }
 
@@ -1281,6 +1293,7 @@ void Game::onFixedUpdate(double step) {
     {
         const ProfileScope scope("Scripts");
         m_scripts->update(gameDt);
+        dispatchLanguage(); // after it, so that scripts of a game just loaded have started
     }
     if (m_renderAssets3D) {
         const ProfileScope scope("Animation");
@@ -1398,8 +1411,11 @@ void Game::onUpdate(double delta) {
         if (m_reloadTimer >= kReloadInterval) {
             m_reloadTimer = 0.0;
             m_assets.pollChanges();
+            m_localization.reloadChanged();
         }
     }
+    loadSavedLanguage();
+    applyLanguage();
     if (m_pendingScene && !m_inFixedStep) {
         const std::string path = std::move(*m_pendingScene);
         m_pendingScene.reset();
@@ -1509,7 +1525,7 @@ void Game::renderFrame() {
                 view3D = TextView3D{m_renderer3D.viewProjection(), m_renderer3D.view().eye,
                                     m_renderer3D.outputSize()};
             }
-            renderText(m_world, *m_text, alpha, view3D ? &*view3D : nullptr);
+            renderText(m_world, *m_text, alpha, view3D ? &*view3D : nullptr, &m_localization);
             for (const UiText& text : m_uiTexts) {
                 m_text->drawScreen(text.text, text.position, text.pivot, text.style, text.layer);
             }

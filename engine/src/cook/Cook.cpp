@@ -3,6 +3,7 @@
 #include "cook/GltfImages.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/platform/FileSystem.hpp"
+#include "splitter/runtime/Game.hpp"
 #include "json/Json.hpp"
 
 #include <algorithm>
@@ -256,6 +257,7 @@ public:
             return false;
         }
         findUses();
+        findTranslatedUses();
         const std::string manifestPath = (m_output / kManifestFile).generic_string();
         if (files::exists(m_output / kManifestFile)) {
             m_previous = readManifest(manifestPath);
@@ -324,6 +326,29 @@ private:
 
     [[nodiscard]] std::optional<std::string> read(const std::string& path) const {
         return fs::readFile((m_source / path).generic_string());
+    }
+
+    /// A picture used in place of another in some language is used the way that one is.
+    void findTranslatedUses() {
+        const auto settings = files::exists(m_source / "game.json")
+                                  ? GameSettings::load(m_source.generic_string())
+                                  : std::nullopt;
+        const std::string folder = (settings ? settings->localeFolder : "locales") + "/";
+        for (const std::string& path : m_files) {
+            if (!path.starts_with(folder) || !hasExtension(path, {".json"})) {
+                continue;
+            }
+            const auto text = read(path);
+            const auto value = text ? json::parse(*text) : std::nullopt;
+            if (!value || !value->is_object() || !value->contains("assets")) {
+                continue;
+            }
+            for (const auto& [from, to] : (*value)["assets"].items()) {
+                if (const auto use = m_uses.find(from); use != m_uses.end() && to.is_string()) {
+                    addUsage(m_uses, to.get<std::string>(), use->second);
+                }
+            }
+        }
     }
 
     void findUses() {

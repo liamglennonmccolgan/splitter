@@ -31,6 +31,9 @@ struct AppConfig {
     /// a table of the last frames at the end (see core/Profiler.hpp).
     bool profile = false;
 
+    /// Language to start in ("fr"), rather than the player's own (see Game::saveLanguage).
+    std::string language;
+
     /// Length of one simulation step in seconds. Game logic that must be
     /// deterministic (physics, RTS lockstep, platformer movement) runs in
     /// onFixedUpdate at exactly this rate, independent of the frame rate.
@@ -41,7 +44,8 @@ struct AppConfig {
     int maxFixedStepsPerFrame = 8;
 };
 
-/// Parses common engine flags (--headless, --frames N, --screenshot FILE, --profile) into `config`.
+/// Parses common engine flags (--headless, --frames N, --screenshot FILE, --profile,
+/// --language CODE) into `config`.
 /// Unknown arguments are ignored so games can add their own.
 void parseCommandLine(int argc, char** argv, AppConfig& config);
 

@@ -6,7 +6,7 @@ music, scenes, scripts) are under the MIT license in [`LICENSE`](LICENSE).
 The libraries below are not stored in this repository. CMake downloads them at
 the pinned versions in `cmake/Dependencies.cmake`, and each download keeps its
 own license file. They are all permissive and allow use in closed-source and
-commercial games. The one file that is checked in is the Inter font.
+commercial games. Checked in are the Inter font and a table made from Unicode's CLDR.
 
 | Component | Version | License | Linked into |
 |-----------|---------|---------|-------------|
@@ -29,6 +29,7 @@ commercial games. The one file that is checked in is the Inter font.
 | [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) | commit 5b473bc | MIT | Editor only |
 | [doctest](https://github.com/doctest/doctest) | v2.5.3 | MIT | Tests only |
 | [Inter](https://github.com/rsms/inter) font | 4.0 | SIL Open Font License 1.1 ([`engine/assets/fonts/Inter-LICENSE.txt`](engine/assets/fonts/Inter-LICENSE.txt)) | Engine (compiled in) |
+| [Unicode CLDR](https://cldr.unicode.org) data | 49.1.0 | Unicode License v3 ([`engine/src/loc/generated/UNICODE-LICENSE.txt`](engine/src/loc/generated/UNICODE-LICENSE.txt)) | Engine (compiled in) |
 
 ## Shipping a game made with Splitter
 
@@ -46,6 +47,7 @@ should carry these notices:
   Project (www.freetype.org). All rights reserved."
 - **Inter:** keep `Inter-LICENSE.txt` with the game. The font may be bundled
   and embedded freely but not sold on its own.
+- **Unicode CLDR:** keep `UNICODE-LICENSE.txt` with the game or in its documentation.
 - **zlib-licensed libraries (SDL3, SDL_ttf, Recast & Detour):** no credit is
   required in binaries, though it is appreciated. `engine/src/nav/Crowd.cpp` is an
   altered copy of Detour's `dtCrowd` and says so, as that license asks.

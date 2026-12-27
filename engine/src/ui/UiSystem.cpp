@@ -4,15 +4,19 @@
 #include "splitter/core/Log.hpp"
 #include "splitter/ecs/Reflection.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/loc/Localization.hpp"
 #include "splitter/render/Renderer2D.hpp"
 #include "ui/UiBackend.hpp"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 #include <SDL3/SDL.h>
 
 #include <cmath>
+#include <set>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 
 namespace splitter {
@@ -76,6 +80,9 @@ struct UiSystem::Impl final : public Rml::EventListener {
     bool ready = false;
     std::unordered_map<std::uint64_t, Document> documents;
     std::vector<UiEvent> events;
+    const Localization* localization = nullptr;
+    std::uint64_t languageVersion = 0;
+    std::set<std::string, std::less<>> fallbackFonts; ///< RmlUi keeps them until it shuts down
 
     Impl(AssetManager& a, Renderer2D& r) : assets(a), renderer(r), files(a) {
         if (g_active != nullptr) {
@@ -158,11 +165,92 @@ struct UiSystem::Impl final : public Rml::EventListener {
             log::error("Cannot load UI document '{}'", doc.path);
             return;
         }
+        localizeDocument(doc.element);
         doc.element->AddEventListener(Rml::EventId::Click, this);
         doc.element->AddEventListener(Rml::EventId::Change, this);
         doc.element->AddEventListener(Rml::EventId::Submit, this);
         if (doc.visible) {
             doc.element->Show();
+        }
+    }
+
+    /// Lets every font look in these for letters it lacks.
+    void addFallbackFonts(const std::vector<std::string>& paths) {
+        bool added = false;
+        for (const std::string& path : paths) {
+            if (fallbackFonts.insert(path).second) {
+                added = Rml::LoadFontFace(path, true) || added;
+            }
+        }
+        if (added) {
+            Rml::ReleaseFontResources(); // text already laid out looks for its letters again
+        }
+    }
+
+    /// Fills in an element's `loc` attributes, and those of everything in it.
+    void localize(Rml::Element* e) const {
+        if (localization == nullptr || localization->languages().empty()) {
+            return;
+        }
+        std::vector<std::pair<std::string, std::string>> wanted; // attribute ("" the text), key
+        for (const auto& [name, value] : e->GetAttributes()) {
+            if (name == "loc" || name.starts_with("loc-")) {
+                wanted.emplace_back(name.size() > 4 ? name.substr(4) : "",
+                                    value.Get<Rml::String>());
+            }
+        }
+        bool translated = false;
+        for (const auto& [attribute, key] : wanted) {
+            const auto text = localization->find(key);
+            if (!text) {
+                (void)localization->text(key); // reports the missing key
+            } else if (!attribute.empty()) {
+                e->SetAttribute(attribute, *text);
+            } else {
+                setInner(e, escapeRml(*text));
+                translated = true;
+            }
+        }
+        if (translated) {
+            return; // what was in it is gone
+        }
+        // All children, so that the options inside a <select> are found too.
+        for (int i = 0; i < e->GetNumChildren(true); ++i) {
+            localize(e->GetChild(i));
+        }
+        if (auto* select = dynamic_cast<Rml::ElementFormControlSelect*>(e);
+            select != nullptr && select->GetSelection() >= 0) {
+            select->SetSelection(select->GetSelection()); // it shows a copy of the option's text
+        }
+    }
+
+    void localizeDocument(Rml::ElementDocument* document) const {
+        if (localization == nullptr || localization->languages().empty()) {
+            return;
+        }
+        // For style sheets: body[lang="ja"], body[dir="rtl"].
+        document->SetAttribute("lang", localization->language());
+        document->SetAttribute("dir", Rml::String(localization->rightToLeft() ? "rtl" : "ltr"));
+        localize(document);
+    }
+
+    void followLanguage() {
+        if (localization == nullptr || localization->version() == languageVersion) {
+            return;
+        }
+        languageVersion = localization->version();
+        addFallbackFonts(localization->fonts());
+        Rml::ReleaseTextures(); // images may have a version for this language
+        for (auto& [bits, doc] : documents) {
+            if (doc.element != nullptr) {
+                localizeDocument(doc.element);
+            }
+        }
+    }
+
+    static void setInner(Rml::Element* e, const Rml::String& markup) {
+        if (e->GetInnerRML() != markup) { // unchanged text costs no relayout
+            e->SetInnerRML(markup);
         }
     }
 
@@ -209,11 +297,17 @@ bool UiSystem::ready() const {
     return m_impl->ready;
 }
 
+void UiSystem::setLocalization(const Localization* localization) {
+    m_impl->localization = localization;
+    m_impl->languageVersion = 0;
+}
+
 void UiSystem::sync(World& world) {
     Impl& impl = *m_impl;
     if (!impl.ready) {
         return;
     }
+    impl.followLanguage();
     // Close documents whose entity or component went away.
     for (auto it = impl.documents.begin(); it != impl.documents.end();) {
         const Entity e = Entity::fromBits(it->first);
@@ -255,6 +349,11 @@ void UiSystem::sync(World& world) {
 void UiSystem::update() {
     if (!m_impl->ready) {
         return;
+    }
+    if (m_impl->system.sawOtherLetters && m_impl->localization != nullptr) {
+        // Such as a list of languages, each in its own letters. These fonts can be large, so they
+        // wait until something needs them.
+        m_impl->addFallbackFonts(m_impl->localization->otherFonts());
     }
     m_impl->context->SetDimensions(m_impl->size());
     m_impl->context->Update();
@@ -339,9 +438,12 @@ bool UiSystem::setRml(Entity document, std::string_view id, std::string_view rml
     if (e == nullptr) {
         return false;
     }
-    const Rml::String markup(rml);
-    if (e->GetInnerRML() != markup) { // unchanged text costs no relayout
-        e->SetInnerRML(markup);
+    if (e->HasAttribute("loc")) {
+        e->RemoveAttribute("loc");
+    }
+    Impl::setInner(e, Rml::String(rml));
+    if (rml.find("loc") != std::string_view::npos) {
+        m_impl->localize(e);
     }
     return true;
 }

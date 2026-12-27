@@ -183,6 +183,20 @@ TEST_CASE("cooking compresses what 3D materials use and copies the rest") {
     CHECK(fs::readFile((out / "scripts/a.lua").generic_string()) == "-- hello");
 }
 
+TEST_CASE("a texture's version in another language is cooked like the one it replaces") {
+    const test::TempDir source("cook-language");
+    const test::TempDir output("cook-language-output");
+    source.write("scene.json", R"({"MeshRenderer": {"texture": "sign.png"}})");
+    source.write("locales/fr.json",
+                 R"({"assets": {"sign.png": "sign.fr.png", "icon.png": "icon.fr.png"}})");
+    for (const char* name : {"sign.png", "sign.fr.png", "icon.png", "icon.fr.png"}) {
+        source.write(name, spritePng());
+    }
+    const auto report = cookOk(source, output.path());
+    CHECK(report.textures.size() == 2);
+    CHECK(find(report, "sign.fr.png") != nullptr);
+}
+
 TEST_CASE("cook.json rules choose textures and settings, the last match winning") {
     const test::TempDir source("cook-rules");
     const test::TempDir output("cook-rules-output");
