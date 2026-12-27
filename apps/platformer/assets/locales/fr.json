@@ -1,0 +1,58 @@
+{
+  "name": "Français",
+  "text": {
+    "menu": {
+      "paused": "Pause",
+      "resume": "Reprendre",
+      "save": "Sauvegarder",
+      "load": "Charger",
+      "controls": "Commandes",
+      "language": "Langue : français",
+      "restart": "Recommencer le niveau",
+      "quit": "Quitter",
+      "master": "Général",
+      "music": "Musique",
+      "effects": "Effets"
+    },
+    "controls": {
+      "action": "Action",
+      "keyboard": "Clavier / souris",
+      "gamepad": "Manette",
+      "left": "Aller à gauche",
+      "right": "Aller à droite",
+      "jump": "Sauter",
+      "restart": "Recommencer",
+      "quicksave": "Sauvegarde rapide",
+      "quickload": "Chargement rapide",
+      "none": "aucune",
+      "hint": "Cliquez sur une commande pour la changer.",
+      "waiting": "Appuyez sur la nouvelle commande, ou sur Échap pour annuler.",
+      "defaults": "Rétablir les commandes",
+      "back": "Retour"
+    },
+    "hud": {
+      "coins": "Pièces : {got} / {total}"
+    },
+    "level1": {
+      "sign": "Ramassez les pièces et\ncourez jusqu'au drapeau !"
+    },
+    "input": {
+      "Space": "Espace",
+      "Escape": "Échap",
+      "Left": "Gauche",
+      "Right": "Droite",
+      "Up": "Haut",
+      "Down": "Bas",
+      "Back": "Back",
+      "Start": "Start",
+      "D-pad left": "Croix gauche",
+      "D-pad right": "Croix droite",
+      "D-pad up": "Croix haut",
+      "D-pad down": "Croix bas",
+      "Bottom button": "Bouton du bas",
+      "Right button": "Bouton de droite",
+      "Left button": "Bouton de gauche",
+      "Top button": "Bouton du haut"
+    }
+  }
+}

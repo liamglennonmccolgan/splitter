@@ -906,8 +906,76 @@ itself (a score counting up) rasterizes the new string once. Headless runs
 measure text exactly but make no textures. Lines break at `\n` and, with a
 wrap width, at word boundaries.
 
-This is the base for the game UI module (RmlUi) in a later change, which
-draws its own text through the same fonts.
+Letters that a text's font lacks come from fallback fonts, which the language in use names (see
+[Localization](#localization)). Each is opened when a text first needs it.
+
+SDL_ttf lays out a whole line in one direction, taken from its first letter.
+`render/TextDirection.cpp` turns numbers and Latin words around inside Hebrew and Arabic
+lines, so that they come out right. The rest of Unicode's bidirectional algorithm is missing: a
+Hebrew word inside an English line comes out backwards.
+
+## Localization
+
+A game's texts are in one file for each language, `locales/<code>.json` (`fr`, `pt-BR`,
+`zh-Hant`). Adding a language is adding a file. `Localization` (`splitter/loc/Localization.hpp`)
+documents the format; `game.json` can name another folder and the source language, the one the game
+is written in: `"localization": {"folder": "locales", "source": "en"}`.
+
+```json
+{
+  "name": "Français",
+  "fonts": ["fonts/extra.ttf"],
+  "assets": {"textures/sign.png": "textures/sign.fr.png"},
+  "text": {
+    "menu": {"resume": "Reprendre"},
+    "coins": "{count, plural, one {# pièce} other {# pièces}}"
+  }
+}
+```
+
+**Showing texts.** Everything shown by key follows a change of language on its own:
+
+- `Text`, `ScreenText`, and `Label3D` have a `key`, shown in place of `text`.
+- An element of a UI document has `loc="menu.resume"` for its text, or `loc-placeholder="chat.hint"`
+  for another attribute. It works in markup from `ui.setRml` too. The document's `lang` and `dir`
+  attributes let style sheets adapt: `body[lang="ja"]`.
+- Scripts use `loc.text("coins", {count = 3})`. What they made with it stays as it was, so a script that
+  does not set its texts every step defines `onLanguage(code)` and sets them again there. It is
+  also called when a game saved in another language is loaded.
+
+**Lua:** `loc.text(key [, values])`, `loc.has(key)`, `loc.number(value [, {decimals, percent, group}])`,
+`loc.language()`, `loc.languages()` (a list of `{code, name, rightToLeft}`), `loc.setLanguage(code)`,
+and `loc.saveLanguage()`. `input.label` shows a translation of "Space" or "D-pad left" if there is a
+text `input.Space`. The platformer's pause menu has a language button.
+
+**Messages are ICU MessageFormat** (`loc::Message`), because translators and their tools know it:
+values, `number`, `plural`, `selectordinal`, and `select`, nested as needed. Dates, times, and
+currencies are not covered. Our own parser takes some 300 lines, where the ICU library would add about
+30 MB of data. The plural rules and number formats of every language are from Unicode's CLDR, turned
+into a checked-in table by `tools/make_language_data.py`. The rules stay in CLDR's own notation, read when used.
+
+**Which language.** `--language CODE`, else the one the player saved (`settings/language.json`
+beside the save slots), else the first of the system's languages that the game has, else the
+source. Headless runs skip the system's, and the saved one unless they set `saveDirectory`, so tests always
+start in the source language. A request goes to the nearest language there is: `es-MX`
+tries `es-MX`, `es-419`, `es`, then any Spanish. A text that a language lacks comes from its
+`fallback`, then a wider form of it, then the source.
+
+**Assets.** `AssetManager::setReplacements` makes one path stand for another and reports those that
+change to their watchers, so textures, sounds, documents, and anything else that hot-reloads
+changes with the language, with nothing to do in the code that uses it. `splitter_cook` compresses a
+replacement like the texture it replaces.
+
+**Fonts.** Inter covers Latin, Greek, and Cyrillic. Other languages name fonts of their own in
+`fonts`. Fonts of languages not in use are read only when letters appear that need them, such as in a
+list of languages. RmlUi cannot forget a fallback font, so if a game has both Chinese and Japanese, its
+documents should also set `font-family` by `lang` to get each one's letter shapes.
+
+**Finding mistakes.** Language files hot-reload, and one that cannot be read leaves the texts as they
+were. View > Language in the editor shows the game in any language, or in accented English a third longer
+(`--language en-XA`), which shows what cannot be translated and what will not fit. Check
+Translations there, or `splitter_editor --assets DIR --check-translations`, lists texts that are missing
+or left over, whose values differ from the source's, or that lack a plural form.
 
 ## Game UI
 
@@ -1629,6 +1697,7 @@ Each module is a folder under `engine/include/splitter/<module>/` and
    - `ndim`: N-dimensional vectors, rotations, polytopes, projections, slices, and hyperspaces, with their components and `HyperSystem`. It uses only `core` and `ecs`, so `render` can draw `HyperShape`s.
    - `spline`: `Spline`, `SplineCurve`, and `SplineFollower`. It uses only `core` and `ecs`; the geometry built along splines is in `render`.
 4. `assets`: asset paths, handles, caches, hot reload.
+   - `loc`: languages, messages, and `Localization`. It uses `assets`.
    - `terrain`: `TerrainData`, its files and brushes, and `TerrainSystem`. It uses `assets`, `spline`, and `ecs`; drawing it is in `render`, colliding with it in `physics`.
    - `fluid`: liquids. The solvers and their meshes (`ParticleFluid`, `WaterGrid`, `FluidSurface`, `WaterSurface`) use only `core` and are built on their own, optimized even in Debug; `FluidSystem` runs the components. `physics` implements its `FluidSolids`, and drawing is in `render`.
 5. `render`: `Renderer2D`, textures, sprites, tilemaps, 2D cameras; `Renderer3D`, meshes, glTF models, skeletal animation (`Animator`, `BoneAttachment`, `AnimationStateMachine`, `MorphTargets`), particles (`ParticleEmitter`, `ParticleSystem`), spline geometry (`SplineMesh`, `SplineShape2D`), 3D components.
@@ -1669,6 +1738,7 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 | Jolt Physics   | v5.7.0           | 3D rigid bodies, character controller, ray casts. Built with RTTI on (engine classes derive from Jolt interfaces), SIMD extensions beyond SSE4.2 off (so one binary runs on any x64 CPU), and its debug renderer and profiler off. |
 | SDL_ttf        | release-3.2.2    | Text: font loading, shaping, rasterizing. Built from its vendored FreeType, HarfBuzz, and plutosvg (colour emoji fonts) submodules, always static, so no system font libraries are needed. |
 | Inter          | 4.0 (font file)  | The built-in font, in `engine/assets/fonts` and compiled into the engine. SIL Open Font License (`Inter-LICENSE.txt`), which allows bundling it in games. |
+| Unicode CLDR   | 49.1.0 (data)    | Plural rules and number formats, in `engine/src/loc/generated`. Not fetched: `tools/make_language_data.py` makes the table. Unicode License v3. |
 | RmlUi          | 6.3              | Game UI: RML/RCSS documents, layout, animation, form controls. Built static with its FreeType font engine linked to SDL_ttf's FreeType (`CMAKE_DISABLE_FIND_PACKAGE_Freetype` stops it finding a system copy). MIT license. |
 
 ## Conventions
@@ -1693,4 +1763,4 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.
-8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++) *(done)*; particle effects editor *(done)*; localization; Android, then iOS.
+8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++) *(done)*; particle effects editor *(done)*; localization *(done)*; Android, then iOS.

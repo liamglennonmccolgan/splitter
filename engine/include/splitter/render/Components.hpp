@@ -56,6 +56,8 @@ struct Camera2D {
 /// with the camera (signs, speech bubbles, damage numbers).
 struct Text {
     std::string text;
+    /// Shows the translation with this key, if there is one, instead of `text` (see Localization).
+    std::string key;
     /// Asset path of a TTF or OTF font. Empty uses the built-in font (Inter).
     std::string font;
     /// Font size in world units.
@@ -75,6 +77,8 @@ struct Text {
 /// plus `offset` pixels, so it stays put at any resolution.
 struct ScreenText {
     std::string text;
+    /// Shows the translation with this key, if there is one, instead of `text` (see Localization).
+    std::string key;
     std::string font;
     /// Font size in pixels.
     float size = 24.0f;

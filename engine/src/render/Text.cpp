@@ -1,5 +1,6 @@
 #include "splitter/render/Text.hpp"
 
+#include "render/TextDirection.hpp"
 #include "splitter/assets/AssetManager.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/render/Renderer2D.hpp"
@@ -11,9 +12,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <span>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace splitter {
 
@@ -55,12 +59,18 @@ struct FontFile {
     std::string bytes; // empty for the built-in font, whose bytes are static
     std::span<const unsigned char> data;
     bool failed = false;
-    std::map<int, TTF_Font*> sizes;
+    struct Sized {
+        TTF_Font* font = nullptr;
+        std::size_t fallbacks = 0; ///< how many of the fallback fonts it looks in so far
+    };
+    /// By pixel size. A font that others look in for letters is opened again, under the negative
+    /// size, so that two fonts never end up looking in each other in turn.
+    std::map<int, Sized> sizes;
     AssetManager::WatchId watch = 0;
 
     void closeAll() {
-        for (auto& [size, font] : sizes) {
-            TTF_CloseFont(font);
+        for (auto& [size, sized] : sizes) {
+            TTF_CloseFont(sized.font);
         }
         sizes.clear();
     }
@@ -80,6 +90,8 @@ struct TextRenderer::Impl {
     std::unordered_map<std::string, FontFile> fonts;
     std::unordered_map<std::string, CachedText> cache;
     std::uint64_t frame = 1;
+    std::vector<std::string> fallbacks;
+    std::string language;
 
     Impl(AssetManager& a, Renderer2D& r) : assets(a), renderer(r) {
         ready = TTF_Init();
@@ -130,14 +142,46 @@ struct TextRenderer::Impl {
         if (it == fonts.end()) {
             return;
         }
-        // Anything drawn with the old font is stale; drop the whole cache.
-        cache.clear();
-        it->second.closeAll();
+        // Anything drawn with the old font is stale; drop the whole cache. Other fonts may look
+        // in this one for letters, so they start over too.
+        closeFonts();
         load(path, it->second);
         log::info("Reloaded font '{}'", path);
     }
 
-    TTF_Font* font(const std::string& path, int size) {
+    void closeFonts() {
+        cache.clear();
+        for (auto& [path, file] : fonts) {
+            file.closeAll();
+        }
+    }
+
+    /// The font, able to show `text` as far as the fallback fonts allow.
+    TTF_Font* fontFor(std::string_view text, const std::string& path, int size) {
+        FontFile::Sized* sized = font(path, size);
+        if (sized == nullptr) {
+            return nullptr;
+        }
+        const char* at = text.data();
+        std::size_t left = text.size();
+        while (left > 0 && sized->fallbacks < fallbacks.size()) {
+            const Uint32 c = SDL_StepUTF8(&at, &left);
+            const bool invisible = c < 0x20 || (c >= 0x200B && c <= 0x200F) ||
+                                   (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) ||
+                                   (c >= 0xFE00 && c <= 0xFE0F);
+            while (!invisible && sized->fallbacks < fallbacks.size() &&
+                   !TTF_FontHasGlyph(sized->font, c)) {
+                const std::string& next = fallbacks[sized->fallbacks++];
+                const FontFile::Sized* more = next != path ? font(next, -size) : nullptr;
+                if (more != nullptr && !TTF_AddFallbackFont(sized->font, more->font)) {
+                    log::warn("Cannot use '{}' for missing letters: {}", next, SDL_GetError());
+                }
+            }
+        }
+        return sized->font;
+    }
+
+    FontFile::Sized* font(const std::string& path, int size) {
         if (!ready) {
             return nullptr;
         }
@@ -146,19 +190,21 @@ struct TextRenderer::Impl {
             return nullptr;
         }
         if (const auto it = f.sizes.find(size); it != f.sizes.end()) {
-            return it->second;
+            return &it->second;
         }
         SDL_IOStream* io = SDL_IOFromConstMem(f.data.data(), f.data.size());
         TTF_Font* opened =
-            io != nullptr ? TTF_OpenFontIO(io, true, static_cast<float>(size)) : nullptr;
+            io != nullptr ? TTF_OpenFontIO(io, true, static_cast<float>(std::abs(size))) : nullptr;
         if (opened == nullptr) {
             log::error("Cannot open font '{}': {}", path.empty() ? "(built-in)" : path,
                        SDL_GetError());
             f.failed = true;
             return nullptr;
         }
-        f.sizes.emplace(size, opened);
-        return opened;
+        if (!language.empty()) {
+            TTF_SetFontLanguage(opened, language.c_str());
+        }
+        return &(f.sizes[size] = {opened, 0});
     }
 
     static std::string key(std::string_view text, const TextStyle& style, int size, int wrap) {
@@ -185,11 +231,12 @@ struct TextRenderer::Impl {
             it->second.lastUsed = frame;
             return &it->second.texture;
         }
-        TTF_Font* f = font(style.font, size);
+        TTF_Font* f = fontFor(text, style.font, size);
         if (f == nullptr) {
             return nullptr;
         }
         TTF_SetFontWrapAlignment(f, ttfAlign(style.align));
+        const std::string shaped = prepareRightToLeft(text);
 
         Texture texture;
         if (SDL_Renderer* sdl = renderer.sdlRenderer(); sdl != nullptr) {
@@ -197,7 +244,7 @@ struct TextRenderer::Impl {
             const SDL_Color white{255, 255, 255, 255};
             // A wrap width of 0 still breaks lines at '\n'.
             SDL_Surface* surface =
-                TTF_RenderText_Blended_Wrapped(f, text.data(), text.size(), white, wrap);
+                TTF_RenderText_Blended_Wrapped(f, shaped.data(), shaped.size(), white, wrap);
             if (surface == nullptr) {
                 log::warn("Cannot draw text: {}", SDL_GetError());
                 return nullptr;
@@ -216,7 +263,7 @@ struct TextRenderer::Impl {
             // Headless: measure exactly, make no GPU texture.
             int w = 0;
             int h = 0;
-            if (!TTF_GetStringSizeWrapped(f, text.data(), text.size(), wrap, &w, &h)) {
+            if (!TTF_GetStringSizeWrapped(f, shaped.data(), shaped.size(), wrap, &w, &h)) {
                 return nullptr;
             }
             texture = Texture(w, h, nullptr);
@@ -230,6 +277,15 @@ TextRenderer::TextRenderer(AssetManager& assets, Renderer2D& renderer)
     : m_impl(std::make_unique<Impl>(assets, renderer)) {}
 
 TextRenderer::~TextRenderer() = default;
+
+void TextRenderer::setFallbackFonts(std::vector<std::string> fonts, std::string_view language) {
+    if (fonts == m_impl->fallbacks && language == m_impl->language) {
+        return;
+    }
+    m_impl->closeFonts();
+    m_impl->fallbacks = std::move(fonts);
+    m_impl->language = language;
+}
 
 Vec2 TextRenderer::measure(std::string_view text, const TextStyle& style) {
     const Texture* t = m_impl->rasterize(text, style);

@@ -26,7 +26,9 @@ end
 
 function Hud:update(dt)
   local got = self.total - coinsLeft()
-  world.set(self.entity, "ScreenText", {text = "Coins: " .. got .. " / " .. self.total})
+  world.set(self.entity, "ScreenText", {
+    text = loc.text("hud.coins", {got = got, total = self.total}),
+  })
 end
 
 return Hud

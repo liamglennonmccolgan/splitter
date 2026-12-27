@@ -62,6 +62,9 @@ private:
 class UiSystemInterface final : public Rml::SystemInterface {
 public:
     double GetElapsedTime() override;
+    /// Sees every piece of text a document shows. It changes nothing, but notes whether there
+    /// were letters that the built-in font lacks.
+    int TranslateString(Rml::String& translated, const Rml::String& input) override;
     bool LogMessage(Rml::Log::Type type, const Rml::String& message) override;
     void SetClipboardText(const Rml::String& text) override;
     void GetClipboardText(Rml::String& text) override;
@@ -69,6 +72,7 @@ public:
     void DeactivateKeyboard() override;
 
     Renderer2D* renderer = nullptr;
+    bool sawOtherLetters = false;
 };
 
 /// Turns RmlUi's meshes into Renderer2D geometry commands. RmlUi works in

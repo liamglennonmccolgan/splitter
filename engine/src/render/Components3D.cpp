@@ -10,6 +10,7 @@ namespace splitter {
 void registerRender3DComponents(ComponentRegistry& registry) {
     registry.add<Label3D>("Label3D")
         .field("text", &Label3D::text)
+        .field("key", &Label3D::key)
         .field("font", &Label3D::font)
         .field("size", &Label3D::size)
         .field("color", &Label3D::color)

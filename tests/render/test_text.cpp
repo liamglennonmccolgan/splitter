@@ -1,4 +1,5 @@
 #include "TestUtil.hpp"
+#include "render/TextDirection.hpp"
 
 #include <splitter/assets/AssetManager.hpp>
 #include <splitter/ecs/Reflection.hpp>
@@ -236,4 +237,15 @@ return M
     REQUIRE(title != nullptr);
     const Vec2 out = game.renderer().outputSize();
     CHECK(title->dest.x + title->dest.w / 2.0f == doctest::Approx(out.x / 2.0f).epsilon(0.01));
+}
+
+TEST_CASE("numbers and Latin words are turned around inside right-to-left lines") {
+    CHECK(prepareRightToLeft("Coins: 12") == "Coins: 12");
+    CHECK(prepareRightToLeft("Caf\u00E9 \u65E5\u672C 12") == "Caf\u00E9 \u65E5\u672C 12");
+    CHECK(prepareRightToLeft("שלום 123") == "שלום 321");
+    CHECK(prepareRightToLeft("שלום 1,234.5 / 67") == "שלום 5.432,1 / 76");
+    CHECK(prepareRightToLeft("12 שלום 50% $30") == "21 שלום %05 03$");
+    CHECK(prepareRightToLeft("שלום Big (old) Ben, 7!") == "שלום 7 ,neB (dlo) giB!");
+    CHECK(prepareRightToLeft("One 12\nשלום 12\n") == "One 12\nשלום 21\n");
+    CHECK(prepareRightToLeft("שלום e\u0301a") == "שלום ae\u0301");
 }

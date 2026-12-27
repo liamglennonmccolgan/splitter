@@ -2,13 +2,19 @@
 // assets, with no C++ of their own), such as the isometric RPG sample:
 //
 //   splitter_editor [--assets DIR] [--select NAME] [--brush NAME] [--effect PATH] [--play]
-//                   [--headless] [--frames N] [--screenshot FILE]
+//                   [--language CODE] [--check-translations] [--headless] [--frames N]
+//                   [--screenshot FILE]
+//
+// --check-translations compares the game's languages, lists what is missing or does not fit, and
+// exits (with 1 if there was anything).
 //
 // DIR is a game's assets folder (the one holding game.json); it defaults to
 // the RPG sample's. A game with its own C++ components or systems runs the
 // editor from its own executable instead: `splitter_platformer --editor`.
+#include <splitter/assets/AssetManager.hpp>
 #include <splitter/core/Log.hpp>
 #include <splitter/editor/Editor.hpp>
+#include <splitter/loc/Localization.hpp>
 #include <splitter/runtime/Game.hpp>
 
 #define SDL_MAIN_HANDLED
@@ -36,6 +42,13 @@ int main(int argc, char** argv) {
         splitter::log::error("Cannot open a game: {}", error);
         splitter::log::error("Usage: splitter_editor --assets <folder with game.json>");
         return 1;
+    }
+    if (std::any_of(argv + 1, argv + argc,
+                    [](std::string_view arg) { return arg == "--check-translations"; })) {
+        const splitter::AssetManager assets(assetRoot);
+        splitter::Localization localization(assets);
+        localization.load(settings->localeFolder, settings->sourceLanguage);
+        return localization.logProblems() == 0 ? 0 : 1;
     }
     splitter::AppConfig config = settings->appConfig();
     config.width = std::max(config.width, 1600);

@@ -6,10 +6,12 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace splitter {
 
 class AssetManager;
+class Localization;
 class World;
 class Renderer2D;
 class Texture;
@@ -45,6 +47,11 @@ public:
     ~TextRenderer();
     TextRenderer(const TextRenderer&) = delete;
     TextRenderer& operator=(const TextRenderer&) = delete;
+
+    /// Fonts (asset paths) to look in, in this order, for letters that a text's own font lacks.
+    /// One is read when a text first needs it. `language` (such as "ja") picks between the
+    /// shapes that some fonts have for the same letter in different languages.
+    void setFallbackFonts(std::vector<std::string> fonts, std::string_view language = {});
 
     /// Size of the text's bounding box in pixels, or {0, 0} if the font cannot be loaded.
     [[nodiscard]] Vec2 measure(std::string_view text, const TextStyle& style);
@@ -89,7 +96,9 @@ struct TextView3D {
 /// Draws every Text (2D world), ScreenText (screen), and, when `view3D` is
 /// given, Label3D (3D world point) component. Call between Renderer2D's
 /// beginFrame and endFrame, for example from renderWorld's overlay. `alpha`
-/// blends moving entities between simulation steps like sprites.
-void renderText(World& world, TextRenderer& text, float alpha, const TextView3D* view3D = nullptr);
+/// blends moving entities between simulation steps like sprites. Texts with a `key` are translated
+/// by `localization`, if given.
+void renderText(World& world, TextRenderer& text, float alpha, const TextView3D* view3D = nullptr,
+                const Localization* localization = nullptr);
 
 } // namespace splitter

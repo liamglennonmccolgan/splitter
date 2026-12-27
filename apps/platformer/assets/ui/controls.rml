@@ -6,16 +6,16 @@
 </head>
 <body>
     <div id="panel">
-        <h1>Controls</h1>
+        <h1 loc="menu.controls">Controls</h1>
         <div class="row heading">
-            <span class="action">Action</span>
-            <span class="slot">Keyboard / mouse</span>
-            <span class="slot">Gamepad</span>
+            <span class="action" loc="controls.action">Action</span>
+            <span class="slot" loc="controls.keyboard">Keyboard / mouse</span>
+            <span class="slot" loc="controls.gamepad">Gamepad</span>
         </div>
         <div id="rows"></div>
         <p id="hint"></p>
-        <button id="defaults">Restore defaults</button>
-        <button id="back">Back</button>
+        <button id="defaults" loc="controls.defaults">Restore defaults</button>
+        <button id="back" loc="controls.back">Back</button>
     </div>
 </body>
 </rml>

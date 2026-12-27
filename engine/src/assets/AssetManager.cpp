@@ -14,7 +14,9 @@ AssetManager::AssetManager(std::string root) : m_root(std::move(root)) {
 }
 
 std::string AssetManager::resolve(std::string_view assetPath) const {
-    return m_root + "/" + std::string(assetPath);
+    const auto replaced = m_replacements.find(assetPath);
+    return m_root + "/" +
+           (replaced != m_replacements.end() ? replaced->second : std::string(assetPath));
 }
 
 std::optional<std::string> AssetManager::readText(std::string_view assetPath) const {
@@ -40,6 +42,26 @@ void AssetManager::unwatch(WatchId id) {
     m_watches.erase(id);
 }
 
+void AssetManager::setReplacements(std::map<std::string, std::string, std::less<>> replacements) {
+    if (replacements == m_replacements) {
+        return;
+    }
+    std::map<WatchId, std::string> before;
+    for (const auto& [id, w] : m_watches) {
+        before.emplace(id, resolve(w.assetPath));
+    }
+    m_replacements = std::move(replacements);
+    std::vector<WatchId> changed;
+    for (auto& [id, w] : m_watches) {
+        const std::string now = resolve(w.assetPath);
+        if (now != before[id]) {
+            w.lastWrite = fs::lastWriteTime(now);
+            changed.push_back(id);
+        }
+    }
+    fire(changed);
+}
+
 int AssetManager::pollChanges() {
     // Collect first: a callback may add or remove watches.
     std::vector<WatchId> changed;
@@ -50,6 +72,10 @@ int AssetManager::pollChanges() {
         }
         w.lastWrite = now;
     }
+    return fire(changed);
+}
+
+int AssetManager::fire(const std::vector<WatchId>& changed) {
     int fired = 0;
     for (const WatchId id : changed) {
         if (const auto it = m_watches.find(id); it != m_watches.end()) {

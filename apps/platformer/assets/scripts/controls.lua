@@ -4,14 +4,8 @@
 -- a key is already taken.
 local Controls = {}
 
-local ROWS = {
-  {action = "left", title = "Move left"},
-  {action = "right", title = "Move right"},
-  {action = "jump", title = "Jump"},
-  {action = "restart", title = "Restart"},
-  {action = "quicksave", title = "Quick save"},
-  {action = "quickload", title = "Quick load"},
-}
+-- What each is called is in locales/*.json, as "controls.left" and so on.
+local ACTIONS = {"left", "right", "jump", "restart", "quicksave", "quickload"}
 
 local function isGamepad(binding)
   return binding:match("^Pad:") ~= nil or binding:match("^Axis:") ~= nil
@@ -25,16 +19,16 @@ local function find(bindings, gamepad)
 end
 
 local function refresh(self)
-  for _, row in ipairs(ROWS) do
+  for _, action in ipairs(ACTIONS) do
     for _, gamepad in ipairs({false, true}) do
-      local bindings = input.bindings(row.action)
+      local bindings = input.bindings(action)
       local at = find(bindings, gamepad)
-      local id = (gamepad and "pad-" or "key-") .. row.action
-      ui.setText(self.entity, id, at and input.label(bindings[at]) or "none")
+      local id = (gamepad and "pad-" or "key-") .. action
+      ui.setText(self.entity, id, at and input.label(bindings[at]) or loc.text("controls.none"))
       ui.setClass(self.entity, id, "waiting", false)
     end
   end
-  ui.setText(self.entity, "hint", "Click a binding to change it.")
+  ui.setText(self.entity, "hint", loc.text("controls.hint"))
 end
 
 -- Puts `binding` in the action's slot. An action that already used it gets the
@@ -63,10 +57,10 @@ end
 
 function Controls:start()
   local rows = ""
-  for _, row in ipairs(ROWS) do
-    rows = rows .. '<div class="row"><span class="action">' .. row.title .. '</span>'
-      .. '<button class="slot" id="key-' .. row.action .. '"></button>'
-      .. '<button class="slot" id="pad-' .. row.action .. '"></button></div>'
+  for _, action in ipairs(ACTIONS) do
+    rows = rows .. '<div class="row"><span class="action" loc="controls.' .. action .. '"></span>'
+      .. '<button class="slot" id="key-' .. action .. '"></button>'
+      .. '<button class="slot" id="pad-' .. action .. '"></button></div>'
   end
   ui.setRml(self.entity, "rows", rows)
   refresh(self)
@@ -93,6 +87,11 @@ function Controls:update(dt)
   end
 end
 
+-- Texts with a `loc` attribute change by themselves; the ones set here do not.
+function Controls:onLanguage(language)
+  refresh(self)
+end
+
 function Controls:onUi(event)
   if event.type ~= "click" then return end
   local device, action = event.id:match("^(%a+)-(%a+)$")
@@ -112,7 +111,7 @@ function Controls:onUi(event)
     input.capture({keyboard = true, mouse = device == "key", gamepad = device == "pad"})
     ui.setText(self.entity, event.id, "...")
     ui.setClass(self.entity, event.id, "waiting", true)
-    ui.setText(self.entity, "hint", "Press the new control, or Escape to cancel.")
+    ui.setText(self.entity, "hint", loc.text("controls.waiting"))
   end
 end
 

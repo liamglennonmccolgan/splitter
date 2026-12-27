@@ -27,6 +27,18 @@ local function refreshLoadButton(self)
   ui.setClass(self.entity, "load", "disabled", not save.exists(SLOT))
 end
 
+-- Goes to the next language there is, in the order of their codes.
+local function nextLanguage()
+  local languages = loc.languages()
+  for i, language in ipairs(languages) do
+    if language.code == loc.language() then
+      loc.setLanguage(languages[i % #languages + 1].code)
+      loc.saveLanguage()
+      return
+    end
+  end
+end
+
 function Menu:start()
   ui.setValue(self.entity, "volume", tostring(audio.volume()))
   for _, bus in ipairs({"music", "effects"}) do
@@ -62,6 +74,8 @@ function Menu:onUi(event)
     save.loadGame(SLOT) -- the saved world (menu closed) replaces this one
   elseif event.type == "click" and event.id == "controls" then
     showControls(self, true)
+  elseif event.type == "click" and event.id == "language" then
+    nextLanguage()
   elseif event.type == "click" and event.id == "restart" then
     game.setTimeScale(1)
     scene.load(scene.current())

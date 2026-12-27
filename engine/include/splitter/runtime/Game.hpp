@@ -6,6 +6,7 @@
 #include "splitter/core/Application.hpp"
 #include "splitter/core/Profiler.hpp"
 #include "splitter/ecs/World.hpp"
+#include "splitter/loc/Localization.hpp"
 #include "splitter/net/Session.hpp"
 #include "splitter/physics/Contacts.hpp"
 #include "splitter/platform/Input.hpp"
@@ -35,6 +36,7 @@ namespace splitter {
 ///       "input": "config/input.json",
 ///       "graphics": "3d",       (or "2d", with "gpu": true for GPU particles)
 ///       "hotReload": true,
+///       "localization": {"folder": "locales", "source": "en"},   (these are the defaults)
 ///       "profilerKey": "F3"      (shows the profiler; "" for no key, for example in a release)
 ///     }
 struct GameSettings {
@@ -58,6 +60,10 @@ struct GameSettings {
     /// Folder for save games. Empty uses the platform's per-user data folder.
     std::string saveDirectory;
     AudioBuses audioBuses;
+    /// Folder with a file for each language the game has (see Localization). It need not exist.
+    std::string localeFolder = "locales";
+    /// The language the game is written in, whose texts stand in for any that others lack.
+    std::string sourceLanguage = "en";
 
     /// Reads `<assetRoot>/game.json`. Returns nullopt and fills `error` on failure.
     static std::optional<GameSettings> load(const std::string& assetRoot,
@@ -85,6 +91,8 @@ struct GameSettings {
 ///       (see "Rebinding controls" in docs/ARCHITECTURE.md)
 ///   ui.rect(x, y, w, h [, color [, outline]])  (a screen rectangle in pixels, drawn
 ///       until the next simulation step; call it from update for a HUD)
+///   loc.text(key [, values]) -> text, loc.setLanguage(code), loc.languages(), and more
+///       (see "Localization" in docs/ARCHITECTURE.md)
 ///   profiler.show([on]), profiler.visible(), profiler.begin(name), profiler.finish(),
 ///   profiler.stats()   (see "Profiling" in docs/ARCHITECTURE.md)
 ///   ui.size() -> width, height                 (of the screen, in pixels)
@@ -202,6 +210,8 @@ public:
     [[nodiscard]] TerrainSystem& terrains() { return *m_terrains; }
     /// The liquid behind Fluid and Water components.
     [[nodiscard]] FluidSystem& fluids() { return *m_fluids; }
+    /// The game's texts in the language being played (see setLanguage).
+    [[nodiscard]] Localization& localization() { return m_localization; }
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
@@ -236,6 +246,15 @@ public:
     /// folder beside the save slots. They load on their own at startup, except
     /// in headless runs that set no saveDirectory (so tests see the defaults).
     bool saveBindings();
+    /// Changes the language, everywhere at once: texts, documents, fonts, and assets that have a
+    /// version for it. Scripts are told by `onLanguage(code)` in the next step. False if the game
+    /// has nothing near that language.
+    bool setLanguage(std::string_view code);
+    /// Keeps the language for the next run, beside the saved controls. A game starts in, from
+    /// first to last: AppConfig::language, the saved one, the first of the player's system
+    /// languages that it has, its source language. Headless runs skip the middle two, except that
+    /// with a saveDirectory they read the saved one.
+    bool saveLanguage();
     /// Saves the world, the current scene path, the time scale, and every
     /// script's `onSave()` table to a slot. Returns false on failure.
     bool saveGame(std::string_view slot);
@@ -335,6 +354,18 @@ private:
     bool loadInputMap();
     /// Applies the player's saved bindings once the save folder is readable.
     void loadSavedBindings();
+    /// Finds the game's languages and starts in the right one.
+    void startLocalization();
+    /// Applies the player's saved language once the save folder is readable.
+    void loadSavedLanguage();
+    /// Brings fonts, documents, and assets into the current language, if it changed.
+    void applyLanguage();
+    /// Tells scripts about a language change.
+    void dispatchLanguage();
+    void bindLocalizationScripts();
+    /// The player's settings. They sit beside the save slots, not among them, so that save.list()
+    /// stays the player's own saves.
+    [[nodiscard]] SaveStore settingsStore();
     void bindInputScripts();
     void bindProfilerScripts();
     /// True if the event was the profiler's key.
@@ -347,6 +378,7 @@ private:
 
     GameSettings m_settings;
     AssetManager m_assets;
+    Localization m_localization{m_assets};
     World m_world;
     net::Session m_network;
     Input m_input;
@@ -398,6 +430,9 @@ private:
     std::set<std::string, std::less<>> m_spawnedWatched;
     std::unique_ptr<SaveStore> m_saves;
     bool m_bindingsPending = false;
+    bool m_languagePending = false;      ///< the saved one is not read yet
+    bool m_tellLanguage = false;         ///< scripts have not heard of the change
+    std::uint64_t m_languageVersion = 0; ///< what applyLanguage() last applied
     std::optional<std::string> m_pendingSave;
     std::vector<Entity> m_loadedEntities;
     AssetManager::WatchId m_inputWatch = 0;

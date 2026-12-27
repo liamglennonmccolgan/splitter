@@ -16,8 +16,10 @@ gaps to the implementer's discretion.
 4. Faster scripting (number lists and tables passed straight between Lua and C++, and less
    work around each script call; see [Scripting](ARCHITECTURE.md#scripting)): done.
 5. Particle effects editor (the Effect panel; see [Editor](ARCHITECTURE.md#editor)): done.
-6. Localization. **Next.**
-7. Android, then iOS.
+6. Localization (a file for each language, ICU messages, fonts and assets by language; see
+   [Localization](ARCHITECTURE.md#localization)): done.
+7. Android, then iOS. **Next.** On Android, check that `fs::listFiles` finds the `locales`
+   folder inside the APK.
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
 scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
@@ -191,7 +193,10 @@ Known flagged gaps left by step 5, any of which he might ask for:
 
 - Text: `Label3D` draws over 3D (not depth-tested); no outline or shadow.
 - UI: no CSS transforms, clip masks or shader effects; no HarfBuzz shaping
-  inside RmlUi.
+  inside RmlUi, so Arabic, Hebrew, and Hindi do not display properly in documents (they do in
+  text components). RmlUi's `harfbuzz` sample is a font engine to start from.
+- Localization: no dates, times, or currencies; layouts are not mirrored for right-to-left
+  languages; no panel edits translations.
 - Prefabs and saves: script state is saved only through `onSave`.
 - Skeletal animation: one draw per skinned mesh (no instancing), 128-joint
   cap. Morphed and skinned parts are always one-sided. A transition that interrupts

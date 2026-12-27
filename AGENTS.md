@@ -22,6 +22,9 @@ ctest --preset debug                                    # run all tests
 # ... with a terrain brush in hand: --select ground --brush paint
 # ... with a particle effect open and playing: --effect effects/rain.particles.json
 python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
+# A game in another language (en-XA is stretched, accented English), and what is untranslated:
+./build/debug/apps/platformer/splitter_platformer --language fr --frames 60 --screenshot shot.png
+./build/debug/apps/editor/splitter_editor --assets apps/platformer/assets --check-translations
 # Compress a game's textures for release, then run the result:
 ./build/debug/apps/cook/splitter_cook apps/fps/assets build/fps-cooked
 ./build/debug/apps/fps/splitter_fps --assets build/fps-cooked
@@ -109,6 +112,10 @@ when they pass locally. Nothing reruns on main after a merge.
   which is optimized in Debug too. A mesh that changes every frame uses
   `Renderer3D::updateMesh`, never a new mesh. Try the `apps/stress` scenes before and
   after a change to such code.
+- Text that players read has a key and lives in a game's `locales/<code>.json`, not in scenes,
+  documents, or scripts: `key` on text components, `loc="..."` in UI documents, `loc.text` in Lua
+  (and `onLanguage` to set it again). Counts are `{n, plural, ...}` messages; never build
+  sentences from pieces. A new text goes into every language the game has.
 - Menus and HUDs with layout or buttons are UI documents (`.rml` + `.rcss` in a
   game's assets, shown by a `UiDocument` component); only `engine/src/ui/` may
   include RmlUi. Script reactions go in the entity's `onUi(event)`.

@@ -15,6 +15,8 @@ add_executable(splitter_tests
     terrain/test_terrain_draw.cpp
     terrain/test_terrain_world.cpp
     assets/test_assets.cpp
+    loc/test_language.cpp
+    loc/test_localization.cpp
     render/test_renderer.cpp
     render/test_text.cpp
     ui/test_ui.cpp
@@ -47,6 +49,7 @@ add_executable(splitter_tests
     runtime/test_profiler_game.cpp
     runtime/test_save_games.cpp
     runtime/test_rebinding.cpp
+    runtime/test_localization_game.cpp
     runtime/test_hierarchy_game.cpp
     runtime/test_animation_game.cpp
     runtime/test_animation_graph_game.cpp

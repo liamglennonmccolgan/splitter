@@ -23,6 +23,8 @@ void parseCommandLine(int argc, char** argv, AppConfig& config) {
             config.profile = true;
         } else if (arg == "--screenshot" && i + 1 < argc) {
             config.screenshotPath = argv[++i];
+        } else if (arg == "--language" && i + 1 < argc) {
+            config.language = argv[++i];
         } else if (arg == "--frames" && i + 1 < argc) {
             const std::string_view value = argv[++i];
             std::uint64_t frames = 0;
