@@ -50,6 +50,12 @@ std::vector<std::string> listFiles(const std::string& folder) {
         }
         SDL_free(static_cast<void*>(found));
     }
+#ifdef SDL_PLATFORM_WINDOWS
+    // SDL separates folders with backslashes there. Elsewhere a backslash can be part of a name.
+    for (std::string& file : files) {
+        std::replace(file.begin(), file.end(), '\\', '/');
+    }
+#endif
     std::sort(files.begin(), files.end());
     return files;
 }
