@@ -46,6 +46,9 @@ function Menu:start()
     ui.setValue(self.entity, bus, tostring(audio.bus(bus).volume))
   end
   refreshLoadButton(self)
+  if game.platform() == "ios" then -- apps there do not end themselves; players swipe them away
+    ui.setStyle(self.entity, "quit", "display", "none")
+  end
 end
 
 function Menu:update(dt)

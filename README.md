@@ -12,7 +12,7 @@ be easy to work on for both humans and LLM coding assistants.
 > first-person room, an isometric village, and a 240-unit RTS field run on
 > them. A Dear ImGui editor (scene view with gizmos, hierarchy, inspector,
 > assets, console, undo, play mode) attaches to any of them, and the samples
-> also run in a web browser and on Android. An iOS port is next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+> also run in a web browser and on Android and iOS. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Building
 
@@ -67,6 +67,28 @@ logs appear in `adb logcat -s splitter`. Games show on-screen controls until a g
 keyboard is used; to see them on a desktop, start a game with `--touch`. CI builds
 the APKs and uploads them as the `splitter-android` artifact. For signed releases, see the
 "Android" section of docs/ARCHITECTURE.md.
+
+## Running on iPhone and iPad
+
+On a Mac with Xcode and CMake:
+
+```sh
+cmake --preset ios                      # makes build/ios/Splitter.xcodeproj
+cmake --build --preset ios-simulator
+tools/ios_smoke.sh                      # runs every sample on an iPhone simulator
+open build/ios/Splitter.xcodeproj       # pick a sample's scheme and a simulator, then Run
+```
+
+A real device needs the apps signed. Configure with your Apple developer team and an app id prefix
+of your own, then pick the device in Xcode:
+
+```sh
+cmake --preset ios -DSPLITTER_IOS_TEAM=ABCDE12345 -DSPLITTER_IOS_BUNDLE_PREFIX=com.example
+```
+
+CI builds the apps too, and uploads them unsigned (`.ipa`) with pictures from the simulator as the
+`splitter-ios` artifact. Without a Mac, a tool such as Sideloadly can sign one of those with an
+Apple account and install it. See the "iOS" section of docs/ARCHITECTURE.md.
 
 ## Measuring speed
 

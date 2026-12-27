@@ -9,7 +9,7 @@ in the same commit as any code that changes a decision recorded here.
    an RTS with hundreds of units, a first-person game, and a 2D platformer.
    Nothing genre-specific belongs in the core; genre features live in optional modules.
 2. **Every platform we can reach.** Windows, macOS and Linux first; web
-   (Emscripten) and Android, iOS next. Consoles later, once SDKs are obtained.
+   (Emscripten) Android, and iOS. Consoles later, once SDKs are obtained.
 3. **Friendly to humans and LLMs.** Small modules with obvious boundaries,
    plain-text data, a headless mode, fast tests, and written-down conventions,
    so a person or a coding assistant can understand one piece without loading the whole engine.
@@ -37,6 +37,7 @@ in the same commit as any code that changes a decision recorded here.
 | Tests             | doctest + CTest                            | Header-only, fast to compile, runs headless in CI. |
 | Web               | Emscripten, single-threaded, WebGL through `SDL_Renderer` | The same code and data run in a browser. No threads by default, because they need the page served with special headers (COOP/COEP) that many hosts cannot set. 3D uses the software path on the web for now, because SDL 3.4's GPU API has no WebGPU backend yet. See "Web" below. |
 | Android           | Gradle project in `android/`, one app per sample, SDL's Java activity | Android Studio and CI build it the standard way. Gradle runs the repository's own `CMakeLists.txt` through the NDK, so there is no second native build to keep in step. 3D uses Vulkan through the SDL GPU API where the device has it. See "Android" below. |
+| iOS               | An Xcode project made by CMake, one app per sample | Xcode can sign, debug, and archive it like any other, and there is no project file to keep in step by hand. SDL supplies UIKit's side; 3D uses Metal through the SDL GPU API. See "iOS" below. |
 | Editor            | Dear ImGui (docking branch) + ImGuizmo, as a `GameTool` | Immediate-mode UI is quick to extend and well known to people and LLMs. The editor attaches to a running `Game` instead of being a separate program, so a game's own C++ components and systems work in it. It is its own library (`Splitter::Editor`), so shipped games never link ImGui. See "Editor" below. |
 | Text              | SDL_ttf 3 (FreeType + HarfBuzz), Inter as the built-in font | FreeType rasterizes and HarfBuzz shapes, so every script (Arabic, Devanagari, CJK with a font that has the glyphs) lays out correctly, not just Latin. SDL_ttf wraps both behind a small C API that already speaks SDL surfaces and textures, and builds them from vendored sources, so no system libraries are needed. Inter is embedded in the engine, so text works in a game with no font files. See "Text" below. |
 | Game UI           | RmlUi (HTML/CSS-like documents)             | Menus, HUDs, inventories, and dialogue are written as RML markup and RCSS style sheets: a format people and LLMs already know from the web, with layout (flexbox), animation, transitions, form controls, and data binding built in. Documents are plain text files that hot-reload. RmlUi is MIT-licensed, has no dependencies besides FreeType, and draws through a small render interface, so it runs on every Splitter platform. Dear ImGui stays the editor's toolkit; it is not meant for player-facing UI. See "Game UI" below. |
@@ -1065,6 +1066,7 @@ text, escaped), `ui.setRml(e, id, markup)`, `ui.setClass(e, id, name, on)`,
 `ui.setStyle(e, id, property, value)` (empty value removes it),
 `ui.setAttribute`, `ui.setValue`, `ui.value(e, id)`, and `ui.pointerOver()`.
 Unchanged text is not re-laid out, so setting a score every step is cheap.
+`game.platform()` is `"windows"`, `"macos"`, `"linux"`, `"web"`, `"android"`, or `"ios"`.
 `game.setTimeScale(0)` pauses game time for a pause menu: scripts keep
 running with `dt = 0` (so the menu can resume), while physics and navigation
 stop.
@@ -1740,7 +1742,7 @@ product flavor (`platformer`, `fps`, `crpg`, `rts`) with its own app id
 
 - **Native code**: Gradle runs the repository's root `CMakeLists.txt` with
   the NDK, once per processor type for all samples. `splitter_add_game`
-  (`cmake/Android.cmake`) makes a game a shared library there, and an executable everywhere
+  (`cmake/Games.cmake`) makes a game a shared library there, and an executable everywhere
   else. The manifest names the one to start (`splitter.library`). The editor and tests
   are off. Debug builds optimize native code too, because it is several times slower
   without; `-PsplitterSlowNative` turns that off for stepping through it.
@@ -1778,6 +1780,48 @@ product flavor (`platformer`, `fps`, `crpg`, `rts`) with its own app id
 - Versions: Android Gradle Plugin 8.9.1, Gradle 8.14.3 (wrapper), NDK
   28.2.13676358, CMake 3.31.6 from the SDK, compile and target SDK 35,
   minimum SDK 24 (Android 7.0, the first with Vulkan).
+
+## iOS
+
+`cmake --preset ios` makes an Xcode project, `build/ios/Splitter.xcodeproj`, on a Mac. One project
+serves simulators and real devices. Each sample is an app with its own scheme.
+
+- **The app**: `splitter_game_assets` (`cmake/Games.cmake`) names a game and finds its assets, and
+  `splitter_ios_app` (`cmake/Ios.cmake`) makes the bundle, from files that all games share in
+  `ios/`: `Info.plist.in`, the icon and launch color, and the privacy manifest that the App Store
+  asks for. The launch screen is plain black.
+- **Assets** are a folder in the bundle. The asset root is just its name, which
+  `GameSettings::load` looks up in the bundle. `-DSPLITTER_COOKED=DIR` takes `DIR/<game>` instead,
+  made by `splitter_cook`.
+- **Main loop**: `main()` runs inside UIKit and must return. `Application::run` hands each frame to
+  the screen's refresh (`SDL_SetiOSAnimationCallback`), up to 120 a second, as it does with
+  the page in a browser. `runApp` keeps the game alive. SDL's header puts its own `main()` in front
+  of the game's, so games must not define `SDL_MAIN_HANDLED`: `splitter_add_game` does on
+  the other platforms.
+- **Quitting**: iOS apps do not end themselves, and Apple asks that they have no Quit button. Hide it
+  where `game.platform()` is `"ios"`, as the platformer's menu does. `game.quit()` still works,
+  by ending the process.
+- **Leaving the app** works as on Android. iOS also pauses a game for a call, Control Center, or the
+  app switcher.
+- **Sound** follows the silent switch and mixes with the player's own music
+  (`SDL_HINT_AUDIO_CATEGORY`, `ambient`).
+- **Rendering**: 2D through `SDL_Renderer` on Metal; 3D through the SDL GPU API on Metal.
+  SDL turns simulators away, because they report an older GPU than they have, so
+  `cmake/sdl/simulator.cmake` changes one line of it, for simulators only.
+- **iPads**: games are landscape only. On an iPad held upright, iPadOS shows one in a band across the
+  middle, rather than turning it.
+- **Left out**: SDL's camera and Bluetooth code, because the App Store asks every app that
+  contains it for a reason. Controllers work through Apple's own framework. Lua's `os.execute`
+  does nothing.
+- **Logging** goes to the standard error output: Xcode's console, or `simctl launch --console-pty`.
+- **Signing**: set `SPLITTER_IOS_TEAM`, and `SPLITTER_IOS_BUNDLE_PREFIX` to a prefix of your own,
+  because Apple gives each app id to one team only. For the App Store or TestFlight, use Product >
+  Archive in Xcode.
+- **Tests**: unit tests run on desktop and web. CI runs every sample on an iPhone simulator
+  (`tools/ios_smoke.sh`), where it starts, goes to the background, comes back, and quits by itself, then
+  builds the apps for real devices, unsigned.
+- Versions: iOS 16.3 or later (the first with the C++ library's number formatting), so iPhone 8 and
+  newer. CI uses the newest Xcode on GitHub's `macos-latest`.
 
 ## Module layout
 
@@ -1853,8 +1897,8 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 1. **Foundation** *(done)*: this document, build skeleton, CI on three desktop OSes, window and loop.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
-4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android *(done, in step 8)*; iOS next.
+4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS *(done, in step 8)*.
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.
-8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++) *(done)*; particle effects editor *(done)*; localization *(done)*; Android, then iOS.
+8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++) *(done)*; particle effects editor *(done)*; localization *(done)*; Android *(done)*, then iOS *(done)*.

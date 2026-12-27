@@ -2,16 +2,16 @@ name: CI
 
 # Actions minutes are limited (macOS bills 10x, Windows 2x), so:
 # - Linux and web run on every push to a pull request;
-# - Windows, macOS, and Android run when a pull request is marked ready for review,
+# - Windows, macOS, Android, and iOS run when a pull request is marked ready for review,
 #   when it carries the "full-ci" label, or when the workflow is started by
-#   hand (Actions tab > CI > Run workflow, where "Run only the Android job"
-#   leaves out the rest);
+#   hand (Actions tab > CI > Run workflow, which can also run only the Android or
+#   only the iOS job);
 # - nothing runs again on main after a merge (the pull request was tested);
 # - a new push cancels the run still going for the same pull request;
 # - changes to Markdown and docs/ alone run nothing.
 #
-# When GitHub has no free Apple Silicon machine it cancels the macOS job after
-# 15 minutes: re-run it later. Its Intel machines are no way out. They have no
+# When GitHub has no free Apple Silicon machine it cancels the macOS and iOS
+# jobs after 15 minutes: re-run it later. Its Intel machines are no way out. They have no
 # usable GPU, and opening windows on one hung it (December 2026).
 on:
   pull_request:
@@ -19,10 +19,11 @@ on:
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
     inputs:
-      android_only:
-        description: Run only the Android job
-        type: boolean
-        default: false
+      only:
+        description: Which jobs to run
+        type: choice
+        options: [everything, android, ios]
+        default: everything
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -35,7 +36,7 @@ jobs:
     timeout-minutes: 75
     # A "labeled" event for any other label changes nothing: skip it.
     if: >-
-      !inputs.android_only
+      (inputs.only || 'everything') == 'everything'
       && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     strategy:
       fail-fast: false
@@ -151,7 +152,7 @@ jobs:
     name: web (Emscripten)
     runs-on: ubuntu-latest
     if: >-
-      !inputs.android_only
+      (inputs.only || 'everything') == 'everything'
       && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     env:
       EMSDK_VERSION: 7.0.5
@@ -219,7 +220,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     if: >-
-      github.event_name == 'workflow_dispatch'
+      (github.event_name == 'workflow_dispatch' && inputs.only != 'ios')
       || github.event.action == 'ready_for_review'
       || (contains(github.event.pull_request.labels.*.name, 'full-ci')
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
@@ -295,4 +296,120 @@ jobs:
           path: |
             android/app/build/outputs/apk/*/debug/*.apk
             android-screenshots/
+          if-no-files-found: ignore
+
+  # iOS: the Xcode project from `cmake --preset ios`, built for the simulator, where each sample
+  # runs, goes to the background and back, and quits after a set number of frames
+  # (tools/ios_smoke.sh), and then for real iPhones and iPads. Those apps are not signed: Xcode,
+  # or a tool such as Sideloadly, signs them for one person's device.
+  ios:
+    name: ios
+    runs-on: macos-latest
+    timeout-minutes: 90
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.only != 'android')
+      || github.event.action == 'ready_for_review'
+      || (contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
+    steps:
+      - uses: actions/checkout@v4
+
+      # Xcode has no setting for a compiler cache, so it gets compilers that are scripts.
+      - name: Install ccache
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          curl -fsSLO --retry 3 https://github.com/ccache/ccache/releases/download/v4.12.1/ccache-4.12.1-darwin.tar.gz
+          echo "4cc7353ecfb53102512c1affc09fd52600421c66b8abaeb071a3babd3bf8f530  ccache-4.12.1-darwin.tar.gz" | shasum -a 256 -c -
+          tar xzf ccache-4.12.1-darwin.tar.gz --strip-components 1
+          for compiler in clang clang++; do
+            cat > "ccache-$compiler" <<EOF
+          #!/bin/sh
+          export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=800M
+          export CCACHE_SLOPPINESS=clang_index_store,ivfsoverlay,modules,time_macros,include_file_mtime,include_file_ctime
+          exec "$PWD/ccache" "$(xcrun --find $compiler)" "\$@"
+          EOF
+            chmod +x "ccache-$compiler"
+          done
+          cat ccache-clang
+          xcodebuild -version && cmake --version
+          echo "XCODE=$(xcodebuild -version | tail -1 | tr -d ' ')" >> "$GITHUB_ENV"
+
+      # CMakeCache.txt remembers what the compiler can do. Asking costs a run of Xcode for each of 200
+      # questions, which takes ten minutes.
+      - name: Restore fetched dependencies
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/ios/_deps
+            build/ios/CMakeCache.txt
+            !build/ios/_deps/*-build
+          key: deps-ios-${{ env.XCODE }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/*/*', 'CMakeLists.txt', 'CMakePresets.json') }}
+          restore-keys: deps-ios-${{ env.XCODE }}-
+
+      - name: Restore compiler output
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ccache-ios-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-ios-
+
+      - name: Configure
+        run: >-
+          cmake --preset ios
+          -DCMAKE_XCODE_ATTRIBUTE_CC="$RUNNER_TEMP/tools/ccache-clang"
+          -DCMAKE_XCODE_ATTRIBUTE_CXX="$RUNNER_TEMP/tools/ccache-clang++"
+          -DCMAKE_XCODE_ATTRIBUTE_COMPILER_INDEX_STORE_ENABLE=NO
+          -DCMAKE_XCODE_ATTRIBUTE_CLANG_ENABLE_EXPLICIT_MODULES=NO
+
+      # Saved here and after building, rather than at the end, so that a failure costs nothing twice.
+      - name: Save fetched dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/ios/_deps
+            build/ios/CMakeCache.txt
+            !build/ios/_deps/*-build
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          cmake --build --preset ios-simulator 2>&1 | tail -300
+          "$RUNNER_TEMP/tools/ccache" -s
+
+      - name: Run every sample on a simulator
+        timeout-minutes: 40
+        run: tools/ios_smoke.sh ios-screenshots
+
+      - name: Build for iPhones and iPads
+        if: success() || failure()
+        run: |
+          set -o pipefail
+          # What follows -- replaces the preset's own options for Xcode.
+          cmake --build --preset ios-device -- -quiet -sdk iphoneos CODE_SIGNING_ALLOWED=NO 2>&1 | grep -v freetype | tail -100
+          mkdir -p ios-apps
+          for sample in platformer fps crpg rts; do
+            rm -rf Payload && mkdir Payload
+            cp -R "build/ios/apps/$sample/Release-iphoneos/splitter_$sample.app" Payload/
+            zip -qry "ios-apps/splitter-$sample-unsigned.ipa" Payload
+          done
+          ls -l Payload/*.app ios-apps
+
+      - name: Save compiler output
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-ios-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload the apps
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: splitter-ios
+          path: |
+            ios-apps/
+            ios-screenshots/
           if-no-files-found: ignore

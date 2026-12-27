@@ -35,12 +35,22 @@ else()
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
     set(SDL_STATIC ON  CACHE BOOL "" FORCE)
 endif()
+set(SPLITTER_SDL_PATCH)
+if(IOS)
+    # The App Store asks for a reason for every app that can reach the camera or Bluetooth, used
+    # or not. Game controllers do not need the latter: they come through Apple's framework.
+    set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
+    set(SDL_HIDAPI OFF CACHE BOOL "" FORCE)
+    set(SPLITTER_SDL_PATCH PATCH_COMMAND
+        "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/sdl/simulator.cmake")
+endif()
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(SDL3
     GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
     GIT_TAG        release-3.4.22
     GIT_SHALLOW    TRUE
+    ${SPLITTER_SDL_PATCH}
     SYSTEM)
 
 FetchContent_MakeAvailable(SDL3)
@@ -53,6 +63,10 @@ set(SDLTTF_HARFBUZZ ON  CACHE BOOL "" FORCE)
 set(SDLTTF_PLUTOSVG ON  CACHE BOOL "" FORCE)
 set(SDLTTF_SAMPLES  OFF CACHE BOOL "" FORCE)
 set(SDLTTF_INSTALL  OFF CACHE BOOL "" FORCE)
+if(IOS)
+    # HarfBuzz looks for macOS's version of this second way to shape text, which we do not use.
+    set(HB_HAVE_CORETEXT OFF CACHE BOOL "" FORCE)
+endif()
 set(SPLITTER_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
 set(BUILD_SHARED_LIBS OFF)
 FetchContent_Declare(SDL3_ttf
@@ -114,7 +128,8 @@ add_library(splitter_lua STATIC ${SPLITTER_LUA_SOURCES})
 set_target_properties(splitter_lua PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 target_include_directories(splitter_lua SYSTEM PUBLIC "${lua_SOURCE_DIR}")
 if(UNIX AND NOT EMSCRIPTEN)
-    target_compile_definitions(splitter_lua PRIVATE LUA_USE_POSIX)
+    # On iOS the same, but without os.execute, which it does not have.
+    target_compile_definitions(splitter_lua PRIVATE $<IF:$<BOOL:${IOS}>,LUA_USE_IOS,LUA_USE_POSIX>)
     target_link_libraries(splitter_lua PUBLIC m)
 endif()
 

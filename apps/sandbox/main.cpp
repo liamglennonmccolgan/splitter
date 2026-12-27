@@ -2,7 +2,6 @@
 // main loop until it is closed. Run with --headless --frames 60 for a smoke test.
 #include <splitter/core/Application.hpp>
 
-#define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 
 #include <memory>

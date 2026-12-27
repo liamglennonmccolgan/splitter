@@ -1,5 +1,6 @@
 #include "splitter/runtime/Game.hpp"
 
+#include "platform/Phone.hpp"
 #include "runtime/ProfilerOverlay.hpp"
 #include "splitter/audio/Components.hpp"
 #include "splitter/camera/CameraRigs.hpp"
@@ -36,6 +37,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <utility>
 
@@ -51,7 +53,13 @@ constexpr double kReloadInterval = 0.25;
 std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std::string* error) {
     GameSettings settings;
     settings.assetRoot = assetRoot;
-    const AssetManager assets(assetRoot);
+#ifdef SDL_PLATFORM_IOS
+    // Inside the app. SDL opens files there by a relative path too, but lists folders elsewhere.
+    if (!assetRoot.starts_with('/')) {
+        settings.assetRoot = SDL_GetBasePath() + assetRoot;
+    }
+#endif
+    const AssetManager assets(settings.assetRoot);
     const auto text = assets.readText("game.json");
     if (!text) {
         if (error != nullptr) {
@@ -81,9 +89,9 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     settings.use3D = graphics == "3d";
     settings.useGpu = d.value("gpu", settings.useGpu);
     settings.hotReload = d.value("hotReload", settings.hotReload);
-#ifdef __ANDROID__
-    settings.hotReload = false; // nothing can change the files inside the app
-#endif
+    if (detail::kPhone) {
+        settings.hotReload = false; // nothing can change the files inside the app
+    }
     if (const auto scale = d.find("uiScale"); scale != d.end()) {
         if (scale->is_number() && scale->get<float>() > 0.0f) {
             settings.uiScaling = UiScaling::Fixed;
@@ -156,6 +164,15 @@ AppConfig GameSettings::appConfig() const {
 
 namespace {
 
+/// What game.platform() returns.
+std::string platformName() {
+    std::string name = SDL_GetPlatform(); // "Windows", "macOS", "iOS"...
+    std::transform(name.begin(), name.end(), name.begin(), [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    });
+    return name == "emscripten" ? "web" : name;
+}
+
 /// Reads {size, color, font, align, wrap} from a Lua options table.
 void readTextOptions(ScriptCall& call, int index, TextStyle& style) {
     style.size = static_cast<float>(call.optNumber(index, "size").value_or(style.size));
@@ -191,9 +208,9 @@ Game::Game(AppConfig config, GameSettings settings)
         });
     m_scripts = std::make_unique<ScriptEngine>(m_world, m_input, m_assets);
     m_touch = std::make_unique<TouchControls>(m_input);
-#if defined(__ANDROID__)
-    m_input.setDevice(InputDevice::Touch);
-#endif
+    if (detail::kPhone) {
+        m_input.setDevice(InputDevice::Touch);
+    }
 }
 
 Game::~Game() = default;
@@ -719,6 +736,8 @@ void Game::bindEngineScripts() {
         }
     });
     m_scripts->bind("game", "quit", [this](ScriptCall&) { requestQuit(); });
+    // "windows", "macos", "linux", "web", "android", or "ios"
+    m_scripts->bind("game", "platform", [](ScriptCall& call) { call.push(platformName()); });
     m_scripts->bind("game", "setTimeScale", [this](ScriptCall& call) {
         const double scale = call.number(1);
         if (!call.failed()) {

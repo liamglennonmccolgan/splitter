@@ -90,3 +90,8 @@ compile_commands.json
 /android/app/.cxx/
 /android/local.properties
 /android-screenshots/
+
+# iOS build output (CI, tools/ios_smoke.sh)
+/ios-screenshots/
+/ios-apps/
+/Payload/
