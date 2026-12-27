@@ -21,6 +21,7 @@ option(SPLITTER_OPTIMIZE_DEBUG
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
 include(Web)
+include(Android)
 include(OptimizeInDebug)
 include(EmbedFile)
 

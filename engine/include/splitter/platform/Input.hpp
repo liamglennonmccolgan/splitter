@@ -107,6 +107,11 @@ struct CaptureDevices {
     bool gamepad = true;
 };
 
+/// The kinds of devices a player can hold.
+enum class InputDevice : std::uint8_t { Keyboard, Gamepad, Touch };
+/// "keyboard" (and mouse), "gamepad", or "touch".
+std::string_view inputDeviceName(InputDevice device);
+
 /// Current input state. The platform layer (or a test) feeds it raw device
 /// state; games read it through named actions.
 ///
@@ -133,6 +138,17 @@ public:
     void addMouseMotion(Vec2 pixels);
     /// Adds wheel movement (+Y is away from the user).
     void addWheel(float amount);
+    /// Presses a named action by how far it is pushed, 0 to 1, whatever its bindings are: for
+    /// on-screen controls. It stays until set again; 0 lets go.
+    void setAction(std::string_view action, float strength);
+    /// Two fingers moving apart (above 0) or together, in wheel notches. It moves the wheel, and
+    /// presses what is bound to it once for each whole notch.
+    void addPinch(float notches);
+    /// Two fingers dragging, in pixels, and turning, in radians (counter-clockwise).
+    void addPan(Vec2 pixels) { m_pan += pixels; }
+    void addTwist(float radians) { m_twist += radians; }
+    /// What the player uses, where the first event has yet to tell (phones start with touch).
+    void setDevice(InputDevice device) { m_device = device; }
     /// Clears transient edges, mouse motion, and wheel. Call once after each simulation step.
     void endStep();
     /// Releases everything, e.g. when the window loses focus.
@@ -156,6 +172,13 @@ public:
     [[nodiscard]] Vec2 mouseDelta() const { return m_mouseDelta; }
     /// Wheel movement since the last endStep().
     [[nodiscard]] float wheel() const { return m_wheel; }
+
+    /// How far two fingers dragged and turned since the last endStep(), as fed to addPan() and
+    /// addTwist(). Pinching is wheel().
+    [[nodiscard]] Vec2 pan() const { return m_pan; }
+    [[nodiscard]] float twist() const { return m_twist; }
+    /// The device the player used last, for button hints and on-screen controls.
+    [[nodiscard]] InputDevice device() const { return m_device; }
 
     // --- Actions -------------------------------------------------------------
     /// Sets the game's default bindings, dropping any changes made to them.
@@ -221,6 +244,13 @@ private:
     [[nodiscard]] float bindingValue(const InputBinding& binding) const;
     [[nodiscard]] const std::vector<InputBinding>* bindings(std::string_view action) const;
 
+    struct SetAction {
+        float strength = 0.0f;
+        ButtonState state;
+    };
+    [[nodiscard]] const SetAction* setActionState(std::string_view action) const;
+    void noteDevice(const SDL_Event& event);
+
     std::array<ButtonState, static_cast<std::size_t>(Key::Count)> m_keys{};
     std::array<ButtonState, static_cast<std::size_t>(GamepadButton::Count)> m_buttons{};
     std::array<AxisState, static_cast<std::size_t>(GamepadAxis::Count)> m_axes{};
@@ -229,6 +259,11 @@ private:
     bool m_pointerInside = false;
     Vec2 m_mouseDelta;
     float m_wheel = 0.0f;
+    float m_pinched = 0.0f; ///< the part of a notch that pinching has yet to complete
+    Vec2 m_pan;
+    float m_twist = 0.0f;
+    InputDevice m_device = InputDevice::Keyboard;
+    std::map<std::string, SetAction, std::less<>> m_setActions;
     ActionMap m_defaults;
     ActionMap m_map;
     std::optional<CaptureDevices> m_capture;

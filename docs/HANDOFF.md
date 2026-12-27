@@ -18,8 +18,12 @@ gaps to the implementer's discretion.
 5. Particle effects editor (the Effect panel; see [Editor](ARCHITECTURE.md#editor)): done.
 6. Localization (a file for each language, ICU messages, fonts and assets by language; see
    [Localization](ARCHITECTURE.md#localization)): done.
-7. Android, then iOS. **Next.** On Android, check that `fs::listFiles` finds the `locales`
-   folder inside the APK.
+7. Android: done. Touch controls, an interface that scales to the screen, notches, the Back
+   button, leaving and coming back, and signed releases; see [Android](ARCHITECTURE.md#android) and
+   [Touch screens](ARCHITECTURE.md#touch-screens). Only emulators have run it: looks and speed on a
+   real phone are unmeasured. **iOS is next**; the touch, scaling, and
+   suspend code is shared and has no Android in it apart from `__ANDROID__` checks in `Application.cpp`,
+   `Game.cpp`, and `GameTouch.cpp`.
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
 scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
@@ -109,7 +113,7 @@ These are standing preferences, learned over many sessions. Follow them.
 1. Foundation: done.
 2. Core runtime and 2D slice: done.
 3. 3D and genre systems (renderer, Jolt + Box2D physics, navmesh, RTS): done.
-4. Editor (ImGui) and web: done. Android drafted and deferred; iOS skipped.
+4. Editor (ImGui) and web: done. Android came in step 8; iOS is next.
 5. **Game features are complete.** All ten items have merged.
    1. Text and fonts (SDL_ttf + embedded Inter): merged, PR #10.
    2. Game UI (RmlUi 6.3, `UiDocument`): merged, PR #11.
@@ -136,7 +140,7 @@ propose more 4D work unless he brings it back.
 | #17 License notices in editor Help menu | `claude/project-thread-m93ljp` | Ready, conflicts with `main` | Needs `main` merged in. Liam hasn't decided; ask before reworking. Known gap: FreeType BDF/PCF and HarfBuzz sub-notices not included. |
 | #22 Wormholes | `claude/project-thread-4mbuzn` | Draft, shelved | Leave alone. Built on #21. |
 | #21 4D overworld + editor prefab placement fix | `claude/project-thread-fjadfw` | Draft | Leave alone. The prefab placement fix in it may be worth extracting later if Liam asks. |
-| #9 Android port | `claude/project-thread-c2hexm` | Draft, deferred | Don't touch the branch. APKs build; on the emulator every sample starts and loads its scene but never reaches frame 120 (the loop stalls). Next debug steps if revived: per-frame logging, SDL pause/focus events blocking the loop. |
+| #9 Android port | `claude/project-thread-c2hexm` | Draft, superseded | The step 8 Android work contains it. Don't touch the branch; Liam can close it. |
 
 ## Networking on main
 

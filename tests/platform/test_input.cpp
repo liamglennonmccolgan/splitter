@@ -260,3 +260,75 @@ TEST_CASE("bindings change, reset, and save as differences from the defaults") {
     next.resetBindings();
     CHECK(next.changedBindings().actions.empty());
 }
+
+TEST_CASE("actions set by on-screen controls add to what keys and sticks do") {
+    Input input = withMap(R"({"actions": {"left": ["Key:A"], "right": ["Key:D"]}})");
+    input.setAction("right", 0.3f);
+    CHECK(input.actionAxis("left", "right") == doctest::Approx(0.3f));
+    CHECK_FALSE(input.actionDown("right")); // like a stick, it counts as held from half way
+    input.setAction("right", 0.9f);
+    CHECK(input.actionDown("right"));
+    CHECK(input.actionPressed("right"));
+    input.endStep();
+    CHECK_FALSE(input.actionPressed("right"));
+    CHECK(input.actionDown("right"));
+
+    input.setKey(Key::A, true);
+    CHECK(input.actionAxis("left", "right") == doctest::Approx(-0.1f));
+    input.setAction("right", 0.0f);
+    CHECK(input.actionReleased("right"));
+    CHECK(input.actionAxis("left", "right") == doctest::Approx(-1.0f));
+
+    // An action that no key is bound to works too.
+    input.setAction("dance", 1.0f);
+    CHECK(input.actionPressed("dance"));
+    input.releaseAll();
+    CHECK_FALSE(input.actionDown("dance"));
+}
+
+TEST_CASE("pinching is the wheel, and presses what is bound to it a notch at a time") {
+    Input input = withMap(R"({"actions": {"zoomIn": ["Mouse:WheelUp"]}})");
+    input.addPinch(0.6f);
+    CHECK(input.wheel() == doctest::Approx(0.6f));
+    CHECK_FALSE(input.actionPressed("zoomIn"));
+    input.endStep();
+    CHECK(input.wheel() == 0.0f);
+    input.addPinch(0.6f);
+    CHECK(input.actionPressed("zoomIn"));
+
+    input.addPan({3.0f, 4.0f});
+    input.addTwist(0.5f);
+    CHECK(input.pan() == Vec2{3.0f, 4.0f});
+    CHECK(input.twist() == doctest::Approx(0.5f));
+    input.endStep();
+    CHECK(input.pan() == Vec2{});
+    CHECK(input.twist() == 0.0f);
+}
+
+TEST_CASE("the input remembers which device the player used last") {
+    Input input;
+    CHECK(input.device() == InputDevice::Keyboard);
+    SDL_Event event{};
+    event.type = SDL_EVENT_FINGER_DOWN;
+    input.handleEvent(event);
+    CHECK(input.device() == InputDevice::Touch);
+
+    // Android's Back button is Escape, and does not mean that there is a keyboard.
+    event = {};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.scancode = SDL_SCANCODE_AC_BACK;
+    event.key.down = true;
+    input.handleEvent(event);
+    CHECK(input.keyDown(Key::Escape));
+    CHECK(input.device() == InputDevice::Touch);
+
+    event = {};
+    event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    event.gaxis.value = 3000; // a stick that does not rest quite in the middle
+    input.handleEvent(event);
+    CHECK(input.device() == InputDevice::Touch);
+    event.gaxis.value = 30000;
+    input.handleEvent(event);
+    CHECK(input.device() == InputDevice::Gamepad);
+    CHECK(inputDeviceName(input.device()) == "gamepad");
+}

@@ -42,7 +42,8 @@ struct FirstPersonCamera {
 };
 
 /// Circles a target at a fixed angle, the classic isometric or third-person view.
-/// Zooms with the mouse wheel; turns with "rotateLeft"/"rotateRight".
+/// Zooms with the mouse wheel; turns with "rotateLeft"/"rotateRight". On touch screens two
+/// fingers do both.
 struct OrbitCamera {
     /// Name of the entity to follow. Empty (or not found) orbits `focus`.
     std::string target;
@@ -67,7 +68,8 @@ struct OrbitCamera {
 
 /// A strategy-game camera: pans with "panLeft"/"panRight"/"panForward"/
 /// "panBack" and at the screen edges, zooms with the wheel, turns with
-/// "rotateLeft"/"rotateRight". It looks at `focus` on the ground.
+/// "rotateLeft"/"rotateRight". On touch screens two fingers drag the ground, pinch, and turn.
+/// It looks at `focus` on the ground.
 struct RtsCamera {
     Vec3 focus;
     float yaw = 0.0f;
@@ -88,6 +90,7 @@ struct RtsCamera {
 
 /// What rigs need to know about the window this step.
 struct CameraRigContext {
+    /// Its size, in the pixels that Input's positions are measured in.
     Vec2 viewport{1280.0f, 720.0f};
     /// True when the mouse pointer is over the window (enables edge scrolling).
     bool pointerInside = false;

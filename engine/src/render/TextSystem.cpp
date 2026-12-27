@@ -16,13 +16,14 @@ namespace splitter {
 
 namespace {
 
-template <typename T> TextStyle styleOf(const T& c) {
+/// `scale` turns the component's sizes into pixels.
+template <typename T> TextStyle styleOf(const T& c, float scale = 1.0f) {
     TextStyle style;
     style.font = c.font;
-    style.size = c.size;
+    style.size = c.size * scale;
     style.color = c.color;
     style.align = parseTextAlign(c.align);
-    style.wrapWidth = c.wrapWidth;
+    style.wrapWidth = c.wrapWidth * scale;
     return style;
 }
 
@@ -61,14 +62,16 @@ void renderText(World& world, TextRenderer& text, float alpha, const TextView3D*
                        rotation, t.layer);
     });
 
-    const Vec2 screen = renderer.outputSize();
+    const Rect screen = renderer.safeArea();
+    const float ui = renderer.uiScale();
     world.each<ScreenText>([&](Entity, ScreenText& t) {
         const std::string& words = wordsOf(t, localization, storage);
         if (words.empty()) {
             return;
         }
-        const Vec2 at{t.anchor.x * screen.x + t.offset.x, t.anchor.y * screen.y + t.offset.y};
-        text.drawScreen(words, at, t.pivot, styleOf(t), t.layer);
+        const Vec2 at{screen.x + t.anchor.x * screen.w + t.offset.x * ui,
+                      screen.y + t.anchor.y * screen.h + t.offset.y * ui};
+        text.drawScreen(words, at, t.pivot, styleOf(t, ui), t.layer);
     });
 
     if (view3D == nullptr) {
@@ -91,7 +94,7 @@ void renderText(World& world, TextRenderer& text, float alpha, const TextView3D*
         if (!pixel) {
             return;
         }
-        text.drawScreen(words, *pixel, label.pivot, styleOf(label), label.layer);
+        text.drawScreen(words, *pixel, label.pivot, styleOf(label, ui), label.layer);
     });
 }
 

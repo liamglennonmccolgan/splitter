@@ -71,6 +71,7 @@ int moveInFormation(World& world, NavWorld& nav, const std::vector<Entity>& unit
 
 /// Adds the `rts` script module to a game:
 ///   rts.select(x0, y0, x1, y1 [, additive [, team]]) -> count
+///   rts.unitAt(x, y [, team]) -> entity or nil   (the unit under a pixel)
 ///   rts.selected([team]) -> {entities}
 ///   rts.move(point [, spacing [, team]]) -> count   (orders the selected units)
 ///   rts.stop([team])

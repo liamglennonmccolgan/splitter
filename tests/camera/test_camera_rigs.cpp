@@ -7,6 +7,8 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
+
 using namespace splitter;
 
 namespace {
@@ -103,4 +105,42 @@ TEST_CASE("RTS cameras pan with keys and screen edges, within bounds") {
     ctx.pointerInside = true;
     updateCameraRigs(world, input, ctx, 0.1f);
     CHECK(world.get<RtsCamera>(cam)->focus.z < -2.0f);
+}
+
+TEST_CASE("two fingers drag the ground with them and turn the view") {
+    World world;
+    Input input;
+    const Entity cam = world.create();
+    world.add<Transform3D>(cam);
+    world.add<Camera3D>(cam);
+    RtsCamera rig;
+    rig.bounds = {};
+    world.add<RtsCamera>(cam, rig);
+    CameraRigContext ctx;
+    ctx.viewport = {1280.0f, 720.0f};
+    updateCameraRigs(world, input, ctx, 1.0f / 60.0f);
+
+    // Where the ground under the middle of the screen appears once the camera has moved.
+    const Vec3 ground = world.get<RtsCamera>(cam)->focus;
+    const auto onScreen = [&] {
+        const Mat4 view = viewMatrix(*world.get<Transform3D>(cam));
+        const Mat4 projection = projectionMatrix(*world.get<Camera3D>(cam), 1280.0f / 720.0f);
+        return *worldToScreen(projection * view, ground, ctx.viewport);
+    };
+    CHECK(onScreen().x == doctest::Approx(640.0f).epsilon(0.01));
+    input.addPan({60.0f, 40.0f});
+    updateCameraRigs(world, input, ctx, 1.0f / 60.0f);
+    input.endStep();
+    CHECK(onScreen().x == doctest::Approx(700.0f).epsilon(0.02));
+    CHECK(onScreen().y == doctest::Approx(400.0f).epsilon(0.02));
+
+    // Fingers turning counter-clockwise turn what is right of the middle toward the top.
+    const float yaw = world.get<RtsCamera>(cam)->yaw;
+    input.addTwist(0.3f);
+    updateCameraRigs(world, input, ctx, 1.0f / 60.0f);
+    CHECK(world.get<RtsCamera>(cam)->yaw == doctest::Approx(yaw - 0.3f));
+    const Vec3 side = world.get<RtsCamera>(cam)->focus + Vec3{std::cos(yaw), 0, -std::sin(yaw)} * 5;
+    const Mat4 view = viewMatrix(*world.get<Transform3D>(cam));
+    const Mat4 projection = projectionMatrix(*world.get<Camera3D>(cam), 1280.0f / 720.0f);
+    CHECK(worldToScreen(projection * view, side, ctx.viewport)->y < 355.0f);
 }

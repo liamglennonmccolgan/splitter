@@ -207,6 +207,18 @@ void bindScripts(ScriptEngine& scripts, World& world, NavWorld& nav,
             call.push(static_cast<double>(n));
         }
     });
+    scripts.bind("rts", "unitAt", [&world, view, teamArg](ScriptCall& call) {
+        const Vec2 pixel{static_cast<float>(call.number(1)), static_cast<float>(call.number(2))};
+        const std::string team = teamArg(call, 3);
+        if (!call.failed()) {
+            const Entity unit = pickAt(world, view(), pixel, team);
+            if (unit.valid()) {
+                call.push(unit);
+            } else {
+                call.pushNil();
+            }
+        }
+    });
     scripts.bind("rts", "selected", [&world, teamArg](ScriptCall& call) {
         const std::string team = teamArg(call, 1);
         if (!call.failed()) {

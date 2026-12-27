@@ -17,6 +17,7 @@
 #include "splitter/scene/Scene.hpp"
 #include "splitter/script/ScriptEngine.hpp"
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -37,6 +38,7 @@ namespace splitter {
 ///       "graphics": "3d",       (or "2d", with "gpu": true for GPU particles)
 ///       "hotReload": true,
 ///       "localization": {"folder": "locales", "source": "en"},   (these are the defaults)
+///       "uiScale": "auto",       (how large HUDs and menus are; see Game::uiScale)
 ///       "profilerKey": "F3"      (shows the profiler; "" for no key, for example in a release)
 ///     }
 struct GameSettings {
@@ -53,7 +55,14 @@ struct GameSettings {
     /// 2D games: draw on the GPU API that 3D games use, which GPU particles and
     /// compressed textures need. Falls back to the usual renderer without it.
     bool useGpu = false;
-    /// Watch asset files and reload them when they change on disk.
+    /// Pixels per interface pixel. Fixed is `uiScale`. Fit makes the interface grow and shrink
+    /// with the screen, so that it always looks as it does in a window of `width` by `height`.
+    /// Auto is Fit on phones and tablets, and a scale of 1 elsewhere.
+    enum class UiScaling : std::uint8_t { Auto, Fit, Fixed };
+    UiScaling uiScaling = UiScaling::Auto;
+    float uiScale = 1.0f;
+    /// Watch asset files and reload them when they change on disk. Never on Android, where they
+    /// are inside the app.
     bool hotReload = true;
     /// Key that shows and hides the profiler. The game does not see it. Empty for none.
     std::string profilerKey = "F3";
@@ -95,7 +104,12 @@ struct GameSettings {
 ///       (see "Localization" in docs/ARCHITECTURE.md)
 ///   profiler.show([on]), profiler.visible(), profiler.begin(name), profiler.finish(),
 ///   profiler.stats()   (see "Profiling" in docs/ARCHITECTURE.md)
-///   ui.size() -> width, height                 (of the screen, in pixels)
+///   ui.size() -> width, height                 (of the screen, in interface pixels, as are all
+///       positions scripts see: input.mouse, ui.rect, camera.toScreen; see Game::uiScale)
+///   ui.safeArea() -> x, y, width, height       (of the screen, without a phone's notch)
+///   input.device() -> "keyboard", "gamepad", or "touch"   (what the player used last)
+///   input.pan() -> x, y, input.twist() -> angle  (two fingers dragging and turning)
+///   input.setAction(action, strength)          (presses an action, for your own controls)
 /// and, in 3D games:
 ///   camera.ray(x, y) -> origin, direction      (through a pixel)
 ///   camera.pickGround(x, y [, height]) -> point (where that ray meets a level plane, or nil)
@@ -126,6 +140,8 @@ struct GameSettings {
 ///   fluid.clear(entity)                       (see "Fluids" in docs/ARCHITECTURE.md)
 /// Scripts on bodies get `self:onFluidEnter(event)` and `self:onFluidExit(event)`
 /// when they go into a liquid and come out.
+/// All scripts get `self:onSuspend()` when a phone puts the game in the background, where the
+/// system may end it, and `self:onResume()` when it is back.
 /// Scripts on entities with colliders get `self:onContact(other)` when they
 /// start touching another body or enter a trigger.
 class RenderAssets3D;
@@ -137,6 +153,7 @@ class NavWorld;
 class GridNav;
 class TextRenderer;
 class UiSystem;
+class TouchControls;
 class SaveStore;
 class HyperSystem;
 class ParticleSystem;
@@ -219,6 +236,17 @@ public:
     [[nodiscard]] TextRenderer* text() { return m_text.get(); }
     /// The game UI (UiDocument components). Null before onStart and after shutdown.
     [[nodiscard]] UiSystem* ui() { return m_ui.get(); }
+    /// Fingers on the screen, and the on-screen controls they use.
+    [[nodiscard]] TouchControls& touch() { return *m_touch; }
+    /// Whether on-screen controls are showing: the player touched the screen last.
+    [[nodiscard]] bool touchShown() const;
+
+    /// Pixels per interface pixel. HUDs, menus, on-screen controls, and everything scripts see
+    /// are measured in interface pixels, so that they are not tiny on a phone, whose pixels are.
+    /// `uiScale` in game.json sets it: "auto", "fit", or a number (see GameSettings::UiScaling).
+    [[nodiscard]] float uiScale() const { return m_renderer.uiScale(); }
+    /// The size of the screen in interface pixels, which input().mousePosition() is measured in.
+    [[nodiscard]] Vec2 uiSize() const { return m_renderer.outputSize() * (1.0f / uiScale()); }
     [[nodiscard]] AssetCache<Sound>& sounds() { return *m_sounds; }
     [[nodiscard]] const GameSettings& settings() const { return m_settings; }
 
@@ -314,6 +342,9 @@ protected:
     void onUpdate(double delta) override;
     void onShutdown() override;
     void onPlatformEvent(const SDL_Event& event) override;
+    /// Lets go of all input, and calls `onSuspend` and `onResume` in scripts.
+    void onSuspend() override;
+    void onResume() override;
 
 private:
     void registerAll(ComponentRegistry& registry);
@@ -368,6 +399,17 @@ private:
     [[nodiscard]] SaveStore settingsStore();
     void bindInputScripts();
     void bindProfilerScripts();
+    /// Finds the interface scale and the safe area for the screen as it is now.
+    void updateScreen();
+    /// Gives fingers to the touch controls. True if the event was for them.
+    bool handleTouch(const SDL_Event& event);
+    /// The event as Input takes it, with positions in interface pixels.
+    [[nodiscard]] SDL_Event inInterfacePixels(const SDL_Event& event) const;
+    void drawTouchControls();
+    /// Makes textures again after the graphics device lost them.
+    void restoreTextures();
+    /// Calls a method without arguments in every script that has it.
+    void tellScripts(std::string_view method);
     /// True if the event was the profiler's key.
     bool handleProfilerKey(const SDL_Event& event);
     /// Ends the measured frame, and collects what the GPU has finished.
@@ -412,6 +454,7 @@ private:
     std::unique_ptr<AssetCache<Texture>> m_textures;
     std::unique_ptr<TextRenderer> m_text;
     std::unique_ptr<UiSystem> m_ui;
+    std::unique_ptr<TouchControls> m_touch;
     std::unique_ptr<AssetCache<Sound>> m_sounds;
     std::unique_ptr<ScriptEngine> m_scripts;
 

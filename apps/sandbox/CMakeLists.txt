@@ -1,4 +1,4 @@
-add_executable(splitter_sandbox main.cpp)
+splitter_add_game(splitter_sandbox main.cpp)
 target_link_libraries(splitter_sandbox PRIVATE Splitter::Engine)
 splitter_set_warnings(splitter_sandbox)
 splitter_web_app(splitter_sandbox)

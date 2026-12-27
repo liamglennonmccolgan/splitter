@@ -1,5 +1,6 @@
 #include <splitter/core/Application.hpp>
 
+#include <SDL3/SDL.h>
 #include <doctest/doctest.h>
 
 #include <array>
@@ -10,12 +11,14 @@ using splitter::AppConfig;
 using splitter::Application;
 
 TEST_CASE("parseCommandLine reads engine flags") {
-    std::array<char*, 4> argv{const_cast<char*>("app"), const_cast<char*>("--headless"),
-                              const_cast<char*>("--frames"), const_cast<char*>("42")};
+    std::array<char*, 5> argv{const_cast<char*>("app"), const_cast<char*>("--headless"),
+                              const_cast<char*>("--touch"), const_cast<char*>("--frames"),
+                              const_cast<char*>("42")};
     AppConfig config;
     splitter::parseCommandLine(static_cast<int>(argv.size()), argv.data(), config);
 
     CHECK(config.headless);
+    CHECK(config.touch);
     REQUIRE(config.maxFrames.has_value());
     CHECK(*config.maxFrames == 42);
 }
@@ -40,7 +43,10 @@ public:
     int shutdowns = 0;
 
 protected:
-    bool onStart() override { ++starts; return true; }
+    bool onStart() override {
+        ++starts;
+        return true;
+    }
     void onFixedUpdate(double) override { ++fixedUpdates; }
     void onUpdate(double) override { ++updates; }
     void onShutdown() override { ++shutdowns; }
@@ -142,3 +148,64 @@ TEST_CASE("runApp runs an app and returns its exit code") {
 #endif
     CHECK(splitter::runApp(nullptr) == 1);
 }
+
+#ifndef __EMSCRIPTEN__ // its timer needs a thread, and browsers pause pages themselves
+namespace {
+/// Goes to the background after its third frame, as a phone app does when Home is pressed.
+class PhoneApp final : public Application {
+public:
+    using Application::Application;
+    int updates = 0;
+    int suspends = 0;
+    int resumes = 0;
+    int updatesWhileAway = 0;
+
+protected:
+    bool onStart() override { return true; }
+    void onFixedUpdate(double) override {}
+    void onUpdate(double) override {
+        updatesWhileAway += suspends > resumes ? 1 : 0;
+        if (++updates == 3) {
+            send(SDL_EVENT_WILL_ENTER_BACKGROUND);
+            send(SDL_EVENT_DID_ENTER_BACKGROUND);
+        }
+    }
+    void onSuspend() override {
+        ++suspends;
+        // Back again a few turns of the loop later.
+        SDL_AddTimer(
+            50,
+            [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                send(SDL_EVENT_USER);
+                return 0;
+            },
+            nullptr);
+    }
+    void onPlatformEvent(const SDL_Event& event) override {
+        if (event.type == SDL_EVENT_USER) {
+            send(SDL_EVENT_DID_ENTER_FOREGROUND);
+        }
+    }
+    void onResume() override { ++resumes; }
+
+private:
+    static void send(Uint32 type) {
+        SDL_Event event{};
+        event.type = type;
+        SDL_PushEvent(&event);
+    }
+};
+} // namespace
+
+TEST_CASE("an application in the background stops updating until it is back") {
+    AppConfig config;
+    config.headless = true;
+    config.maxFrames = 6;
+    PhoneApp app(config);
+    CHECK(app.run() == 0);
+    CHECK(app.suspends == 1);
+    CHECK(app.resumes == 1);
+    CHECK(app.updates == 6);
+    CHECK(app.updatesWhileAway == 0);
+}
+#endif

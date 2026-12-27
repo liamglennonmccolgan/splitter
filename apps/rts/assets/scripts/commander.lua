@@ -2,6 +2,8 @@
 -- right clicks into move orders, and draws the selection box and health-bar
 -- style markers over selected units. Units themselves have no scripts; the
 -- RTS kit (rts.*) and their NavAgents do the work.
+-- On touch screens one finger drags the box, and a tap on the ground is an order
+-- when units are selected; two fingers move, zoom, and turn the camera.
 local Commander = {}
 
 -- Squads to spawn: where, how many, and what color.
@@ -254,7 +256,11 @@ function Commander:update(dt)
     if w > 3 or h > 3 then
       ui.rect(x0, y0, w, h, BOX_COLOR, true)
     end
-    if input.released("select") then
+    if input.released("select") and input.device() == "touch" and w <= 3 and h <= 3
+       and #rts.selected(self.team) > 0 and not rts.unitAt(mx, my, self.team) then
+      self:order()
+      self.dragFrom = nil
+    elseif input.released("select") then
       rts.select(self.dragFrom.x, self.dragFrom.y, mx, my, input.down("addToSelection"), self.team)
       self.dragFrom = nil
     end

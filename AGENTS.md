@@ -32,6 +32,10 @@ python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 ./build/debug/apps/crpg/splitter_crpg --profile --frames 300
 # Heavy scenes for finding slowdowns: battle, horde, demolition, city, flood, storm, swarm:
 ./build/debug/apps/stress/splitter_stress --scene battle --profile --frames 300
+# A game as on a phone: on-screen controls, with the mouse as a finger:
+./build/debug/apps/fps/splitter_fps --touch
+# Android (needs the Android SDK; set ANDROID_HOME or android/local.properties):
+(cd android && ./gradlew assembleDebug -PsplitterAbis=x86_64)   # then tools/android_smoke.sh on an emulator
 # Web build (needs emsdk: source emsdk_env.sh first), tests under Node, samples in Chromium:
 cmake --preset web && cmake --build --preset web && ctest --preset web
 node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save playwright`
@@ -40,7 +44,7 @@ node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save
 CI uses the `ci` preset, which turns warnings into errors. Build with it before pushing.
 
 Actions minutes are limited, so build and test locally first and push as few
-times as you can. Pull request pushes run Linux and web only. Windows and macOS
+times as you can. Pull request pushes run Linux and web only. Windows, macOS, and Android
 run once when a pull request is marked ready for review (or with the `full-ci`
 label), so open pull requests as drafts while iterating and mark them ready
 when they pass locally. Nothing reruns on main after a merge.
@@ -122,6 +126,13 @@ when they pass locally. Nothing reruns on main after a merge.
 - Games read named actions, never raw keys, so players can rebind them. Controls
   menus use Lua's `input.capture` and `input.setBindings` (see the platformer's
   `scripts/controls.lua`).
+- On-screen controls for touch are `TouchButton`, `TouchStick`, and `TouchLook` entities that
+  press named actions; a new sample or action gets them too. Try them with `--touch`.
+- Sizes of interfaces are in interface pixels (`Game::uiSize()`, `ui.size()`, `dp` in style
+  sheets), never in pixels of the screen, which are tiny on phones. C++ that draws on the
+  screen multiplies by `uiScale()`.
+- Define a game's target with `splitter_add_game` (not `add_executable`), so that it also
+  builds as an Android library, and add it to `samples` in `android/app/build.gradle`.
 - Editor features go in `engine/src/editor/`: logic in `EditorState` (headless,
   testable), UI in one panel file each. Only the editor may include Dear ImGui.
 - Shaders are GLSL in `engine/src/render/shaders/`; never edit `generated/`.

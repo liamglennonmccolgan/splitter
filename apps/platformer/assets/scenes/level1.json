@@ -264,6 +264,26 @@
       "name": "controls",
       "Script": {"path": "scripts/controls.lua"},
       "UiDocument": {"path": "ui/controls.rml", "visible": false}
+    },
+    {"name": "touch_move", "TouchStick": {"left": "left", "right": "right"}},
+    {
+      "name": "touch_jump",
+      "TouchButton": {
+        "action": "jump",
+        "text": "↑",
+        "offset": {"x": -130.0, "y": -130.0},
+        "radius": 64.0
+      }
+    },
+    {
+      "name": "touch_menu",
+      "TouchButton": {
+        "action": "menu",
+        "text": "II",
+        "anchor": {"x": 1.0, "y": 0.0},
+        "offset": {"x": -52.0, "y": 52.0},
+        "radius": 34.0
+      }
     }
   ]
 }

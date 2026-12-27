@@ -8,6 +8,7 @@
 // mapping, FXAA) turns that into the final 8-bit color target. In a window, that target is wrapped
 // as an SDL_Texture and drawn by the 2D renderer underneath sprites and UI.
 #include "render/Backend3D.hpp"
+#include "render/GpuDevice.hpp"
 #include "render/GpuParticles.hpp"
 #include "render/GpuTimer.hpp"
 #include "render/ShaderSource.hpp"
@@ -821,17 +822,17 @@ private:
         info.depth_stencil_state.enable_depth_write = true;
         info.target_info.depth_stencil_format = m_depthFormat;
         info.target_info.has_depth_stencil_target = true;
-        set.shadow = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        set.shadow = createPipeline(m_device, info);
 
         info.rasterizer_state.cull_mode = cullOf(kind);
         info.rasterizer_state.enable_depth_bias = false;
-        set.camera = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        set.camera = createPipeline(m_device, info);
 
         const VertexLayout full = layoutOf(kind, false);
         info.vertex_shader = meshVertex;
         info.fragment_shader = visibleFragment;
         info.vertex_input_state = full.state();
-        set.visible = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        set.visible = createPipeline(m_device, info);
         if (set.shadow == nullptr || set.camera == nullptr || set.visible == nullptr) {
             log::error("SDL_CreateGPUGraphicsPipeline (depth) failed: {}", SDL_GetError());
             return false;
@@ -872,7 +873,7 @@ private:
         info.depth_stencil_state.enable_depth_write = true;
         // Multisampling smooths the edges of triangles; this smooths those of holes.
         info.multisample_state.enable_alpha_to_coverage = coversByAlpha(kind, samples);
-        out.opaque = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        out.opaque = createPipeline(m_device, info);
 
         // Transparent: blended, tested against depth but not writing it, both sides.
         info.multisample_state.enable_alpha_to_coverage = false;
@@ -886,7 +887,7 @@ private:
         info.depth_stencil_state.enable_depth_write = false;
         info.rasterizer_state.cull_mode =
             kind == Kind::Ground ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
-        out.blended = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        out.blended = createPipeline(m_device, info);
         return out;
     }
 
@@ -972,7 +973,7 @@ private:
             info.target_info.depth_stencil_format = m_depthFormat;
             info.target_info.has_depth_stencil_target = true;
         }
-        SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        SDL_GPUGraphicsPipeline* pipeline = createPipeline(m_device, info);
         if (pipeline == nullptr) {
             log::error("SDL_CreateGPUGraphicsPipeline (full screen) failed: {}", SDL_GetError());
         }
@@ -1059,7 +1060,7 @@ private:
         info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
         info.depth_stencil_state.enable_depth_test = true;
         info.depth_stencil_state.enable_depth_write = true;
-        return SDL_CreateGPUGraphicsPipeline(m_device, &info);
+        return createPipeline(m_device, info);
     }
 
     bool createPostPipelines() {

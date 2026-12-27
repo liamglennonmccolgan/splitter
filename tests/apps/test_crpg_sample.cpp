@@ -15,6 +15,7 @@
 #include <splitter/scene/Scene.hpp>
 #include <splitter/script/ScriptEngine.hpp>
 #include <splitter/terrain/Terrain.hpp>
+#include <splitter/ui/TouchControls.hpp>
 
 #include <doctest/doctest.h>
 
@@ -119,6 +120,7 @@ TEST_CASE("the isometric RPG sample village is saved in canonical form") {
     REQUIRE(text.has_value());
 
     World world;
+    registerTouchComponents(world.registry());
     registerRender3DComponents(world.registry());
     registerSplineComponents(world.registry());
     registerSplineRenderComponents(world.registry());

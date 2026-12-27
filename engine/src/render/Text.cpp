@@ -344,6 +344,10 @@ void TextRenderer::endFrame() {
     ++m_impl->frame;
 }
 
+void TextRenderer::clearCache() {
+    m_impl->cache.clear();
+}
+
 Renderer2D& TextRenderer::renderer() {
     return m_impl->renderer;
 }

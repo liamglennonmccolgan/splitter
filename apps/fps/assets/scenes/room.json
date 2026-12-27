@@ -685,6 +685,38 @@
       },
       "Collider": {"shape": "sphere"},
       "RigidBody": {"mass": 8.0}
+    },
+    {
+      "name": "touch_move",
+      "TouchStick": {
+        "left": "moveLeft",
+        "right": "moveRight",
+        "up": "moveForward",
+        "down": "moveBack",
+        "pushed": "sprint"
+      }
+    },
+    {
+      "name": "touch_look",
+      "TouchLook": {"area": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}}
+    },
+    {
+      "name": "touch_fire",
+      "TouchButton": {
+        "action": "fire",
+        "text": "Fire",
+        "offset": {"x": -130.0, "y": -190.0},
+        "radius": 60.0
+      }
+    },
+    {
+      "name": "touch_jump",
+      "TouchButton": {
+        "action": "jump",
+        "text": "Jump",
+        "offset": {"x": -80.0, "y": -70.0},
+        "radius": 46.0
+      }
     }
   ]
 }

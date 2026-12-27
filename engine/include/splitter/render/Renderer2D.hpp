@@ -161,6 +161,15 @@ public:
 
     /// Output size in pixels.
     [[nodiscard]] Vec2 outputSize() const { return m_output; }
+    /// Pixels per interface pixel: what HUDs, menus, and on-screen controls are measured in
+    /// (see Game::uiScale).
+    void setUiScale(float scale) { m_uiScale = scale; }
+    [[nodiscard]] float uiScale() const { return m_uiScale; }
+    /// The part of the output, in pixels, without notches. nullopt is all of it.
+    void setSafeArea(std::optional<Rect> pixels) { m_safeArea = pixels; }
+    [[nodiscard]] Rect safeArea() const {
+        return m_safeArea.value_or(Rect{0.0f, 0.0f, m_output.x, m_output.y});
+    }
     [[nodiscard]] const CameraView& camera() const { return m_camera; }
     /// Pixels per world unit for the current camera and output size.
     [[nodiscard]] float pixelsPerUnit() const;
@@ -183,6 +192,8 @@ private:
     std::string m_screenshotPath;
     CameraView m_camera;
     Vec2 m_output{1280.0f, 720.0f};
+    float m_uiScale = 1.0f;
+    std::optional<Rect> m_safeArea;
     std::unique_ptr<detail::ParticleLayers2D> m_particles;
     bool m_particlesTried = false;
     std::vector<ParticleBatch3D> m_particleBatches;

@@ -356,6 +356,7 @@ void UiSystem::update() {
         m_impl->addFallbackFonts(m_impl->localization->otherFonts());
     }
     m_impl->context->SetDimensions(m_impl->size());
+    m_impl->context->SetDensityIndependentPixelRatio(m_impl->renderer.uiScale());
     m_impl->context->Update();
 }
 
@@ -421,6 +422,46 @@ bool UiSystem::processEvent(const SDL_Event& event) {
         break;
     }
     return !propagate;
+}
+
+bool UiSystem::covers(Vec2 pixel) const {
+    if (!m_impl->ready) {
+        return false;
+    }
+    const Rml::Element* hit = m_impl->context->GetElementAtPoint({pixel.x, pixel.y});
+    return hit != nullptr && hit != m_impl->context->GetRootElement();
+}
+
+void UiSystem::touch(Touch phase, std::uint64_t finger, Vec2 pixel) {
+    if (!m_impl->ready) {
+        return;
+    }
+    Rml::Context& context = *m_impl->context;
+    const Rml::TouchList touches{
+        {static_cast<Rml::TouchId>(finger), Rml::Vector2f(pixel.x, pixel.y)}};
+    switch (phase) {
+    case Touch::Down:
+        context.ProcessTouchStart(touches, 0);
+        break;
+    case Touch::Move:
+        context.ProcessTouchMove(touches, 0);
+        break;
+    case Touch::Up:
+        context.ProcessTouchEnd(touches, 0);
+        context.ProcessMouseLeave(); // nothing hovers once the finger is gone
+        break;
+    case Touch::Cancel:
+        context.ProcessMouseLeave(); // first, so that letting go clicks nothing
+        context.ProcessTouchCancel(touches);
+        break;
+    }
+}
+
+void UiSystem::releaseTextures() {
+    if (m_impl->ready) {
+        Rml::ReleaseTextures();
+        Rml::ReleaseFontResources();
+    }
 }
 
 std::vector<UiEvent> UiSystem::takeEvents() {
