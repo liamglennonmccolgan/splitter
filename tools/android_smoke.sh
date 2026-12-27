@@ -12,8 +12,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 shots="${1:-}"
 samples=("${@:2}")
 [ ${#samples[@]} -gt 0 ] || samples=(platformer fps crpg rts)
-# Emulators draw in software, so keep the run short.
-frames="${SPLITTER_SMOKE_FRAMES:-120}"
+# Long enough to leave the game before it is over, and short enough for an emulator, which draws
+# in software: the platformer at 60 frames a second, the village at one in three seconds.
+declare -A lengths=([platformer]=1800 [fps]=120 [crpg]=20 [rts]=120)
 patience="${SPLITTER_SMOKE_SECONDS:-240}"
 failed=0
 shot="$(mktemp)"
@@ -33,16 +34,22 @@ adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 sleep 2
 
-# Waits until the game has logged a line with this text. False if it takes too long.
+# Waits until the game has logged a line with this text. False if it takes too long, or if the
+# game is over without it.
 wait_for() {
+    local log
     for _ in $(seq "$patience"); do
-        if adb logcat -d -s splitter:I | grep -q "$1"; then return 0; fi
+        log="$(adb logcat -d -s splitter:I)"
+        if [[ "$log" == *"$1"* ]]; then return 0; fi
+        if [[ "$log" == *"Shut down after"* ]]; then break; fi
         sleep 1
     done
+    echo "     $sample never logged \"$1\""
     return 1
 }
 
 for sample in "${samples[@]}"; do
+    frames="${SPLITTER_SMOKE_FRAMES:-${lengths[$sample]}}"
     apk="$root/android/app/build/outputs/apk/$sample/debug/app-$sample-debug.apk"
     package="org.splitter.$sample"
     activity="$package/org.splitter.engine.SplitterActivity"
@@ -52,7 +59,7 @@ for sample in "${samples[@]}"; do
         --es args "'--frames $frames --screenshot /data/data/$package/files/shot.png'" > /dev/null
     ok=1
     wait_for "started from" || ok=0
-    sleep 5
+    sleep 3
     adb shell input keyevent KEYCODE_HOME
     wait_for "Paused after" || ok=0
     adb shell am start -n "$activity" > /dev/null # the same activity comes back

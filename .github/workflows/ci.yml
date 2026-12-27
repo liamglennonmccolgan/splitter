@@ -4,7 +4,8 @@ name: CI
 # - Linux and web run on every push to a pull request;
 # - Windows, macOS, and Android run when a pull request is marked ready for review,
 #   when it carries the "full-ci" label, or when the workflow is started by
-#   hand (Actions tab > CI > Run workflow);
+#   hand (Actions tab > CI > Run workflow, where "Run only the Android job"
+#   leaves out the rest);
 # - nothing runs again on main after a merge (the pull request was tested);
 # - a new push cancels the run still going for the same pull request;
 # - changes to Markdown and docs/ alone run nothing.
@@ -17,6 +18,11 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+    inputs:
+      android_only:
+        description: Run only the Android job
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -29,7 +35,8 @@ jobs:
     timeout-minutes: 75
     # A "labeled" event for any other label changes nothing: skip it.
     if: >-
-      github.event.action != 'labeled' || github.event.label.name == 'full-ci'
+      !inputs.android_only
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     strategy:
       fail-fast: false
       matrix:
@@ -144,7 +151,8 @@ jobs:
     name: web (Emscripten)
     runs-on: ubuntu-latest
     if: >-
-      github.event.action != 'labeled' || github.event.label.name == 'full-ci'
+      !inputs.android_only
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     env:
       EMSDK_VERSION: 7.0.5
       PLAYWRIGHT_VERSION: 1.63.0
