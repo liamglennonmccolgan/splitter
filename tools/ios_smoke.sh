@@ -51,6 +51,27 @@ wait_for() {
     return 1
 }
 
+# Starts the game, leaves it for Settings, comes back, and sees it through to its last frame.
+play() {
+    : > "$log"
+    xcrun simctl launch --console-pty "$device" "$id" \
+        --frames "$frames" --screenshot "$data/tmp/shot.png" > "$log" 2>&1 &
+    running=$!
+    ok=1
+    wait_for "started from" || ok=0
+    sleep 3
+    # The whole screen, to see that the game fills it the right way up.
+    xcrun simctl io "$device" screenshot "$shots/ios-$sample-screen.png" > /dev/null 2>&1 || true
+    local switch=$SECONDS
+    xcrun simctl launch "$device" com.apple.Preferences > /dev/null
+    echo "     Settings opened over $sample in $((SECONDS - switch)) s"
+    wait_for "Paused after" || ok=0
+    sleep 2
+    xcrun simctl launch "$device" "$id" > /dev/null # the same one comes back
+    wait_for "Resumed" || ok=0
+    wait_for "Shut down after $frames frames" || ok=0
+}
+
 for sample in "${samples[@]}"; do
     # Long enough to leave the game before it is over: a simulator takes many seconds to switch
     # apps, while the platformer runs on at 60 frames a second.
@@ -68,20 +89,15 @@ for sample in "${samples[@]}"; do
     xcrun simctl install "$device" "$app"
     data="$(xcrun simctl get_app_container "$device" "$id" data)"
     start=$SECONDS
-    xcrun simctl launch --console-pty "$device" "$id" \
-        --frames "$frames" --screenshot "$data/tmp/shot.png" > "$log" 2>&1 &
-    running=$!
-    ok=1
-    wait_for "started from" || ok=0
-    sleep 3
-    # The whole screen, to see that the game fills it the right way up.
-    xcrun simctl io "$device" screenshot "$shots/ios-$sample-screen.png" > /dev/null 2>&1 || true
-    xcrun simctl launch "$device" com.apple.Preferences > /dev/null
-    wait_for "Paused after" || ok=0
-    sleep 2
-    xcrun simctl launch "$device" "$id" > /dev/null # the same one comes back
-    wait_for "Resumed" || ok=0
-    wait_for "Shut down after $frames frames" || ok=0
+    play
+    if grep -qF "Shut down after" "$log" && ! grep -qF "Paused after" "$log"; then
+        # On a busy machine, switching apps can take longer than the whole game.
+        echo "     $sample was over before Settings opened; playing it again for longer"
+        xcrun simctl terminate "$device" "$id" 2> /dev/null || true
+        wait "$running" 2> /dev/null || true
+        frames=$((frames * 3))
+        play
+    fi
     cp "$data/tmp/shot.png" "$shot" 2> /dev/null || true
     if [ ! -f "$shot" ] || [ "$(wc -c < "$shot")" -lt 10000 ]; then # as small as an empty screen's
         echo "     $sample drew nothing"
