@@ -94,6 +94,13 @@ public:
         return true;
     }
 
+    /// Re-runs the loader for everything loaded so far.
+    void reloadAll() {
+        for (std::uint32_t id = 0; id < m_slots.size(); ++id) {
+            reload(AssetHandle<T>{id});
+        }
+    }
+
     /// Increments every time the asset is successfully reloaded.
     [[nodiscard]] std::uint32_t version(AssetHandle<T> handle) const {
         return handle.id < m_slots.size() ? m_slots[handle.id]->version : 0;

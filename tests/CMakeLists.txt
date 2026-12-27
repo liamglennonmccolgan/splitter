@@ -19,6 +19,8 @@ add_executable(splitter_tests
     loc/test_localization.cpp
     render/test_renderer.cpp
     render/test_text.cpp
+    ui/test_touch_controls.cpp
+    ui/test_touch_game.cpp
     ui/test_ui.cpp
     render/test_mesh.cpp
     render/test_compressed_textures.cpp

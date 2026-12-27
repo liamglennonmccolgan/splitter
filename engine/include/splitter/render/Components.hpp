@@ -74,7 +74,8 @@ struct Text {
 
 /// Text fixed to the screen (scores, labels, dialogue), unaffected by the
 /// camera. Placed at `anchor` (fractions of the screen, 0,0 = top-left)
-/// plus `offset` pixels, so it stays put at any resolution.
+/// plus `offset` pixels, so it stays put at any resolution. Pixels are interface
+/// pixels (see Game::uiScale), and a phone's notch does not cover it.
 struct ScreenText {
     std::string text;
     /// Shows the translation with this key, if there is one, instead of `text` (see Localization).

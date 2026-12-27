@@ -173,10 +173,15 @@ TEST_CASE("the software backend draws lit triangles with SDL's software renderer
 }
 
 TEST_CASE("the GPU backend renders lit, shadowed meshes off screen (skipped without a GPU)") {
+    SUBCASE("with every feature") {}
+    SUBCASE("without the ones that many phones lack") {
+        SDL_SetHint("SPLITTER_GPU_MINIMAL", "1");
+    }
     // An off-screen video driver lets Vulkan start without a display.
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         MESSAGE("skipped: no video subsystem: " << SDL_GetError());
+        SDL_ResetHint("SPLITTER_GPU_MINIMAL");
         SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
         return;
     }
@@ -206,6 +211,7 @@ TEST_CASE("the GPU backend renders lit, shadowed meshes off screen (skipped with
             CHECK(r.stats().shadowCasters == 2);
         }
     }
+    SDL_ResetHint("SPLITTER_GPU_MINIMAL");
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
 }

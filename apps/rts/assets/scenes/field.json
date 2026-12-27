@@ -178,6 +178,15 @@
         "unlit": true
       }
     },
-    {"name": "commander", "Script": {"path": "scripts/commander.lua"}}
+    {"name": "commander", "Script": {"path": "scripts/commander.lua"}},
+    {
+      "name": "touch_stop",
+      "TouchButton": {
+        "action": "stop",
+        "text": "Stop",
+        "offset": {"x": -80.0, "y": -80.0},
+        "radius": 46.0
+      }
+    }
   ]
 }

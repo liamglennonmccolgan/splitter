@@ -15,8 +15,9 @@ AssetManager::AssetManager(std::string root) : m_root(std::move(root)) {
 
 std::string AssetManager::resolve(std::string_view assetPath) const {
     const auto replaced = m_replacements.find(assetPath);
-    return m_root + "/" +
-           (replaced != m_replacements.end() ? replaced->second : std::string(assetPath));
+    std::string path = replaced != m_replacements.end() ? replaced->second : std::string(assetPath);
+    // An empty root is the platform's own place for assets (an Android APK's).
+    return m_root.empty() ? path : m_root + "/" + path;
 }
 
 std::optional<std::string> AssetManager::readText(std::string_view assetPath) const {

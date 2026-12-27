@@ -171,6 +171,34 @@ void Input::addWheel(float amount) {
     m_wheel += amount;
 }
 
+void Input::addPinch(float notches) {
+    m_wheel += notches;
+    m_pinched += notches;
+    for (; std::abs(m_pinched) >= 1.0f; m_pinched -= std::copysign(1.0f, m_pinched)) {
+        ButtonState& state =
+            m_mouse[idx(m_pinched > 0 ? MouseButton::WheelUp : MouseButton::WheelDown)];
+        state.pressed = state.released = true;
+    }
+}
+
+void Input::setAction(std::string_view action, float strength) {
+    auto it = m_setActions.find(action);
+    if (it == m_setActions.end()) {
+        if (strength <= 0.0f) {
+            return;
+        }
+        it = m_setActions.emplace(std::string(action), SetAction{}).first;
+    }
+    SetAction& set = it->second;
+    set.strength = std::clamp(strength, 0.0f, 1.0f);
+    apply(set.state, set.strength > (set.state.down ? 0.4f : 0.5f)); // like a stick, see setAxis
+}
+
+const Input::SetAction* Input::setActionState(std::string_view action) const {
+    const auto it = m_setActions.find(action);
+    return it == m_setActions.end() ? nullptr : &it->second;
+}
+
 void Input::endStep() {
     for (auto& state : m_keys) {
         state.pressed = state.released = false;
@@ -185,8 +213,13 @@ void Input::endStep() {
         state.positive.pressed = state.positive.released = false;
         state.negative.pressed = state.negative.released = false;
     }
+    for (auto& [action, set] : m_setActions) {
+        set.state.pressed = set.state.released = false;
+    }
     m_mouseDelta = {};
     m_wheel = 0.0f;
+    m_pan = {};
+    m_twist = 0.0f;
 }
 
 void Input::releaseAll() {
@@ -203,6 +236,10 @@ void Input::releaseAll() {
         apply(state.positive, false);
         apply(state.negative, false);
         state.value = 0.0f;
+    }
+    for (auto& [action, set] : m_setActions) {
+        apply(set.state, false);
+        set.strength = 0.0f;
     }
 }
 
@@ -301,7 +338,44 @@ void Input::applyBindings(const ActionMap& changes) {
     }
 }
 
+void Input::noteDevice(const SDL_Event& event) {
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+        // A phone's Back button and volume keys arrive as keys too.
+        if (event.key.scancode != SDL_SCANCODE_AC_BACK &&
+            keyFromScancode(event.key.scancode) != Key::Unknown) {
+            m_device = InputDevice::Keyboard;
+        }
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+        m_device =
+            event.motion.which == SDL_TOUCH_MOUSEID ? InputDevice::Touch : InputDevice::Keyboard;
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        m_device = InputDevice::Keyboard;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        m_device =
+            event.button.which == SDL_TOUCH_MOUSEID ? InputDevice::Touch : InputDevice::Keyboard;
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        m_device = InputDevice::Gamepad;
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (std::abs(static_cast<float>(event.gaxis.value) / 32767.0f) > 0.5f) {
+            m_device = InputDevice::Gamepad; // more than a stick at rest drifts
+        }
+        break;
+    case SDL_EVENT_FINGER_DOWN:
+        m_device = InputDevice::Touch;
+        break;
+    default:
+        break;
+    }
+}
+
 bool Input::handleEvent(const SDL_Event& event) {
+    noteDevice(event);
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
@@ -411,6 +485,9 @@ float Input::bindingValue(const InputBinding& binding) const {
 }
 
 bool Input::actionDown(std::string_view action) const {
+    if (const SetAction* set = setActionState(action); set != nullptr && set->state.down) {
+        return true;
+    }
     const auto* list = bindings(action);
     if (list == nullptr) {
         return false;
@@ -421,6 +498,9 @@ bool Input::actionDown(std::string_view action) const {
 }
 
 bool Input::actionPressed(std::string_view action) const {
+    if (const SetAction* set = setActionState(action); set != nullptr && set->state.pressed) {
+        return true;
+    }
     const auto* list = bindings(action);
     if (list == nullptr) {
         return false;
@@ -434,6 +514,9 @@ bool Input::actionPressed(std::string_view action) const {
 }
 
 bool Input::actionReleased(std::string_view action) const {
+    if (const SetAction* set = setActionState(action); set != nullptr && set->state.released) {
+        return true;
+    }
     const auto* list = bindings(action);
     if (list == nullptr) {
         return false;
@@ -448,7 +531,8 @@ bool Input::actionReleased(std::string_view action) const {
 
 float Input::actionAxis(std::string_view negative, std::string_view positive) const {
     auto strength = [&](std::string_view action) {
-        float best = 0.0f;
+        const SetAction* set = setActionState(action);
+        float best = set != nullptr ? set->strength : 0.0f;
         if (const auto* list = bindings(action)) {
             for (const auto& b : *list) {
                 best = std::max(best, bindingValue(b));

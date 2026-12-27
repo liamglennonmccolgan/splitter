@@ -238,6 +238,9 @@ function Player:update(dt)
     end
   end
   if input.pressed("release") then
+    if input.device() == "touch" then
+      game.quit() -- the Back button of a phone, which has no mouse to free
+    end
     input.captureMouse(false)
   end
 

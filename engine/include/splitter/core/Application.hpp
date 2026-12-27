@@ -34,6 +34,9 @@ struct AppConfig {
     /// Language to start in ("fr"), rather than the player's own (see Game::saveLanguage).
     std::string language;
 
+    /// Try a game's touch controls on a computer: they show, and the mouse is a finger.
+    bool touch = false;
+
     /// Length of one simulation step in seconds. Game logic that must be
     /// deterministic (physics, RTS lockstep, platformer movement) runs in
     /// onFixedUpdate at exactly this rate, independent of the frame rate.
@@ -45,7 +48,7 @@ struct AppConfig {
 };
 
 /// Parses common engine flags (--headless, --frames N, --screenshot FILE, --profile,
-/// --language CODE) into `config`.
+/// --language CODE, --touch) into `config`.
 /// Unknown arguments are ignored so games can add their own.
 void parseCommandLine(int argc, char** argv, AppConfig& config);
 
@@ -103,6 +106,12 @@ protected:
     /// The runtime uses it to feed input; most games never override it.
     virtual void onPlatformEvent(const SDL_Event& /*event*/) {}
 
+    /// Called when a phone puts the app in the background, before it stops running, and when it
+    /// is back. The system may end an app in the background without another word, so this is the
+    /// time to keep what should not be lost. No time passes for the game in between.
+    virtual void onSuspend() {}
+    virtual void onResume() {}
+
     /// Tell the loop that something else (a vsync'd renderer) paces frames,
     /// so it stops sleeping between frames.
     void setFramesPacedExternally(bool paced) { m_framesPacedExternally = paced; }
@@ -120,6 +129,11 @@ private:
     SDL_Window* m_window = nullptr;
     bool m_platformReady = false;
     bool m_quitRequested = false;
+    /// SDL does not queue the events for leaving and coming back. It only shows them to a
+    /// watcher, from inside pumpEvents(), because the app may stop right afterwards.
+    static bool watchEvent(void* app, SDL_Event* event);
+
+    bool m_suspended = false;
     bool m_framesPacedExternally = false;
     std::uint64_t m_previousCounter = 0;
     std::uint64_t m_frameCount = 0;

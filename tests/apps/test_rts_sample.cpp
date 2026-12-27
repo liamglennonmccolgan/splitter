@@ -16,6 +16,7 @@
 #include <splitter/render/Particles.hpp>
 #include <splitter/scene/Scene.hpp>
 #include <splitter/script/ScriptEngine.hpp>
+#include <splitter/ui/TouchControls.hpp>
 
 #include <doctest/doctest.h>
 
@@ -144,6 +145,7 @@ TEST_CASE("the RTS sample field is saved in canonical form") {
     REQUIRE(text.has_value());
 
     World world;
+    registerTouchComponents(world.registry());
     registerRender3DComponents(world.registry());
     registerParticleComponents(world.registry());
     registerCameraComponents(world.registry());
@@ -178,6 +180,7 @@ struct MatchPlayer {
         registerPhysicsComponents(world.registry());
         registerNavComponents(world.registry());
         registerScriptComponents(world.registry());
+        registerTouchComponents(world.registry());
         rts::registerComponents(world.registry());
         auto sceneText = fs::readFile(assetRoot() + "/scenes/field.json");
         REQUIRE(sceneText);

@@ -12,6 +12,7 @@
 #include <splitter/render/Particles.hpp>
 #include <splitter/render/SplineMesh.hpp>
 #include <splitter/scene/Scene.hpp>
+#include <splitter/ui/TouchControls.hpp>
 #include <splitter/ui/Ui.hpp>
 
 #include <doctest/doctest.h>
@@ -134,6 +135,7 @@ TEST_CASE("the sample level is saved in canonical form") {
     REQUIRE(text.has_value());
 
     World world;
+    registerTouchComponents(world.registry());
     registerRenderComponents(world.registry());
     registerSplineComponents(world.registry());
     registerSplineRenderComponents(world.registry());

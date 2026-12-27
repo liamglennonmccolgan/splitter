@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder launcher icon: a split square. Replace per game. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#2B3A55" android:pathData="M4,4h40v40h-40z" />
+    <path android:fillColor="#E8A33D" android:pathData="M4,44L44,4L44,44z" />
+</vector>

@@ -82,6 +82,22 @@ bool Game::saveBindings() {
 }
 
 void Game::bindInputScripts() {
+    m_scripts->bind("input", "device", [this](ScriptCall& call) {
+        call.push(std::string(inputDeviceName(m_input.device())));
+    });
+    m_scripts->bind("input", "setAction", [this](ScriptCall& call) {
+        const std::string action = call.string(1);
+        const double strength = call.number(2);
+        if (!call.failed()) {
+            m_input.setAction(action, static_cast<float>(strength));
+        }
+    });
+    m_scripts->bind("input", "pan", [this](ScriptCall& call) {
+        call.push(static_cast<double>(m_input.pan().x));
+        call.push(static_cast<double>(m_input.pan().y));
+    });
+    m_scripts->bind("input", "twist",
+                    [this](ScriptCall& call) { call.push(static_cast<double>(m_input.twist())); });
     m_scripts->bind("input", "captureMouse",
                     [this](ScriptCall& call) { setMouseCaptured(call.boolean(1)); });
     m_scripts->bind("input", "actions", [this](ScriptCall& call) {

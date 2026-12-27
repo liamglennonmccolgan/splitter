@@ -96,8 +96,23 @@ template <typename Enum> std::size_t idx(Enum e) {
 } // namespace
 
 Key keyFromScancode(int code) {
+    if (code == SDL_SCANCODE_AC_BACK) {
+        return Key::Escape; // Android's Back button leaves menus, like Escape does elsewhere
+    }
     const auto it = std::find(kScancodes.begin(), kScancodes.end(), code);
     return it == kScancodes.end() ? Key::Unknown : static_cast<Key>(it - kScancodes.begin());
+}
+
+std::string_view inputDeviceName(InputDevice device) {
+    switch (device) {
+    case InputDevice::Keyboard:
+        return "keyboard";
+    case InputDevice::Gamepad:
+        return "gamepad";
+    case InputDevice::Touch:
+        return "touch";
+    }
+    return "";
 }
 
 std::string_view keyName(Key key) {

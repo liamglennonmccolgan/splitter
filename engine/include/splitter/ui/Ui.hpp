@@ -4,6 +4,7 @@
 #include "splitter/ecs/Entity.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -44,6 +45,9 @@ struct UiEvent {
 /// Loads, lays out, draws, and routes input to the UiDocument components of a
 /// world. One UiSystem may exist at a time (RmlUi is global).
 ///
+/// The `dp` unit of style sheets is an interface pixel (see Game::uiScale): measure in it, and
+/// documents are the right size on phones too. `px` is a pixel of the screen.
+///
 /// Documents hot-reload when their RML file or any style sheet, template, or
 /// font they loaded changes. Headless runs lay documents out and record their
 /// draw commands like any other 2D drawing.
@@ -76,6 +80,13 @@ public:
     /// pointer is over a document element, or a text field has focus), in
     /// which case the game should ignore it.
     bool processEvent(const SDL_Event& event);
+    /// Whether a visible element that takes input is under this point, in pixels.
+    [[nodiscard]] bool covers(Vec2 pixel) const;
+    /// A finger on the UI, in pixels: it clicks, drags sliders, and scrolls. Follow one at a time.
+    enum class Touch : std::uint8_t { Down, Move, Up, Cancel };
+    void touch(Touch phase, std::uint64_t finger, Vec2 pixel);
+    /// Forgets images and glyphs, for when the graphics device has lost its textures.
+    void releaseTextures();
     /// Events since the last call, oldest first.
     std::vector<UiEvent> takeEvents();
 

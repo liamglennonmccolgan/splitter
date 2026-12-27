@@ -1,5 +1,6 @@
 #include "render/GpuParticles.hpp"
 
+#include "render/GpuDevice.hpp"
 #include "render/ShaderSource.hpp"
 #include "render/TextureData.hpp"
 #include "splitter/core/Log.hpp"
@@ -179,11 +180,11 @@ bool ParticlePipelines::create(SDL_GPUDevice* device, SDL_GPUShader* vertex,
             info.target_info.depth_stencil_format = depth;
             info.target_info.has_depth_stencil_target = true;
         }
-        alpha = SDL_CreateGPUGraphicsPipeline(device, &info);
+        alpha = createPipeline(device, info);
         color.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         color.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
         color.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-        additive = SDL_CreateGPUGraphicsPipeline(device, &info);
+        additive = createPipeline(device, info);
     }
     if (alpha == nullptr || additive == nullptr) {
         log::error("SDL_CreateGPUGraphicsPipeline (particles) failed: {}", SDL_GetError());

@@ -1,0 +1,135 @@
+// One app per sample, as product flavors: assemblePlatformerDebug,
+// bundleRtsRelease, and so on. The engine and the samples are built from the
+// repository's CMakeLists.txt with the NDK, once for each kind of processor, and
+// each app takes its own game library and assets from that.
+//
+// Properties (-Pname=value, or in ~/.gradle/gradle.properties):
+//   splitterAbis=x86_64           build for these processors only (faster while testing)
+//   splitterSlowNative            leave the native code of debug builds unoptimized, for
+//                                 stepping through it in Android Studio
+//   splitterCooked=DIR            take assets from DIR/<sample>, made by splitter_cook,
+//                                 where that folder exists
+//   splitterKeystore=FILE         sign release builds with this key, together with
+//   splitterKeystorePassword, splitterKeyAlias, splitterKeyPassword
+plugins {
+    id 'com.android.application'
+}
+
+def samples = [
+    platformer: 'Splitter Platformer',
+    fps       : 'Splitter FPS Room',
+    crpg      : 'Splitter Village',
+    rts       : 'Splitter RTS',
+]
+def abis = (findProperty('splitterAbis') ?: 'arm64-v8a,x86_64').split(',') as List
+def cooked = findProperty('splitterCooked')
+def keystore = findProperty('splitterKeystore')
+
+android {
+    namespace = 'org.splitter.engine'
+    compileSdk = 35
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        // Android 7.0: the first version with Vulkan, which 3D uses when present.
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = '0.1.0'
+        externalNativeBuild {
+            cmake {
+                // The same for every sample, so that they share one native build.
+                arguments '-DANDROID_STL=c++_static',
+                          '-DSPLITTER_BUILD_TESTS=OFF',
+                          '-DSPLITTER_BUILD_EDITOR=OFF',
+                          '-DSPLITTER_BUILD_COOK=OFF',
+                          '-DSPLITTER_WARNINGS_AS_ERRORS=ON'
+                // All of them in every app's build, or Gradle runs that one build several times
+                // over. Each app leaves out the others' below.
+                targets(*samples.keySet().collect { "splitter_${it}" })
+                if (System.getenv('SPLITTER_CCACHE')) {
+                    arguments "-DCMAKE_C_COMPILER_LAUNCHER=${System.getenv('SPLITTER_CCACHE')}",
+                              "-DCMAKE_CXX_COMPILER_LAUNCHER=${System.getenv('SPLITTER_CCACHE')}"
+                }
+            }
+        }
+        ndk {
+            // Phones and tablets, plus x86_64 for the emulator and Chromebooks.
+            abiFilters(*abis)
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    flavorDimensions = ['sample']
+    productFlavors {
+        samples.each { name, title ->
+            create(name) {
+                dimension = 'sample'
+                applicationId = "org.splitter.${name}"
+                resValue 'string', 'app_name', title
+                // Which library SplitterActivity starts.
+                manifestPlaceholders = [gameLibrary: "splitter_${name}"]
+            }
+        }
+    }
+    sourceSets {
+        samples.each { name, title ->
+            def folder = file("../../apps/${name}/assets")
+            if (cooked != null && file("${cooked}/${name}").isDirectory()) {
+                folder = file("${cooked}/${name}")
+            }
+            getByName(name).assets.srcDirs = [folder]
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.31.6'
+        }
+    }
+
+    signingConfigs {
+        if (keystore != null) {
+            release {
+                storeFile = file(keystore)
+                storePassword = findProperty('splitterKeystorePassword')
+                keyAlias = findProperty('splitterKeyAlias')
+                keyPassword = findProperty('splitterKeyPassword') ?: findProperty('splitterKeystorePassword')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (findProperty('splitterSlowNative') == null) {
+                externalNativeBuild {
+                    cmake {
+                        // Unoptimized C++ runs several times slower, too slow to play on a phone.
+                        arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+                    }
+                }
+            }
+        }
+        release {
+            minifyEnabled = false
+            if (keystore != null) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+    lint {
+        abortOnError = false
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        samples.keySet().findAll { it != variant.flavorName }.each {
+            variant.packaging.jniLibs.excludes.add("**/libsplitter_${it}.so")
+        }
+    }
+}

@@ -19,8 +19,7 @@ protected:
 
     void bindScripts(splitter::ScriptEngine& scripts) override {
         splitter::rts::bindScripts(scripts, world(), *nav(), [this] {
-            return splitter::rts::ScreenView{renderer3D().viewProjection(),
-                                             renderer3D().outputSize()};
+            return splitter::rts::ScreenView{renderer3D().viewProjection(), uiSize()};
         });
     }
 };

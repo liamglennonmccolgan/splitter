@@ -1,5 +1,6 @@
 #include "splitter/render/Renderer2D.hpp"
 
+#include "render/GpuDevice.hpp"
 #include "render/GpuTimer.hpp"
 #include "render/ParticleLayers2D.hpp"
 #include "render/TextureData.hpp"
@@ -26,11 +27,7 @@ bool Renderer2D::init(SDL_Window* window, bool vsync, bool useGpu) {
         return true;
     }
     if (useGpu) {
-        // DXBC rather than DXIL: our Direct3D shaders are compiled at run time
-        // by the d3dcompiler that ships with Windows (see Renderer3D).
-        m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC |
-                                           SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL,
-                                       false, nullptr);
+        m_device = detail::createGpuDevice();
         if (m_device != nullptr) {
             m_renderer = SDL_CreateGPURenderer(m_device, window);
             if (m_renderer == nullptr) {

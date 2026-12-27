@@ -2,6 +2,7 @@
 
 #include "render/Backend3D.hpp"
 #include "render/DrawList.hpp"
+#include "render/GpuDevice.hpp"
 #include "render/GpuTimer.hpp"
 #include "splitter/core/Log.hpp"
 #include "splitter/render/Animation.hpp"
@@ -159,9 +160,7 @@ bool Renderer3D::init(Renderer2D& output) {
 bool Renderer3D::initOffscreen(int width, int height) {
     shutdown();
     m_offscreenSize = {static_cast<float>(width), static_cast<float>(height)};
-    SDL_GPUDevice* device = SDL_CreateGPUDevice(
-        SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC | SDL_GPU_SHADERFORMAT_MSL, false,
-        nullptr);
+    SDL_GPUDevice* device = detail::createGpuDevice();
     if (device == nullptr) {
         log::info("No GPU device for off-screen rendering: {}", SDL_GetError());
         return false;

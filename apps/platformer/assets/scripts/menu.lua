@@ -1,4 +1,5 @@
--- The pause menu: Escape (or Start on a gamepad) opens and closes it. The
+-- The pause menu: Escape (or Start on a gamepad, or Back on a phone) opens and
+-- closes it, and so does the "II" button on touch screens. The
 -- layout and look live in ui/menu.rml and ui/menu.rcss; this script only
 -- reacts to what the player clicks. F5 and F9 quick-save and quick-load.
 local Menu = {}
@@ -59,6 +60,13 @@ function Menu:update(dt)
   end
   if input.pressed("quickload") then
     save.loadGame(SLOT)
+  end
+end
+
+-- The game went to the background: wait for the player to come back and resume.
+function Menu:onSuspend()
+  if not controlsVisible() then
+    setOpen(self, true)
   end
 end
 

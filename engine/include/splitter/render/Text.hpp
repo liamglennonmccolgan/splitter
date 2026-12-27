@@ -74,6 +74,9 @@ public:
     /// Drops cached text not drawn this frame or the one before. Call once per frame.
     void endFrame();
 
+    /// Forgets every rasterized text, for when the graphics device has lost its textures.
+    void clearCache();
+
     /// The renderer this draws through.
     [[nodiscard]] Renderer2D& renderer();
 

@@ -54,6 +54,7 @@ add_library(splitter_engine
     # render
     src/render/Image.cpp
     src/render/GpuTexture.cpp
+    src/render/GpuDevice.cpp
     src/render/GpuTimer.cpp
     src/render/Texture.cpp
     src/render/Components.cpp
@@ -90,6 +91,7 @@ add_library(splitter_engine
     # ui
     src/ui/UiBackend.cpp
     src/ui/UiSystem.cpp
+    src/ui/TouchControls.cpp
     # runtime
     src/runtime/Game.cpp
     src/runtime/GameAudio.cpp
@@ -97,6 +99,7 @@ add_library(splitter_engine
     src/runtime/GameLocalization.cpp
     src/runtime/GameNdim.cpp
     src/runtime/GameSpline.cpp
+    src/runtime/GameTouch.cpp
     src/runtime/GameFluid.cpp
     src/runtime/GameTerrain.cpp
     src/runtime/GameProfiler.cpp
@@ -120,6 +123,9 @@ target_include_directories(splitter_engine
 
 target_sources(splitter_engine PRIVATE $<TARGET_OBJECTS:splitter_engine_hot>)
 target_link_libraries(splitter_engine PUBLIC SDL3::SDL3 PRIVATE ${engine_libraries})
+if(ANDROID)
+    target_link_libraries(splitter_engine PRIVATE log)
+endif()
 target_compile_features(splitter_engine PUBLIC cxx_std_20)
 target_compile_definitions(splitter_engine PUBLIC ${SPLITTER_DEBUG_DEFINITIONS})
 splitter_set_warnings(splitter_engine)

@@ -1,6 +1,9 @@
 #include "splitter/core/Log.hpp"
 
 #include <cstdio>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 #include <mutex>
 #include <utility>
 
@@ -16,6 +19,7 @@ Listener& listener() {
     return instance;
 }
 
+#ifndef __ANDROID__
 const char* prefix(Level level) {
     switch (level) {
     case Level::Trace:
@@ -29,11 +33,22 @@ const char* prefix(Level level) {
     }
     return "?????";
 }
+#endif
 } // namespace
 
 void write(Level level, std::string_view message) {
+#ifdef __ANDROID__
+    // Android discards stderr; logcat shows these under the tag "splitter".
+    const int priority = level == Level::Error  ? ANDROID_LOG_ERROR
+                         : level == Level::Warn ? ANDROID_LOG_WARN
+                         : level == Level::Info ? ANDROID_LOG_INFO
+                                                : ANDROID_LOG_VERBOSE;
+    __android_log_print(priority, "splitter", "%.*s", static_cast<int>(message.size()),
+                        message.data());
+#else
     std::fprintf(stderr, "[splitter %s] %.*s\n", prefix(level), static_cast<int>(message.size()),
                  message.data());
+#endif
     const std::lock_guard lock(listenerMutex());
     if (listener()) {
         listener()(level, message);

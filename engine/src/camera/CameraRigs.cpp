@@ -6,6 +6,7 @@
 #include "splitter/platform/Input.hpp"
 #include "splitter/render/Components3D.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace splitter {
@@ -115,15 +116,27 @@ void updateOrbit(World& world, const Input& input, float dt) {
             }
         }
         rig.yaw += input.actionAxis("rotateRight", "rotateLeft") * rig.rotateSpeed * dt;
+        rig.yaw -= input.twist(); // the scene turns with the fingers
         rig.distance =
             zoom(rig.distance, input.wheel(), rig.zoomStep, rig.minDistance, rig.maxDistance);
         placeLookingAt(t, world.get<Camera3D>(e), rig.focus, rig.yaw, rig.pitch, rig.distance);
     });
 }
 
+/// How much of the ground at the camera's focus one pixel of the viewport shows, across.
+float metersPerPixel(const Camera3D* cam, const RtsCamera& rig, Vec2 viewport) {
+    if (cam == nullptr) {
+        return 0.0f;
+    }
+    const float height =
+        cam->orthographic ? rig.distance : 2.0f * rig.distance * std::tan(cam->fieldOfView * 0.5f);
+    return height / std::max(viewport.y, 1.0f);
+}
+
 void updateRts(World& world, const Input& input, const CameraRigContext& ctx, float dt) {
     world.each<RtsCamera, Transform3D>([&](Entity e, RtsCamera& rig, Transform3D& t) {
         rig.yaw += input.actionAxis("rotateRight", "rotateLeft") * rig.rotateSpeed * dt;
+        rig.yaw -= input.twist();
         rig.distance =
             zoom(rig.distance, input.wheel(), rig.zoomStep, rig.minDistance, rig.maxDistance);
 
@@ -147,6 +160,9 @@ void updateRts(World& world, const Input& input, const CameraRigContext& ctx, fl
         const Vec3 right{std::cos(rig.yaw), 0.0f, -std::sin(rig.yaw)};
         const float speed = rig.panSpeed * (rig.distance / 30.0f) * dt;
         rig.focus += (right * pan.x + forward * pan.y) * speed;
+        // Two fingers drag the ground along with them.
+        const Vec2 drag = input.pan() * metersPerPixel(world.get<Camera3D>(e), rig, ctx.viewport);
+        rig.focus += right * -drag.x + forward * (drag.y / std::max(std::sin(rig.pitch), 0.2f));
         if (rig.bounds.w > 0.0f && rig.bounds.h > 0.0f) {
             rig.focus.x = clamp(rig.focus.x, rig.bounds.x, rig.bounds.x + rig.bounds.w);
             rig.focus.z = clamp(rig.focus.z, rig.bounds.y, rig.bounds.y + rig.bounds.h);

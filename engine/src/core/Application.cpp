@@ -21,6 +21,8 @@ void parseCommandLine(int argc, char** argv, AppConfig& config) {
             config.headless = true;
         } else if (arg == "--profile") {
             config.profile = true;
+        } else if (arg == "--touch") {
+            config.touch = true;
         } else if (arg == "--screenshot" && i + 1 < argc) {
             config.screenshotPath = argv[++i];
         } else if (arg == "--language" && i + 1 < argc) {
@@ -48,17 +50,25 @@ Application::~Application() {
 bool Application::initPlatform() {
     const SDL_InitFlags flags =
         m_config.headless ? SDL_INIT_EVENTS : (SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
+    // Android's Back button is a key like Escape, rather than closing the app at once.
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    // The game follows fingers itself (ui/TouchControls.hpp); a mouse is one only when asked to.
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, m_config.touch ? "1" : "0");
     if (!SDL_Init(flags)) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;
     }
     m_platformReady = true;
+    SDL_AddEventWatch(watchEvent, this);
 
     if (!m_config.headless) {
         SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef __EMSCRIPTEN__
         // In a browser the game fills the page and follows its size.
         windowFlags |= SDL_WINDOW_FILL_DOCUMENT;
+#elif defined(__ANDROID__)
+        // Without the status and navigation bars.
+        windowFlags |= SDL_WINDOW_FULLSCREEN;
 #endif
         m_window =
             SDL_CreateWindow(m_config.title.c_str(), m_config.width, m_config.height, windowFlags);
@@ -74,6 +84,9 @@ bool Application::initPlatform() {
 }
 
 void Application::shutdownPlatform() {
+    if (m_platformReady) {
+        SDL_RemoveEventWatch(watchEvent, this);
+    }
     if (m_window != nullptr) {
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
@@ -84,11 +97,28 @@ void Application::shutdownPlatform() {
     }
 }
 
+bool Application::watchEvent(void* app, SDL_Event* event) {
+    auto& self = *static_cast<Application*>(app);
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !self.m_suspended) {
+        self.m_suspended = true;
+        log::info("Paused after {} frames: the app is in the background", self.m_frameCount);
+        self.onSuspend();
+    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND && self.m_suspended) {
+        self.m_suspended = false;
+        self.m_previousCounter = SDL_GetPerformanceCounter();
+        log::info("Resumed");
+        self.onResume();
+    }
+    return true;
+}
+
 void Application::pumpEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         onPlatformEvent(event);
         if (event.type == SDL_EVENT_QUIT) {
+            // Logged because on a phone the system, not the player, often asks.
+            log::info("Quit requested by the platform");
             requestQuit();
         }
     }
@@ -157,6 +187,12 @@ int Application::run() {
 
 bool Application::runFrame() {
     pumpEvents();
+    if (m_suspended && !m_quitRequested) {
+        // There is nothing to draw on. SDL makes the next pumpEvents() wait on Android; elsewhere
+        // this keeps the loop from spinning.
+        SDL_Delay(10);
+        return true;
+    }
 
     const std::uint64_t now = SDL_GetPerformanceCounter();
     const double wallDelta = static_cast<double>(now - m_previousCounter) /

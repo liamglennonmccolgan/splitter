@@ -9,7 +9,7 @@ in the same commit as any code that changes a decision recorded here.
    an RTS with hundreds of units, a first-person game, and a 2D platformer.
    Nothing genre-specific belongs in the core; genre features live in optional modules.
 2. **Every platform we can reach.** Windows, macOS and Linux first; web
-   (Emscripten), Android and iOS next. Consoles later, once SDKs are obtained.
+   (Emscripten) and Android, iOS next. Consoles later, once SDKs are obtained.
 3. **Friendly to humans and LLMs.** Small modules with obvious boundaries,
    plain-text data, a headless mode, fast tests, and written-down conventions,
    so a person or a coding assistant can understand one piece without loading the whole engine.
@@ -36,6 +36,7 @@ in the same commit as any code that changes a decision recorded here.
 | Terrain           | In-house height grid with named masks, stored as JSON plus grayscale PNGs | Every painting program and terrain generator reads and writes those, and they are drawn, collided with, and walked on tile by tile from one copy. Overhangs come from holes and ordinary models. See "Terrain and foliage" below. |
 | Tests             | doctest + CTest                            | Header-only, fast to compile, runs headless in CI. |
 | Web               | Emscripten, single-threaded, WebGL through `SDL_Renderer` | The same code and data run in a browser. No threads by default, because they need the page served with special headers (COOP/COEP) that many hosts cannot set. 3D uses the software path on the web for now, because SDL 3.4's GPU API has no WebGPU backend yet. See "Web" below. |
+| Android           | Gradle project in `android/`, one app per sample, SDL's Java activity | Android Studio and CI build it the standard way. Gradle runs the repository's own `CMakeLists.txt` through the NDK, so there is no second native build to keep in step. 3D uses Vulkan through the SDL GPU API where the device has it. See "Android" below. |
 | Editor            | Dear ImGui (docking branch) + ImGuizmo, as a `GameTool` | Immediate-mode UI is quick to extend and well known to people and LLMs. The editor attaches to a running `Game` instead of being a separate program, so a game's own C++ components and systems work in it. It is its own library (`Splitter::Editor`), so shipped games never link ImGui. See "Editor" below. |
 | Text              | SDL_ttf 3 (FreeType + HarfBuzz), Inter as the built-in font | FreeType rasterizes and HarfBuzz shapes, so every script (Arabic, Devanagari, CJK with a font that has the glyphs) lays out correctly, not just Latin. SDL_ttf wraps both behind a small C API that already speaks SDL surfaces and textures, and builds them from vendored sources, so no system libraries are needed. Inter is embedded in the engine, so text works in a game with no font files. See "Text" below. |
 | Game UI           | RmlUi (HTML/CSS-like documents)             | Menus, HUDs, inventories, and dialogue are written as RML markup and RCSS style sheets: a format people and LLMs already know from the web, with layout (flexbox), animation, transitions, form controls, and data binding built in. Documents are plain text files that hot-reload. RmlUi is MIT-licensed, has no dependencies besides FreeType, and draws through a small render interface, so it runs on every Splitter platform. Dear ImGui stays the editor's toolkit; it is not meant for player-facing UI. See "Game UI" below. |
@@ -489,6 +490,49 @@ policy (what to list, what to do when a key is taken) to the game:
 C++ has the same operations on `Input`, plus `Game::saveBindings`. The platformer's
 Controls screen (`scripts/controls.lua`, `ui/controls.rml`) is a complete example:
 it swaps bindings on conflict, and Escape cancels.
+
+### Touch screens
+
+Touch adds to the same named actions, so a game's rules do not know about it. A scene
+places its on-screen controls as entities:
+
+- `TouchButton` holds an action down while a finger is on it (`action`; `text`, a
+  translated `key`, or an `icon`). A finger can slide from one button to the next.
+- `TouchStick` pushes up to four actions by how far the thumb goes, like a gamepad's stick,
+  and a fifth (`pushed`) well past its rim, such as "sprint". It moves to where the thumb lands.
+- `TouchLook` is an area where dragging moves the mouse, for `FirstPersonCamera`.
+
+They are placed by `anchor` and `offset` in the safe area (without notches), and show while
+the player is touching the screen: `Input::device()` (`input.device()` in Lua) says whether a
+keyboard, a gamepad, or touch was used last. A finger goes to a UI document first, then to these
+controls. One that is on neither does what a mouse would, so that games made for a mouse work:
+
+| Fingers | What the game sees |
+|---------|--------------------|
+| one | the left button, where the finger came down. It waits 0.1 s for a second finger, unless it moves or lifts first |
+| two apart or together | the wheel: a notch for each tenth |
+| two dragging | `Input::pan`; the RTS camera moves the ground with it |
+| two turning | `Input::twist`, after 10 degrees; the RTS and orbit cameras turn |
+| two tapping | the right button |
+
+`TouchControls` (`ui/TouchControls.hpp`) does all this and takes plain positions, so tests need
+no screen. A script can make its own controls with `input.setAction(action, strength)`.
+`--touch` shows the controls on a desktop, with the mouse as a finger. The editor has no
+touch controls: a finger there is the mouse.
+
+### Interface pixels
+
+A phone packs a desktop monitor's pixels into a hand's width, so sizes in pixels come out
+tiny. Interfaces are therefore measured in interface pixels, and `Game::uiScale()` is how many
+real ones each is. `"uiScale"` in game.json is `"fit"` (the interface always looks as it does
+in a window of the game's `width` by `height`), a number, or `"auto"`, the default: fit on
+phones, and 1 elsewhere, where people size windows themselves.
+
+Everything scripts see is in them: `ui.*`, `ScreenText`, `Label3D`, mouse positions and movement,
+`camera.ray` and `toScreen`, `rts.select`. In style sheets the unit is `dp`; `px` stays a
+real pixel. `Renderer2D`'s own screen functions, `outputSize()`, and `Renderer3D` take real
+pixels. `ScreenText` also keeps clear of notches. Documents cover the whole screen, so that their
+backgrounds do; `ui.safeArea()` says where their contents are safe.
 
 ## 3D rendering
 
@@ -1686,6 +1730,55 @@ and open the page; flags go after `?`, as in `splitter_rts.html?--frames&600`.
   `tools/web_smoke.js` opens every sample in headless Chromium and checks
   that it starts and draws.
 
+## Android
+
+`android/` is an ordinary Gradle project (open it in Android Studio, or run
+`./gradlew assembleDebug` with the Android SDK installed). Each sample is a
+product flavor (`platformer`, `fps`, `crpg`, `rts`) with its own app id
+(`org.splitter.<name>`), name, and assets; add a game by adding a line to `samples` in
+`android/app/build.gradle`.
+
+- **Native code**: Gradle runs the repository's root `CMakeLists.txt` with
+  the NDK, once per processor type for all samples. `splitter_add_game`
+  (`cmake/Android.cmake`) makes a game a shared library there, and an executable everywhere
+  else. The manifest names the one to start (`splitter.library`). The editor and tests
+  are off. Debug builds optimize native code too, because it is several times slower
+  without; `-PsplitterSlowNative` turns that off for stepping through it.
+- **SDL is a shared library on Android** (`libSDL3.so`). Its Java side calls
+  into it through JNI, and a static SDL would lose those symbols.
+- **Java**: SDL's activity and helpers are copied into
+  `android/app/src/main/java/org/libsdl/app/` from SDL release-3.4.22 (SDL's
+  documented way to use it). Update them whenever SDL's tag changes.
+  `org.splitter.engine.SplitterActivity` only names the libraries, calls the
+  game's plain `main()`, and passes the launch intent's `args` extra as
+  command-line flags.
+- **Assets** are packed into the APK's assets. Games read them with an empty
+  asset root, which SDL's file functions resolve inside the APK.
+- **Logging** goes to logcat with the tag `splitter`.
+- **Rendering**: 2D through `SDL_Renderer` (OpenGL ES); 3D through the SDL GPU
+  API on Vulkan, falling back to the software path on devices without it. SDL asks for
+  features that many phones lack (clip distances, depth clamping, indirect first instance,
+  anisotropic filtering), so `render/GpuDevice.cpp` tries again without them. The
+  environment variable `SPLITTER_GPU_MINIMAL=1` does so on a desktop.
+- **Screen**: games run full screen in landscape, with the interface fitted to it (see
+  [Interface pixels](#interface-pixels)).
+- **Input**: see [Touch screens](#touch-screens). Gamepads and keyboards work as on desktop.
+  The Back button is Escape.
+- **Leaving the app** pauses the whole loop: nothing is simulated or drawn until it is back.
+  `Application::onSuspend` and `onResume`, and the same methods in scripts, run at either end. Save in
+  `onSuspend` what must not be lost, because the system may end an app in the background
+  without another word. The platformer opens its pause menu there.
+- **Releases**: `./gradlew assembleRelease` (APK) or `bundleRelease` (for Google Play), signed
+  with the key that `splitterKeystore` and its companions name in `~/.gradle/gradle.properties`
+  (see `android/app/build.gradle`). `splitterCooked` takes assets that `splitter_cook` made.
+- **Tests**: unit tests run on desktop and web, not on Android. CI builds
+  every APK when a pull request is marked ready, and runs each one on an x86_64 emulator
+  (`tools/android_smoke.sh`): it starts, goes to the background, comes back, and quits by itself
+  after a set number of frames. Emulators draw in software, so that says nothing about speed.
+- Versions: Android Gradle Plugin 8.9.1, Gradle 8.14.3 (wrapper), NDK
+  28.2.13676358, CMake 3.31.6 from the SDK, compile and target SDK 35,
+  minimum SDK 24 (Android 7.0, the first with Vulkan).
+
 ## Module layout
 
 Each module is a folder under `engine/include/splitter/<module>/` and
@@ -1734,6 +1827,7 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 | Recast & Detour | v1.6.0          | Navmesh building (Recast), path queries (Detour), path corridors and avoidance sampling (DetourCrowd, whose `dtCrowd` itself is replaced by our altered copy, `src/nav/Crowd.cpp`). zlib license. Built with 64-bit polygon references so very large tiled worlds fit. Its CMake file predates CMake 4, so `CMAKE_POLICY_VERSION_MINIMUM` is set around it. |
 | Dear ImGui     | v1.93.1-docking  | The editor's UI. The docking branch's tagged releases, for dockable panels. Only `Splitter::Editor` links it. |
 | ImGuizmo       | commit 5b473bc   | The editor's move, rotate, and scale gizmos. No release tag since 2021, so it is pinned to a commit (November 2026). |
+| SDL Android Java files | release-3.4.22 | Copied into `android/app/src/main/java/org/libsdl/app/`; must match the SDL tag above. |
 | Emscripten     | 7.0.5 (CI only)  | Compiler for the web build. Not a fetched dependency: install emsdk and `source emsdk_env.sh` before `cmake --preset web`. |
 | Jolt Physics   | v5.7.0           | 3D rigid bodies, character controller, ray casts. Built with RTTI on (engine classes derive from Jolt interfaces), SIMD extensions beyond SSE4.2 off (so one binary runs on any x64 CPU), and its debug renderer and profiler off. |
 | SDL_ttf        | release-3.2.2    | Text: font loading, shaping, rasterizing. Built from its vendored FreeType, HarfBuzz, and plutosvg (colour emoji fonts) submodules, always static, so no system font libraries are needed. |
@@ -1759,7 +1853,7 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 1. **Foundation** *(done)*: this document, build skeleton, CI on three desktop OSes, window and loop.
 2. **Core runtime and 2D slice** *(done)*: input, ECS, assets with hot reload, 2D renderer, audio, Lua, scene files. Platformer sample in `apps/platformer`.
 3. **3D and genre systems** *(done)*: 3D renderer and camera rigs *(done)*; physics (Jolt in 3D, Box2D in 2D) with an FPS sample in `apps/fps` *(done)*; navigation (navmesh and crowds in 3D, grid paths in 2D) with an isometric RPG sample in `apps/crpg` *(done)*; RTS selection and formation orders with a 240-unit sample in `apps/rts` *(done)*.
-4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android and iOS deferred (an Android port is drafted on its own branch).
+4. **Tools and more platforms**: ImGui editor in `engine/src/editor` and `apps/editor` *(done)*; web build with Emscripten *(done)*; Android *(done, in step 8)*; iOS next.
 5. **Game features**: text and fonts *(done)*; game UI with RmlUi *(done)*; prefabs and save games *(done)*; entity hierarchy and multi-entity prefabs *(done)*; N-dimensional geometry and hyperspaces *(added alongside)*; skeletal animation from glTF *(done)*; animation state machines *(done)*; PBR materials *(done)*; lighting and post-processing *(done)*; particles *(done)*; networking (replication and two-player lockstep).
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.

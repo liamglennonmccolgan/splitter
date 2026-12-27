@@ -30,6 +30,7 @@
 #include "splitter/scene/SplineCopies.hpp"
 #include "splitter/spline/SplineSystem.hpp"
 #include "splitter/terrain/TerrainSystem.hpp"
+#include "splitter/ui/TouchControls.hpp"
 #include "splitter/ui/Ui.hpp"
 #include "json/Json.hpp"
 
@@ -80,6 +81,22 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     settings.use3D = graphics == "3d";
     settings.useGpu = d.value("gpu", settings.useGpu);
     settings.hotReload = d.value("hotReload", settings.hotReload);
+#ifdef __ANDROID__
+    settings.hotReload = false; // nothing can change the files inside the app
+#endif
+    if (const auto scale = d.find("uiScale"); scale != d.end()) {
+        if (scale->is_number() && scale->get<float>() > 0.0f) {
+            settings.uiScaling = UiScaling::Fixed;
+            settings.uiScale = scale->get<float>();
+        } else if (*scale == "fit") {
+            settings.uiScaling = UiScaling::Fit;
+        } else if (*scale != "auto") {
+            if (error != nullptr) {
+                *error = "\"uiScale\" must be \"auto\", \"fit\", or a number above 0";
+            }
+            return std::nullopt;
+        }
+    }
     if (const auto l = d.find("localization"); l != d.end() && l->is_object()) {
         settings.localeFolder = l->value("folder", settings.localeFolder);
         settings.sourceLanguage = l->value("source", settings.sourceLanguage);
@@ -173,6 +190,10 @@ Game::Game(AppConfig config, GameSettings settings)
             return bytes ? decodeSound(*bytes) : std::nullopt;
         });
     m_scripts = std::make_unique<ScriptEngine>(m_world, m_input, m_assets);
+    m_touch = std::make_unique<TouchControls>(m_input);
+#if defined(__ANDROID__)
+    m_input.setDevice(InputDevice::Touch);
+#endif
 }
 
 Game::~Game() = default;
@@ -188,6 +209,7 @@ void Game::registerAll(ComponentRegistry& registry) {
     registerGridNavComponents(registry);
     registerScriptComponents(registry);
     registerUiComponents(registry);
+    registerTouchComponents(registry);
     registerSceneComponents(registry);
     registerNdimComponents(registry);
     registerParticleComponents(registry);
@@ -220,6 +242,14 @@ bool Game::onStart() {
         showProfiler(true);
     }
     m_ui = std::make_unique<UiSystem>(m_assets, m_renderer);
+    updateScreen();
+    m_touch->setUi({[this](Vec2 at) { return m_ui && m_ui->covers(at * uiScale()); },
+                    [this](TouchControls::Phase phase, std::uint64_t finger, Vec2 at) {
+                        if (m_ui) {
+                            m_ui->touch(static_cast<UiSystem::Touch>(phase), finger,
+                                        at * uiScale());
+                        }
+                    }});
     startLocalization();
     if (m_settings.use3D) {
         m_renderer3D.init(m_renderer);
@@ -663,7 +693,9 @@ void Game::bindEngineScripts() {
         if (call.failed()) {
             return;
         }
-        const Vec2 size = m_text ? m_text->measure(text, style) : Vec2{};
+        style.size *= uiScale();
+        style.wrapWidth *= uiScale();
+        const Vec2 size = m_text ? m_text->measure(text, style) * (1.0f / uiScale()) : Vec2{};
         call.push(static_cast<double>(size.x));
         call.push(static_cast<double>(size.y));
     });
@@ -676,9 +708,15 @@ void Game::bindEngineScripts() {
     bindFluidScripts();
     m_network.bind(*m_scripts);
     m_scripts->bind("ui", "size", [this](ScriptCall& call) {
-        const Vec2 size = m_renderer.outputSize();
+        const Vec2 size = uiSize();
         call.push(static_cast<double>(size.x));
         call.push(static_cast<double>(size.y));
+    });
+    m_scripts->bind("ui", "safeArea", [this](ScriptCall& call) {
+        const Rect area = m_renderer.safeArea();
+        for (const float value : {area.x, area.y, area.w, area.h}) {
+            call.push(static_cast<double>(value / uiScale()));
+        }
     });
     m_scripts->bind("game", "quit", [this](ScriptCall&) { requestQuit(); });
     m_scripts->bind("game", "setTimeScale", [this](ScriptCall& call) {
@@ -1017,7 +1055,7 @@ void Game::bind3DScripts() {
     m_scripts->bind("camera", "ray", [this](ScriptCall& call) {
         const Vec2 pixel{static_cast<float>(call.number(1)), static_cast<float>(call.number(2))};
         if (!call.failed()) {
-            const Ray ray = m_renderer3D.screenRay(pixel);
+            const Ray ray = m_renderer3D.screenRay(pixel * uiScale());
             call.push(ray.origin);
             call.push(ray.direction);
         }
@@ -1028,7 +1066,7 @@ void Game::bind3DScripts() {
         if (call.failed()) {
             return;
         }
-        const Ray ray = m_renderer3D.screenRay(pixel);
+        const Ray ray = m_renderer3D.screenRay(pixel * uiScale());
         if (const auto t = intersect(ray, Plane{kUp, -height})) {
             call.push(ray.at(*t));
         } else {
@@ -1042,8 +1080,8 @@ void Game::bind3DScripts() {
         }
         if (const auto p =
                 worldToScreen(m_renderer3D.viewProjection(), point, m_renderer3D.outputSize())) {
-            call.push(static_cast<double>(p->x));
-            call.push(static_cast<double>(p->y));
+            call.push(static_cast<double>(p->x / uiScale()));
+            call.push(static_cast<double>(p->y / uiScale()));
         } else {
             call.pushNil();
         }
@@ -1251,7 +1289,8 @@ void Game::bindGridNavScripts() {
 }
 
 void Game::setMouseCaptured(bool captured) {
-    if (window() != nullptr) {
+    // With --touch the mouse is a finger, which has to be able to go everywhere.
+    if (window() != nullptr && !config().touch) {
         SDL_SetWindowRelativeMouseMode(window(), captured);
     }
 }
@@ -1376,7 +1415,8 @@ void Game::onFixedUpdate(double step) {
     const HyperStepResult hyperStep = m_hyper->step(m_world, gameDt);
     applyHyperStep(hyperStep);
     CameraRigContext rigs;
-    rigs.viewport = m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize();
+    rigs.viewport = (m_settings.use3D ? m_renderer3D.outputSize() : m_renderer.outputSize()) *
+                    (1.0f / uiScale());
     rigs.pointerInside = window() != nullptr && m_input.pointerInside();
     updateCameraRigs(m_world, m_input, rigs, gameDt);
     {
@@ -1476,6 +1516,8 @@ void Game::onUpdate(double delta) {
         m_particles->step(m_world, static_cast<float>(delta));
     }
     m_wallTime += delta;
+    m_touch->update(m_world, m_wallTime);
+    updateScreen();
     renderFrame();
     endProfiledFrame();
 }
@@ -1515,7 +1557,10 @@ void Game::renderFrame() {
                 m_particles->draw2D(renderer, *m_textures);
             }
             for (const UiRect& rect : m_uiRects) {
-                renderer.drawScreenRect(rect.pixels, rect.color, 1000, rect.outline);
+                const float ui = uiScale();
+                const Rect pixels{rect.pixels.x * ui, rect.pixels.y * ui, rect.pixels.w * ui,
+                                  rect.pixels.h * ui};
+                renderer.drawScreenRect(pixels, rect.color, 1000, rect.outline);
             }
             if (!m_text) {
                 return;
@@ -1527,8 +1572,13 @@ void Game::renderFrame() {
             }
             renderText(m_world, *m_text, alpha, view3D ? &*view3D : nullptr, &m_localization);
             for (const UiText& text : m_uiTexts) {
-                m_text->drawScreen(text.text, text.position, text.pivot, text.style, text.layer);
+                TextStyle style = text.style;
+                style.size *= uiScale();
+                style.wrapWidth *= uiScale();
+                m_text->drawScreen(text.text, text.position * uiScale(), text.pivot, style,
+                                   text.layer);
             }
+            drawTouchControls();
             if (m_ui) {
                 m_ui->render();
             }
@@ -1590,8 +1640,14 @@ void Game::onPlatformEvent(const SDL_Event& event) {
             return;
         }
     }
+    if (handleTouch(copy)) {
+        return;
+    }
+    if (copy.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+        restoreTextures();
+    }
     if (m_input.wantsForCapture(copy)) {
-        m_input.handleEvent(copy); // rebinding: the press is not for the UI
+        m_input.handleEvent(inInterfacePixels(copy)); // rebinding: the press is not for the UI
         return;
     }
     if (m_ui && m_ui->processEvent(copy)) {
@@ -1600,7 +1656,7 @@ void Game::onPlatformEvent(const SDL_Event& event) {
             return;
         }
     }
-    m_input.handleEvent(copy);
+    m_input.handleEvent(inInterfacePixels(copy));
 }
 
 void Game::bindUiDocumentScripts() {

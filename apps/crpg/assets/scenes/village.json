@@ -546,6 +546,24 @@
       "AnimationStateMachine": {"graph": "anims/robot.anim.json"},
       "NavAgent": {"radius": 0.35, "height": 1.5, "speed": 1.6},
       "Script": {"path": "scripts/villager.lua"}
+    },
+    {
+      "name": "touch_gate",
+      "TouchButton": {
+        "action": "gate",
+        "text": "Gate",
+        "offset": {"x": -80.0, "y": -80.0},
+        "radius": 46.0
+      }
+    },
+    {
+      "name": "touch_wave",
+      "TouchButton": {
+        "action": "wave",
+        "text": "Wave",
+        "offset": {"x": -80.0, "y": -190.0},
+        "radius": 46.0
+      }
     }
   ]
 }
