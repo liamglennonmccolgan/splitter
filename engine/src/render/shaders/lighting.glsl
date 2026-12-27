@@ -24,7 +24,7 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 ambient;       // rgb
     vec4 fog;           // rgb: color; a: density
     vec4 cameraPosition;
-    vec4 shadowParams;  // x: shadow map texel size; y: depth bias; z: atlas texel size
+    vec4 shadowParams;  // x: shadow map texel size; y: depth bias; z: atlas texel size; w: 1 for 4 lookups, not 9
     vec4 material;      // x: 1 if unlit; y: metallic; z: roughness; w: specular (reflectance)
     vec4 surface;       // x: normal scale; y: occlusion strength; z: 1 if there is a normal map; w: u scale
     vec4 emissive;      // rgb: emissive factor; w: v scale
@@ -71,6 +71,13 @@ float sunShadow(vec3 normal, vec3 toSun, vec4 lightPosition) {
     float depth = p.z - lighting.shadowParams.y * (1.0 + 4.0 * slope);
     float texel = lighting.shadowParams.x;
     float sum = 0.0;
+    if (lighting.shadowParams.w > 0.5) {
+        for (int i = 0; i < 4; ++i) {
+            vec2 corner = vec2(float(i & 1), float(i >> 1)) * 1.5 - 0.75;
+            sum += textureLod(shadowMap, vec3(p.xy + corner * texel, depth), 0.0);
+        }
+        return sum * 0.25;
+    }
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             // Level 0 explicitly: no derivatives, so it is legal inside branches.
@@ -108,6 +115,13 @@ float localShadow(int view, vec3 position) {
     }
     float texel = lighting.shadowParams.z;
     float sum = 0.0;
+    if (lighting.shadowParams.w > 0.5) {
+        for (int i = 0; i < 4; ++i) {
+            vec2 corner = vec2(float(i & 1), float(i >> 1)) * 1.5 - 0.75;
+            sum += textureLod(lightShadowMap, vec3(p.xy + corner * texel, p.z), 0.0);
+        }
+        return sum * 0.25;
+    }
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             sum += textureLod(lightShadowMap, vec3(p.xy + vec2(x, y) * texel, p.z), 0.0);

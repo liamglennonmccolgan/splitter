@@ -20,8 +20,10 @@ gaps to the implementer's discretion.
    [Localization](ARCHITECTURE.md#localization)): done.
 7. Android: done. Touch controls, an interface that scales to the screen, notches, the Back
    button, leaving and coming back, and signed releases; see [Android](ARCHITECTURE.md#android) and
-   [Touch screens](ARCHITECTURE.md#touch-screens). Only emulators have run it: looks and speed on a
-   real phone are unmeasured. **iOS is next**; the touch, scaling, and
+   [Touch screens](ARCHITECTURE.md#touch-screens). Liam ran the FPS room on a Motorola Edge (2024):
+   it worked, but slowly, most of all with liquids in view. Phones now draw 3D in "low" quality with a
+   resolution that follows the frame rate (see *Quality* under
+   [3D rendering](ARCHITECTURE.md#3d-rendering)), which that phone has not confirmed yet. **iOS is next**; the touch, scaling, and
    suspend code is shared and has no Android in it apart from `__ANDROID__` checks in `Application.cpp`,
    `Game.cpp`, and `GameTouch.cpp`.
 

@@ -17,6 +17,7 @@
 #include "splitter/render/Mesh.hpp"
 #include "splitter/render/Model.hpp"
 #include "splitter/render/ParticleBatch.hpp"
+#include "splitter/render/Quality3D.hpp"
 #include "splitter/render/Sky.hpp"
 
 #include <compare>
@@ -450,10 +451,9 @@ public:
     /// Most point and spot lights affecting one frame; the nearest to the camera win.
     static constexpr std::size_t kMaxLights = 8;
     /// Point and spot light shadows share an atlas of this many tiles a side
-    /// (16 tiles of 512x512): a spot light takes one, a point light six. Lights
-    /// nearest the camera get theirs first; the rest light without shadows.
+    /// (16 tiles, Quality3D::lightShadowSize pixels a side): a spot light takes one, a point light
+    /// six. Lights nearest the camera get theirs first; the rest light without shadows.
     static constexpr int kShadowAtlasTiles = 4;
-    static constexpr int kShadowTileSize = 512;
     /// Most planes in one clip region; extra planes are dropped.
     static constexpr std::size_t kMaxClipPlanes = 12;
 
@@ -534,6 +534,15 @@ public:
 
     [[nodiscard]] const RenderStats3D& stats() const { return m_stats; }
     [[nodiscard]] const Frame3D& frame() const { return m_frame; }
+    /// How much work to put into pictures. Set it before init() for all of it to apply.
+    void setQuality(const Quality3D& quality);
+    [[nodiscard]] const Quality3D& quality() const { return m_quality; }
+    /// Draws with at most this many pixels along the shorter side, within quality().lines (the
+    /// runtime follows the frame rate with it). 0 for quality().lines.
+    void setLines(int lines);
+    /// The size 3D is drawn at, before it is stretched to outputSize().
+    [[nodiscard]] Vec2 sceneSize() const;
+
     /// Output size in pixels.
     [[nodiscard]] Vec2 outputSize() const;
     /// The camera of the current frame, for picking.
@@ -568,6 +577,7 @@ private:
     Vec2 m_offscreenSize{1280.0f, 720.0f};
     std::uint32_t m_nextId = 1;
     std::unique_ptr<detail::DrawList> m_draws;
+    Quality3D m_quality;
     Frame3D m_frame;
     RenderStats3D m_stats;
 };

@@ -62,6 +62,7 @@ add_library(splitter_engine
     src/render/TextDirection.cpp
     src/render/TextSystem.cpp
     src/render/Mesh.cpp
+    src/render/Quality3D.cpp
     src/render/GltfLoader.cpp
     src/render/Components3D.cpp
     src/render/Sky.cpp
@@ -102,6 +103,7 @@ add_library(splitter_engine
     src/runtime/GameTouch.cpp
     src/runtime/GameFluid.cpp
     src/runtime/GameTerrain.cpp
+    src/runtime/GameGraphics.cpp
     src/runtime/GameProfiler.cpp
     src/runtime/ProfilerOverlay.cpp
     src/runtime/SaveStore.cpp

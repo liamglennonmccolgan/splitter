@@ -70,7 +70,7 @@ the APKs and uploads them as the `splitter-android` artifact. For signed release
 
 ## Measuring speed
 
-Press F3 in any sample to see how long each system, script, and GPU pass takes, or start
+Press F3 in any sample (on a touch screen, touch it with four fingers at once) to see how long each system, script, and GPU pass takes, or start
 it with `--profile` to get a table when it ends too. See "Profiling" in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

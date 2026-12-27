@@ -14,7 +14,7 @@ layout(set = 3, binding = 1, std140) uniform Liquid {
     mat4 lightViewProjection;
     vec4 forward; // xyz: the way the camera looks; w: 1 if it has no perspective
     vec4 look;    // x: clarity; y: refraction; z: ripples; w: seconds
-    vec4 foam;    // x: at the shore; y: where it is fast
+    vec4 foam;    // x: at the shore; y: where it is fast; z: 1 for every detail
 } liquid;
 
 layout(location = 0) out vec4 outColor;
@@ -72,6 +72,9 @@ vec4 noise(vec3 x) {
 
 vec4 rippleLayer(vec3 p) {
     vec4 big = noise(p * 1.7);
+    if (liquid.foam.z < 0.5) {
+        return big;
+    }
     vec4 small = noise(p.zxy * 4.3 + 17.0);
     // Turned around like the point was.
     return vec4(big.xyz * 0.6 + small.yzx * 0.4, big.w * 0.6 + small.w * 0.4);
@@ -196,13 +199,16 @@ void main() {
     vec3 diffuse = body * irradiance(n);
     vec3 shine = vec3(0.0);
     vec3 toSun = -normalize(lighting.sunDirection.xyz);
-    vec3 sun = lighting.sunColor.rgb * sunShadow(smoothNormal, toSun, inLightPosition);
-    // Clear liquid is lit all the way down, so shadows fade into it.
-    float lit = 0.0;
-    float down = min(max(thickness, 0.0), clarity);
-    for (int i = 0; i < 5; ++i) {
-        vec3 q = p + seen * down * float(i) * 0.25;
-        lit += 0.2 * sunShadow(toSun, toSun, liquid.lightViewProjection * vec4(q, 1.0));
+    float lit = sunShadow(smoothNormal, toSun, inLightPosition);
+    vec3 sun = lighting.sunColor.rgb * lit;
+    if (liquid.foam.z > 0.5) {
+        // Clear liquid is lit all the way down, so shadows fade into it.
+        lit = 0.0;
+        float down = min(max(thickness, 0.0), clarity);
+        for (int i = 0; i < 5; ++i) {
+            vec3 q = p + seen * down * float(i) * 0.25;
+            lit += 0.2 * sunShadow(toSun, toSun, liquid.lightViewProjection * vec4(q, 1.0));
+        }
     }
     diffuse += body * lighting.sunColor.rgb * lit * max(dot(n, toSun), 0.0);
     shine += shadeLight(n, v, toSun, sun, vec3(0.0), f0, roughness);
@@ -226,7 +232,7 @@ void main() {
     } else {
         mirror = mix(reflection(r), hemisphere(r), roughness * roughness);
     }
-    vec4 hit = under || roughness > 0.4 ? vec4(0.0) : mirrored(p, r, away);
+    vec4 hit = under || roughness > 0.4 || liquid.foam.z < 0.5 ? vec4(0.0) : mirrored(p, r, away);
     mirror = mix(mirror, hit.rgb, hit.a);
     float share = environmentBrdf(f0, roughness, ndv).g * (1.0 - foam);
 
