@@ -112,25 +112,73 @@ Heights surfaceHeights(const WaterBody& water, float ahead) {
 } // namespace
 
 Aabb waterSurfaceBounds(const WaterBody& water) {
+    return waterSurfaceBounds(water, 0, 0, water.grid.cellsX(), water.grid.cellsZ());
+}
+
+bool waterSurfaceInView(const WaterBody& water, const Frustum& frustum) {
+    // One box around a long river that crosses the corner of the view is nearly always partly
+    // in it, and drawing any water costs phones another render pass.
+    constexpr int kBlock = 8;
     const WaterGrid& grid = water.grid;
-    float low = INFINITY;
+    if (!frustum.intersects(waterSurfaceBounds(water))) {
+        return false;
+    }
+    for (int z = 0; z < grid.cellsZ(); z += kBlock) {
+        for (int x = 0; x < grid.cellsX(); x += kBlock) {
+            if (frustum.intersects(waterSurfaceBounds(water, x, z, x + kBlock, z + kBlock))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+Aabb waterSurfaceBounds(const WaterBody& water, int fromX, int fromZ, int toX, int toZ) {
+    const WaterGrid& grid = water.grid;
+    const int nx = grid.cellsX();
+    const int nz = grid.cellsZ();
+    int x0 = nx;
+    int z0 = nz;
+    int x1 = -1;
+    int z1 = -1;
     float high = -INFINITY;
-    for (std::size_t c = 0; c < grid.cellCount(); ++c) {
-        low = std::min(low, grid.ground(c));
-        high = std::max(high, grid.surface(c));
+    for (int z = std::max(fromZ, 0); z < std::min(toZ, nz); ++z) {
+        for (int x = std::max(fromX, 0); x < std::min(toX, nx); ++x) {
+            const std::size_t c = grid.index(x, z);
+            if (grid.wet(c)) {
+                x0 = std::min(x0, x);
+                x1 = std::max(x1, x);
+                z0 = std::min(z0, z);
+                z1 = std::max(z1, z);
+                high = std::max(high, grid.surface(c));
+            }
+        }
     }
     Aabb box;
-    if (low > high) {
-        return box;
+    if (x1 < 0) {
+        return box; // dry
     }
-    // Shores reach a little below the ground.
-    low -= water.waveHeight + grid.cellSize();
-    high += water.waveHeight + grid.cellSize();
-    const float width = static_cast<float>(grid.cellsX()) * grid.cellSize();
-    const float breadth = static_cast<float>(grid.cellsZ()) * grid.cellSize();
-    for (const Vec2 corner : {Vec2{0, 0}, Vec2{width, 0}, Vec2{0, breadth}, Vec2{width, breadth}}) {
-        box.add(water.toWorld(corner.x, corner.y, low));
-        box.add(water.toWorld(corner.x, corner.y, high));
+    // The surface goes on into the columns beside wet ones, where it meets the shore.
+    x0 = std::max(x0 - 1, 0);
+    z0 = std::max(z0 - 1, 0);
+    x1 = std::min(x1 + 1, nx - 1);
+    z1 = std::min(z1 + 1, nz - 1);
+    float low = INFINITY;
+    for (int z = z0; z <= z1; ++z) {
+        for (int x = x0; x <= x1; ++x) {
+            low = std::min(low, grid.ground(grid.index(x, z)));
+        }
+    }
+    // There it reaches a little below the ground.
+    const float cell = grid.cellSize();
+    low -= water.waveHeight + cell;
+    high += water.waveHeight + cell;
+    for (const int x : {x0, x1 + 1}) {
+        for (const int z : {z0, z1 + 1}) {
+            const Vec2 at{static_cast<float>(x) * cell, static_cast<float>(z) * cell};
+            box.add(water.toWorld(at.x, at.y, low));
+            box.add(water.toWorld(at.x, at.y, high));
+        }
     }
     return box;
 }

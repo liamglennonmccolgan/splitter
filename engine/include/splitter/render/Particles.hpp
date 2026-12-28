@@ -251,6 +251,10 @@ public:
     /// Lets effects run on the GPU. Without it, every effect runs on the CPU.
     void setGpuSupport(GpuSupport support) { m_gpuSupport = std::move(support); }
 
+    /// How much of an effect that runs on the GPU there is: the share, from 0 to 1, of the
+    /// particles it asks for (Quality3D::gpuParticles).
+    void setGpuShare(float share) { m_gpuShare = share; }
+
     /// Whether an effect would run on the GPU here.
     [[nodiscard]] bool usesGpu(const ParticleEffect& effect, bool twoD) const;
 
@@ -327,6 +331,7 @@ private:
 
     Collider m_collider;
     GpuSupport m_gpuSupport;
+    float m_gpuShare = 1.0f;
     std::unique_ptr<Texture3D> m_dot3D;
     std::unique_ptr<Texture> m_dot2D;
     std::uint32_t m_seed = 0x9E3779B9u;

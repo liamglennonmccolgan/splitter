@@ -111,6 +111,17 @@ struct CurveLayout {
     std::uint32_t total;
 };
 
+/// Whether every particle has the same color, apart from how opaque it is. Then the picture is
+/// the same whichever is drawn first (but for fog, whose share differs a little), and rain and
+/// snow save the sorting, which costs more than moving them.
+bool sameColor(const ParticleEffect& e) {
+    const auto& keys = e.color.keys;
+    return e.texture.empty() && e.lighting <= 0.0f && std::ranges::all_of(keys, [&](const auto& k) {
+               const Color& first = keys.front().value;
+               return k.value.r == first.r && k.value.g == first.g && k.value.b == first.b;
+           });
+}
+
 std::uint32_t groupsFor(std::uint32_t threads, std::uint32_t perGroup = kGroup) {
     return (threads + perGroup - 1) / perGroup;
 }
@@ -472,7 +483,7 @@ void GpuParticles::simulate(SDL_GPUCommandBuffer* cmd, const ParticleSimulation&
             advance(cmd, *emitter, batch, step, depth);
         }
     }
-    bool sorted = order != ParticleOrder::Any;
+    bool sorted = order != ParticleOrder::Any && !sameColor(*batch.effect);
     if (sorted && emitter->buffers.pairs == nullptr) {
         emitter->buffers.pairs = makeBuffer(
             SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,

@@ -24,7 +24,10 @@ gaps to the implementer's discretion.
    it worked, but slowly, most of all with liquids in view. Phones now draw 3D in "low" quality with a
    resolution that follows the frame rate (see *Quality* under
    [3D rendering](ARCHITECTURE.md#3d-rendering)), which Liam found substantially better on that phone
-   (no frame times were recorded). **iOS is next**; the touch, scaling, and suspend code is shared and has no Android in it apart from `__ANDROID__` checks in `Application.cpp`,
+   (no frame times were recorded). The RTS ran smoothly there too, and the village markedly slower.
+   So rain is no longer sorted, terrain layers are drawn only where they show, the ground is drawn
+   after what hides it, and "low" thins out grass and rain: about half the GPU work in the cloud's
+   software driver, not yet tried on the phone. **iOS is next**; the touch, scaling, and suspend code is shared and has no Android in it apart from `__ANDROID__` checks in `Application.cpp`,
    `Game.cpp`, and `GameTouch.cpp`.
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding

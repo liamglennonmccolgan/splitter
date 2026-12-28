@@ -112,7 +112,7 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
         Built& built = m_built[~e.toBits()]; // an entity may have both
         // Running water changes every step. Do not build what nobody sees, unless it
         // could still cast a shadow into view.
-        if (look->clarity > 0.0f && !frustum.intersects(waterSurfaceBounds(*water))) {
+        if (look->clarity > 0.0f && !waterSurfaceInView(*water, frustum)) {
             built.seen = true;
             continue;
         }

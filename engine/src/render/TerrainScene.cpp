@@ -1,6 +1,7 @@
 #include "render/TerrainScene.hpp"
 
 #include "splitter/ecs/World.hpp"
+#include "splitter/physics/Physics.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
 #include "terrain/TerrainDetail.hpp"
@@ -88,6 +89,16 @@ MeshData terrainTileMesh(const TerrainData& data, int holes, int tileX, int tile
     const auto solid = [&](std::size_t x, std::size_t z) {
         return data.mask(holes, xs[x], zs[z]) <= 0.5f;
     };
+    // Where a layer does not show, drawing it would light every pixel for nothing.
+    const auto shows = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+        return mesh.vertices[a].uv.x > 0.0f || mesh.vertices[b].uv.x > 0.0f ||
+               mesh.vertices[c].uv.x > 0.0f;
+    };
+    const auto add = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+        if (shows(a, b, c)) {
+            mesh.indices.insert(mesh.indices.end(), {a, b, c});
+        }
+    };
     for (std::size_t z = 0; z + 1 < zs.size(); ++z) {
         for (std::size_t x = 0; x + 1 < columns; ++x) {
             if (!solid(x, z) || !solid(x + 1, z + 1)) {
@@ -95,12 +106,10 @@ MeshData terrainTileMesh(const TerrainData& data, int holes, int tileX, int tile
             }
             // Split like TerrainData::heightAt.
             if (solid(x, z + 1)) {
-                mesh.indices.insert(mesh.indices.end(),
-                                    {index(x, z), index(x, z + 1), index(x + 1, z + 1)});
+                add(index(x, z), index(x, z + 1), index(x + 1, z + 1));
             }
             if (solid(x + 1, z)) {
-                mesh.indices.insert(mesh.indices.end(),
-                                    {index(x, z), index(x + 1, z + 1), index(x + 1, z)});
+                add(index(x, z), index(x + 1, z + 1), index(x + 1, z));
             }
         }
     }
@@ -121,8 +130,8 @@ MeshData terrainTileMesh(const TerrainData& data, int holes, int tileX, int tile
         }
         for (std::size_t i = 0; i + 1 < count; ++i) {
             const auto low = first + static_cast<std::uint32_t>(i);
-            mesh.indices.insert(mesh.indices.end(),
-                                {at(i), low, low + 1, at(i), low + 1, at(i + 1)});
+            add(at(i), low, low + 1);
+            add(at(i), low + 1, at(i + 1));
         }
     };
     if (!data.tileHasHoles(holes, tileX, tileZ)) {
@@ -360,6 +369,10 @@ void TerrainScene::drawFoliage(World& world, Entity terrainEntity, Entity entity
         return;
     }
 
+    // Plants that nothing runs into may be thinned out.
+    const float share =
+        world.has<Collider>(entity) ? 1.0f : clamp(view.renderer.quality().foliage, 0.0f, 1.0f);
+
     std::vector<Tile>& tiles = m_terrains[terrainEntity.toBits()];
     tiles.resize(static_cast<std::size_t>(data.tilesX()) * static_cast<std::size_t>(data.tilesZ()));
     auto& mine = m_foliage[entity.toBits()];
@@ -381,11 +394,15 @@ void TerrainScene::drawFoliage(World& world, Entity terrainEntity, Entity entity
             tile.seen = true;
             IdHash id;
             id.add(foliageId(data, foliage, holes, x, z)).add(scale).add(look->offset);
-            id.add(foliage.colorVariation);
+            id.add(foliage.colorVariation).add(share);
             if (plants.id != id.value()) {
                 plants.id = id.value();
                 std::vector<Instance3D> copies;
                 for (const FoliageCopy& copy : foliageOn(data, foliage, holes, x, z)) {
+                    // Any digits of `random` will do but the first, which pick the shade.
+                    if (share < 1.0f && std::fmod(copy.random * 61.0f, 1.0f) >= share) {
+                        continue;
+                    }
                     const float shade =
                         std::max(1.0f + (copy.random * 2.0f - 1.0f) * foliage.colorVariation, 0.0f);
                     copies.push_back({copyMatrix(copy, scale) * Mat4::translation(look->offset),

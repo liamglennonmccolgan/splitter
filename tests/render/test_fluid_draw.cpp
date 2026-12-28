@@ -213,6 +213,32 @@ TEST_CASE("water out of sight is not built, unless it can cast a shadow") {
     scene.releaseMeshes();
 }
 
+TEST_CASE("a river that only passes the corner of the view is not drawn") {
+    World world;
+    const Entity river = world.create("river");
+    world.add<Transform3D>(river).position = {0, -1, 0};
+    Water& water = world.add<Water>(river);
+    water.size = {60, 2};
+    water.depth = 1.0f;
+    FluidSystem fluids;
+    fluids.step(world, {}, 1.0f / 60.0f);
+    const WaterBody& body = *fluids.water(river);
+    // A square view, turned by 45 degrees, beside the river: a box around all of the river
+    // reaches into it from each of the view's sides.
+    const auto seen = [&](float eyeZ, bool blocks) {
+        const Vec3 eye{0.0f, 20.0f, eyeZ};
+        const Mat4 view = Mat4::lookAt(eye, {0.0f, 0.0f, eyeZ}, {1.0f, 0.0f, 1.0f});
+        const Frustum frustum =
+            Frustum::fromMatrix(Mat4::orthographic(-5.0f, 5.0f, -5.0f, 5.0f, 0.1f, 50.0f) * view);
+        return blocks ? waterSurfaceInView(body, frustum)
+                      : frustum.intersects(waterSurfaceBounds(body));
+    };
+    CHECK(seen(0.0f, true));
+    CHECK(seen(6.0f, true));
+    CHECK(seen(20.0f, false));
+    CHECK_FALSE(seen(20.0f, true));
+}
+
 TEST_CASE("the GPU backend shows what is in clear liquid and hides what is in murky liquid "
           "(skipped without a GPU)") {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");

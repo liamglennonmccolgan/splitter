@@ -116,11 +116,15 @@ void main() {
             n = mappedNormal(n);
         }
         vec3 v = normalize(lighting.cameraPosition.xyz - inWorldPosition);
-        vec4 mr = surfaceTexture(metallicRoughnessMap);
+        // Maps that are missing are white; not reading them saves a phone much.
+        vec4 mr = lighting.sunColor.w > 0.5 ? surfaceTexture(metallicRoughnessMap) : vec4(1.0);
         float metallic = clamp(lighting.material.y * mr.b, 0.0, 1.0);
         float roughness = clamp(lighting.material.z * mr.g, 0.045, 1.0);
         float reflectance = lighting.material.w;
-        float occlusion = mix(1.0, surfaceTexture(occlusionMap).r, lighting.surface.y);
+        float occlusion = 1.0;
+        if (lighting.ambient.w > 0.5) {
+            occlusion = mix(1.0, surfaceTexture(occlusionMap).r, lighting.surface.y);
+        }
         vec3 f0 = mix(vec3(0.16 * reflectance * reflectance), base.rgb, metallic);
         vec3 diffuseColor = base.rgb * (1.0 - metallic);
         // Leaves and blades keep one normal for both sides.
@@ -164,8 +168,11 @@ void main() {
         }
         color = lit;
     }
-    vec4 glow = surfaceTexture(emissiveMap);
-    color += lighting.emissive.rgb * pow(glow.rgb, vec3(2.2));
+    vec3 glow = lighting.emissive.rgb;
+    if (lighting.sky.w > 0.5) {
+        glow *= pow(surfaceTexture(emissiveMap).rgb, vec3(2.2));
+    }
+    color += glow;
     // Multisampling reads the vertex colors a little outside of triangles.
     outColor = vec4(max(withFog(color), vec3(0.0)), clamp(base.a, 0.0, 1.0));
 }

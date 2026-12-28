@@ -10,6 +10,11 @@ struct WaterBody;
 
 /// A box around everything that buildWaterSurface() would make.
 Aabb waterSurfaceBounds(const WaterBody& water);
+/// The same for the wet columns from (fromX, fromZ) up to but not including (toX, toZ), and
+/// those beside them. Empty if they are all dry.
+Aabb waterSurfaceBounds(const WaterBody& water, int fromX, int fromZ, int toX, int toZ);
+/// Whether any of the surface may be in view.
+bool waterSurfaceInView(const WaterBody& water, const Frustum& frustum);
 
 /// The surface of a body of water in world space, waves and all. Its normals face
 /// up. It reaches a little into the shore, so that the ground cuts it where they

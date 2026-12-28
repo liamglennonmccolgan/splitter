@@ -781,11 +781,11 @@ void Renderer3D::endFrame() {
     m_stats.shadowViews = m_frame.localShadows.size();
     m_draws->sort(pictures, m_frame, m_stats);
 
-    // Batches were appended in first-seen order. Opaque ones come first, then the
-    // ground's upper layers (from the bottom up), then liquids, then transparent ones.
+    // Batches were appended in first-seen order. Opaque ones come first, then the ground (from
+    // the bottom layer up), of which they hide much, then liquids, then transparent ones.
     const auto rank = [](const Batch3D& b) {
         constexpr int kLast = std::numeric_limits<int>::max();
-        return b.transparent ? kLast : b.liquid() ? kLast - 1 : std::max(b.surface.groundLayer, 0);
+        return b.transparent ? kLast : b.liquid() ? kLast - 1 : b.surface.groundLayer + 1;
     };
     std::stable_sort(m_frame.batches.begin(), m_frame.batches.end(),
                      [&](const Batch3D& a, const Batch3D& b) { return rank(a) < rank(b); });
