@@ -2,6 +2,7 @@
 #include "splitter/ecs/Transform.hpp"
 #include "splitter/runtime/Game.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -33,6 +34,10 @@ void readVoice(ScriptCall& call, VoiceOptions& options) {
         options.pan = static_cast<float>(*pan);
     if (auto loop = call.optBoolean(2, "loop"))
         options.loop = *loop;
+    if (auto repeat = call.optNumber(2, "repeat"))
+        options.repeat = static_cast<int>(std::clamp(*repeat, -1.0, 1e9));
+    if (auto fade = call.optNumber(2, "fadeIn"))
+        options.fadeIn = static_cast<float>(*fade);
     if (auto muted = call.optBoolean(2, "muted"))
         options.muted = *muted;
     if (auto paused = call.optBoolean(2, "paused"))
@@ -222,7 +227,7 @@ void Game::bindAudioScripts() {
     m_scripts->bind("audio", "stop", [this](ScriptCall& call) {
         const auto id = voiceId(call);
         if (!call.failed())
-            m_mixer.stop(id);
+            m_mixer.stop(id, call.isNil(2) ? 0.0f : static_cast<float>(call.number(2)));
     });
     m_scripts->bind("audio", "stopAll", [this](ScriptCall&) { m_mixer.stopAll(); });
     m_scripts->bind("audio", "setVolume", [this](ScriptCall& call) {
@@ -302,7 +307,8 @@ void Game::bindAudioScripts() {
     });
     m_scripts->bind("audio", "stopBus", [this](ScriptCall& call) {
         const auto name = call.string(1);
-        call.push(!call.failed() && m_mixer.stopBus(name));
+        const auto fade = call.isNil(2) ? 0.0f : static_cast<float>(call.number(2));
+        call.push(!call.failed() && m_mixer.stopBus(name, fade));
     });
 }
 } // namespace splitter

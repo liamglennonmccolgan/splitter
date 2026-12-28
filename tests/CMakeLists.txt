@@ -31,6 +31,7 @@ add_executable(splitter_tests
     render/test_pbr.cpp
     render/test_lighting.cpp
     render/test_quality.cpp
+    render/test_render_target.cpp
     render/test_render_quality.cpp
     render/test_gpu_particles.cpp
     render/test_particles.cpp

@@ -67,6 +67,8 @@ struct VoiceOptions {
     float pan = 0.0f;   ///< Stereo balance, -1 left to +1 right.
     float pitch = 1.0f; ///< Positive playback rate. 2 plays an octave up in half the time.
     bool loop = false;
+    int repeat = 0;      ///< How many more times to play after the first. `loop` never ends.
+    float fadeIn = 0.0f; ///< Seconds to rise from silence. Only read when the sound starts.
     bool muted = false;
     bool paused = false;
     std::optional<SpatialSound> spatial = std::nullopt;
@@ -78,6 +80,7 @@ struct VoiceState {
     double position = 0.0; ///< Seconds in the source sound.
     double duration = 0.0;
     bool streaming = false;
+    bool stopping = false; ///< Fading out after a stop.
 };
 
 /// Mixes any number of playing sounds into one stereo stream.
@@ -103,7 +106,9 @@ public:
     bool setVoice(VoiceId id, const VoiceOptions& options);
     [[nodiscard]] std::optional<VoiceState> voice(VoiceId id) const;
     bool seek(VoiceId id, double seconds);
-    void stop(VoiceId voice);
+    /// With a fade, the sound is still playing() until it is silent. Stopping it again while it
+    /// fades changes nothing, unless it is to end at once.
+    void stop(VoiceId voice, float fadeSeconds = 0.0f);
     void stopAll();
     [[nodiscard]] bool playing(VoiceId voice) const;
     [[nodiscard]] std::size_t activeVoices() const;
@@ -112,7 +117,7 @@ public:
     bool setBuses(const AudioBuses& changes, std::string* error = nullptr);
     [[nodiscard]] std::optional<AudioBus> bus(std::string_view name) const;
     /// Stops the entire subtree, leaving the routing intact.
-    bool stopBus(std::string_view name);
+    bool stopBus(std::string_view name, float fadeSeconds = 0.0f);
     /// Positions are metres, velocities metres per second. The default listener is at the origin.
     bool setListener(const ListenerPose& pose);
     bool setReverb(Reverb settings);
@@ -147,7 +152,15 @@ private:
         float left = 1.0f;
         float right = 1.0f;
         bool paused = false;
+        int repeats = 0;       ///< Still to come.
+        float fade = 1.0f;     ///< From 0 to 1, on top of the volume.
+        float fadeStep = 0.0f; ///< What `fade` changes by in each output frame.
+        bool stopping = false;
+
+        [[nodiscard]] bool wraps() const { return options.loop || repeats > 0; }
     };
+    /// True if the voice can go at once.
+    static bool beginStop(Voice& voice, float fadeSeconds);
 
     VoiceId startVoice(Voice voice);
     // Retain decoders until the game thread collects finished voices.

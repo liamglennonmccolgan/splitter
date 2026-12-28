@@ -96,7 +96,8 @@ bool valid(const VoiceOptions& options) {
             !(s.doppler >= 0 && std::isfinite(s.doppler)))
             return false;
     }
-    return std::isfinite(options.volume) && options.volume >= 0.0f &&
+    return options.repeat >= 0 && options.fadeIn >= 0.0f && std::isfinite(options.fadeIn) &&
+           std::isfinite(options.volume) && options.volume >= 0.0f &&
            std::isfinite(options.pitch) && options.pitch > 0.0f && options.pan >= -1.0f &&
            options.pan <= 1.0f;
 }
@@ -232,17 +233,17 @@ std::optional<AudioBus> Mixer::bus(std::string_view name) const {
     return it->second;
 }
 
-bool Mixer::stopBus(std::string_view name) {
+bool Mixer::stopBus(std::string_view name, float fadeSeconds) {
     std::lock_guard lock(m_mutex);
     if (!m_buses.contains(name))
         return false;
-    if (name == "master" && m_filter)
+    if (name == "master" && m_filter && !(fadeSeconds > 0.0f))
         m_filter->clear();
-    std::erase_if(m_voices, [&](const Voice& v) {
+    std::erase_if(m_voices, [&](Voice& v) {
         std::string_view route = v.options.bus;
         while (!route.empty()) {
             if (route == name)
-                return true;
+                return beginStop(v, fadeSeconds);
             route = m_buses.find(route)->second.parent;
         }
         return false;
@@ -334,6 +335,11 @@ Mixer::VoiceId Mixer::startVoice(Voice voice) {
     if (!m_nextId)
         ++m_nextId;
     voice.id = id;
+    voice.repeats = voice.options.repeat;
+    if (voice.options.fadeIn > 0.0f) {
+        voice.fade = 0.0f;
+        voice.fadeStep = 1.0f / (voice.options.fadeIn * static_cast<float>(kSampleRate));
+    }
     if (voice.stream)
         m_streams.emplace(id, voice.stream);
     auto& v = m_voices.emplace_back(std::move(voice));
@@ -363,7 +369,7 @@ std::optional<VoiceState> Mixer::voice(VoiceId id) const {
     for (const auto& v : m_voices) {
         if (v.id == id)
             return VoiceState{v.options, v.cursor / v.sampleRate,
-                              static_cast<double>(v.frames) / v.sampleRate, !!v.stream};
+                              static_cast<double>(v.frames) / v.sampleRate, !!v.stream, v.stopping};
     }
     return std::nullopt;
 }
@@ -385,9 +391,21 @@ bool Mixer::seek(VoiceId id, double seconds) {
     return true;
 }
 
-void Mixer::stop(VoiceId voice) {
+bool Mixer::beginStop(Voice& voice, float fadeSeconds) {
+    // Nobody hears a paused sound fade, and it would never end.
+    if (!(fadeSeconds > 0.0f) || !std::isfinite(fadeSeconds) || voice.paused) {
+        return true;
+    }
+    if (!voice.stopping) {
+        voice.stopping = true;
+        voice.fadeStep = -voice.fade / (fadeSeconds * static_cast<float>(kSampleRate));
+    }
+    return voice.fadeStep >= 0.0f; // it had not made a sound yet
+}
+
+void Mixer::stop(VoiceId voice, float fadeSeconds) {
     std::lock_guard lock(m_mutex);
-    std::erase_if(m_voices, [&](const Voice& v) { return v.id == voice; });
+    std::erase_if(m_voices, [&](Voice& v) { return v.id == voice && beginStop(v, fadeSeconds); });
 }
 
 void Mixer::stopAll() {
@@ -451,7 +469,7 @@ void Mixer::mixBlock(float* out, std::size_t frames) {
         const auto length = static_cast<double>(count);
         for (std::size_t i = 0; i < frames; ++i) {
             const auto a = static_cast<std::size_t>(v.cursor);
-            const auto b = a + 1 < count ? a + 1 : (v.options.loop ? 0 : a);
+            const auto b = a + 1 < count ? a + 1 : (v.wraps() ? 0 : a);
             const float fraction = static_cast<float>(v.cursor - static_cast<double>(a));
             const float* first = at(a);
             const float* second = at(b);
@@ -464,14 +482,30 @@ void Mixer::mixBlock(float* out, std::size_t frames) {
             float left = sample(0), right = sample(1);
             if (v.options.spatial)
                 left = right = 0.5f * (left + right);
+            if (v.fadeStep != 0.0f) {
+                v.fade += v.fadeStep;
+                if (v.fade >= 1.0f) {
+                    v.fade = 1.0f;
+                    v.fadeStep = 0.0f;
+                } else if (v.fade <= 0.0f) {
+                    v.repeats = 0;
+                    v.options.loop = false;
+                    v.cursor = length; // done, and removed after the mix
+                    break;
+                }
+            }
+            left *= v.fade;
+            right *= v.fade;
             out[2 * i] += v.left * left;
             out[2 * i + 1] += v.right * right;
             if (m_filter)
                 sends[i] += 0.5f * v.options.reverbSend * (v.left * left + v.right * right);
             v.cursor += v.rate;
             if (v.cursor >= length) {
-                if (!v.options.loop)
+                if (!v.wraps())
                     break;
+                if (!v.options.loop)
+                    --v.repeats;
                 v.cursor = std::fmod(v.cursor, length);
             }
         }

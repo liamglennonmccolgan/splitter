@@ -62,6 +62,9 @@ when they pass locally. Nothing reruns on main after a merge.
   In the repository, build `apps/player/main.cpp` with the game's assets, as `apps/racing` does.
 - Many pictures from one texture (roguelike maps, crowds, bullets) are one `SpriteBatch`, not an
   entity each. A game's own tables (items, monsters, levels) are JSON read with `assets.json`.
+- C++ that draws in 2D overrides `Game::onDraw`; what is drawn seldom or kept between frames goes into a
+  target (`Renderer2D::createTarget`). A program with its own main loop uses `start`, `frame`, and
+  `pumpEvents`, never a copy of `run`.
 - A part of a model that moves by itself (a wheel, a turret) is a child entity whose mesh is
   `"file.glb#node"`; don't split the file.
 - Code ported from other games keeps its license file beside it. Share-alike or non-commercial

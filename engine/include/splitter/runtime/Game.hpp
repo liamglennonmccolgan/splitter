@@ -353,6 +353,9 @@ protected:
     virtual void bindScripts(ScriptEngine& /*scripts*/) {}
     /// Your C++ systems, once per fixed step, before scripts.
     virtual void onSimulate(float /*dt*/) {}
+    /// Your own 2D drawing, once per frame, over the world and under the UI documents. Layers
+    /// still decide what covers what, so give text and panels one of 1000 or more.
+    virtual void onDraw(Renderer2D& /*renderer*/) {}
     /// After a scene (re)loads.
     virtual void onSceneLoaded() {}
 
@@ -361,6 +364,7 @@ protected:
     void onUpdate(double delta) override;
     void onShutdown() override;
     void onPlatformEvent(const SDL_Event& event) override;
+    void onWaiting() override;
     /// Lets go of all input, and calls `onSuspend` and `onResume` in scripts.
     void onSuspend() override;
     void onResume() override;

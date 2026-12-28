@@ -32,6 +32,16 @@ struct CameraView {
     Color clearColor{0.1f, 0.1f, 0.12f, 1.0f};
 };
 
+/// How a draw combines with what is underneath.
+enum class Blend2D : std::uint8_t {
+    Alpha,   ///< cover it, as far as the colour's alpha says
+    Add,     ///< add to it: glows, sparks
+    Replace, ///< overwrite it, alpha too: to clear or punch holes in a target
+};
+
+/// How a texture looks when it is drawn larger or smaller than it is.
+enum class TextureFilter : std::uint8_t { Nearest, Linear };
+
 /// One quad, already in screen pixels (origin top-left, Y down).
 struct DrawCommand {
     const Texture* texture = nullptr; ///< null draws a solid rectangle
@@ -40,6 +50,7 @@ struct DrawCommand {
     float rotation = 0.0f;            ///< radians, counter-clockwise in world space
     Color color;
     bool flipX = false;
+    bool flipY = false;
     int layer = 0;
     /// Draw only the rectangle's outline (solid rectangles only).
     bool outline = false;
@@ -47,8 +58,7 @@ struct DrawCommand {
     int geometry = -1;
     /// Index into the frame's GPU particles, or -1.
     int particles = -1;
-    /// Add colours to what is underneath instead of blending (glows, sparks).
-    bool additive = false;
+    Blend2D blend = Blend2D::Alpha;
     /// Pixels outside this rectangle are not drawn (when `clipped`).
     bool clipped = false;
     Rect clip;
@@ -123,6 +133,33 @@ public:
     /// Uploads tightly packed RGBA8 pixels.
     [[nodiscard]] std::optional<Texture> createTexture(const unsigned char* rgba, int width,
                                                        int height) const;
+    /// The widest and tallest a texture may be: 8192 on some phones, 16384 on most computers.
+    /// For packing atlases.
+    [[nodiscard]] int maxTextureSize() const;
+    /// Replaces a part of a texture from createTexture(), in texture pixels, with RGBA8 pixels
+    /// whose rows start `pitch` bytes apart. For atlases that fill up as they are used.
+    bool updateTexture(const Texture& texture, Rect area, const unsigned char* rgba,
+                       int pitch) const;
+    /// Textures start out as Nearest, which keeps pixel art crisp.
+    void setTextureFilter(const Texture& texture, TextureFilter filter) const;
+
+    /// Makes a texture to draw into (see beginTarget), clear to begin with. For minimaps,
+    /// mirrors, pictures that are costly to draw and seldom change, and interfaces that redraw
+    /// only what changed. Its pixels are lost with the graphics device (see
+    /// SDL_EVENT_RENDER_TARGETS_RESET), so be ready to draw them again.
+    [[nodiscard]] std::optional<Texture> createTarget(int width, int height) const;
+    /// Everything drawn until endTarget() goes into `target`, on top of what is there from
+    /// before, unless `clear` wipes it first. Positions are pixels of the target; with a
+    /// `camera`, drawQuad() works too. Fine at any time, inside a frame or between two, but not
+    /// inside itself. GPU particles are left out. False if the texture did not come from
+    /// createTarget().
+    bool beginTarget(const Texture& target, std::optional<Color> clear = std::nullopt,
+                     const CameraView& camera = {});
+    /// Draws it all, sorted by layer. The textures used may be changed or freed afterwards.
+    void endTarget();
+    [[nodiscard]] bool drawingToTarget() const { return m_target.has_value(); }
+    /// The pixels of a target. Slow: for screenshots, tests, and tools. nullopt when headless.
+    [[nodiscard]] std::optional<ImageData> readTarget(const Texture& target) const;
 
     void beginFrame(const CameraView& camera);
     /// Draws a quad whose `pivot` point sits at `position` (all in world units).
@@ -135,13 +172,16 @@ public:
     /// screen pixels, tinted by `color`, unaffected by the camera. Text uses it.
     void drawScreenImage(const Texture* texture, Rect source, Rect pixels, Color color,
                          int layer = 1000);
+    /// Draws a command as it stands, for what the functions here have no parameters for
+    /// (clipping or turning an image, blending). Its `geometry` and `particles` are ignored.
+    void draw(DrawCommand command);
     /// Draws indexed triangles in screen pixels, offset by `translation`,
     /// optionally clipped to `clip`. Vertex colours use straight alpha and
-    /// multiply the texture. With `additive`, colours add to what is underneath.
+    /// multiply the texture.
     /// The game UI and 2D particles use it.
     void drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
                             std::span<const int> indices, Vec2 translation,
-                            std::optional<Rect> clip, int layer, bool additive = false);
+                            std::optional<Rect> clip, int layer, Blend2D blend = Blend2D::Alpha);
     /// Whether drawParticles() works: needs a GPU device (gpuDevice()). The first
     /// call compiles the shaders for it.
     [[nodiscard]] bool simulatesParticles();
@@ -160,6 +200,8 @@ public:
     [[nodiscard]] const std::vector<DrawCommand>& commands() const { return m_lastFrame; }
     /// Meshes the last frame's geometry commands refer to.
     [[nodiscard]] const std::vector<Geometry2D>& geometry() const { return m_lastGeometry; }
+    /// Commands of the last target finished with endTarget(), in draw order.
+    [[nodiscard]] const std::vector<DrawCommand>& targetCommands() const { return m_lastTarget; }
 
     /// Output size in pixels.
     [[nodiscard]] Vec2 outputSize() const { return m_output; }
@@ -204,6 +246,17 @@ private:
     std::vector<DrawCommand> m_lastFrame;
     std::vector<Geometry2D> m_geometry;
     std::vector<Geometry2D> m_lastGeometry;
+    std::vector<DrawCommand> m_lastTarget;
+    /// The frame that waits while a target is being drawn.
+    struct Suspended {
+        SDL_Texture* gpu = nullptr;
+        std::optional<Color> clear;
+        CameraView camera;
+        Vec2 output;
+        std::vector<DrawCommand> frame;
+        std::vector<Geometry2D> geometry;
+    };
+    std::optional<Suspended> m_target;
 };
 
 } // namespace splitter

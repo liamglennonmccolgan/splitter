@@ -93,6 +93,13 @@ and tools.
   `game.run()` on a stack object. In a browser the page calls each frame after
   `main()` has gone, so `runApp` hands the game to the page there (see "Web").
   On every other platform the two are the same.
+- **A program with a main loop of its own** calls `start()`, then `frame()` when there is something
+  new to show and `pumpEvents(seconds)` to wait for the player without using the processor, and
+  `finish()`. Older games wait for a key deep inside a menu, turn-based games and tools draw only after a
+  change, and neither fits a loop that calls them. Streamed music goes on during a wait
+  (`onWaiting`). Browsers and iOS call the game instead, so this works everywhere but there.
+- Closing the window ends the game, unless `onQuitRequested()` returns false, to ask about unsaved
+  work first for example. `requestQuit()` always ends it.
 
 ## Profiling
 
@@ -561,7 +568,18 @@ of pictures from one texture. A batch holds eight numbers for each sprite (posit
 turn, tint), which scripts replace as a whole. It is for what a `Tilemap` cannot do: tiles that
 overlap, are taller than their cell, turn, or are lit one by one, and for crowds of things without
 behavior. Changing 4,000 of them from Lua in every step takes about 1.8 ms as a batch and 5.7 ms as
-entities with a `Sprite` each (Debug, on the cloud machine). Textures are drawn with nearest-neighbor filtering.
+entities with a `Sprite` each (Debug, on the cloud machine). Textures are drawn with nearest-neighbor filtering
+unless `Renderer2D::setTextureFilter` says otherwise.
+
+C++ games draw what components do not cover in `Game::onDraw(Renderer2D&)`, over the world and under the
+documents. `Renderer2D::draw` takes a whole `DrawCommand`: a picture or rectangle that is turned,
+mirrored, clipped, tinted, and blended (`Blend2D`: `Alpha`, `Add`, or `Replace`).
+
+**Targets** are textures to draw into: `createTarget`, then `beginTarget` and `endTarget` around the same
+calls that draw on the screen, inside a frame or between two. They suit minimaps, pictures that
+are costly to draw and seldom change, and interfaces that redraw only what changed. What was drawn stays until
+it is cleared. `readTarget` returns the pixels, for screenshots and tests. `updateTexture` replaces a part
+of an ordinary texture, for atlases that fill up as they are used. Lua has none of this yet.
 
 ## 3D rendering
 
@@ -1170,7 +1188,10 @@ audio.seek(id, 0.5)
 
 - `audio.play(path [, volume [, loop]])` still plays through master.
   `audio.play(path, options)` and `audio.setVoice(id, options)` accept
-  `bus`, `volume`, `pan`, `pitch`, `loop`, `muted` and `paused`.
+  `bus`, `volume`, `pan`, `pitch`, `loop`, `muted` and `paused`. Playing also
+  takes `repeat` (how many more times after the first) and `fadeIn` in seconds.
+  `audio.stop(id, seconds)` and `audio.stopBus(name, seconds)` fade out; the
+  voice stays active until it is silent.
   Playback returns 0 for an unavailable sound or invalid route or range.
 - `pan` balances stereo from -1 (left) to 1 (right). Center preserves
   both channels. Positive `pitch` scales the playback rate using linear

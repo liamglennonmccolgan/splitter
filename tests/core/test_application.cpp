@@ -102,6 +102,79 @@ TEST_CASE("tick caps fixed steps per frame and drops the backlog") {
     CHECK(app.fixedUpdates == 5);
 }
 
+TEST_CASE("a program can drive the frames itself, and wait for events in between") {
+    AppConfig config;
+    config.headless = true;
+    CountingApp app(config);
+    REQUIRE(app.start());
+    CHECK(app.starts == 1);
+    CHECK(app.frame());
+    CHECK(app.frame());
+    CHECK(app.updates == 2);
+
+    while (app.pumpEvents()) {
+    }
+    CHECK_FALSE(app.pumpEvents(0.001)); // gives up when nothing comes
+    SDL_Event event{};
+    event.type = SDL_EVENT_USER;
+    SDL_PushEvent(&event);
+    CHECK(app.pumpEvents(-1.0));
+    CHECK(app.updates == 2); // waiting draws nothing
+
+    app.requestQuit();
+    CHECK_FALSE(app.frame());
+    CHECK(app.finish() == 0);
+    CHECK(app.shutdowns == 1);
+}
+
+namespace {
+/// Has unsaved work the first time somebody closes it.
+class StubbornApp final : public Application {
+public:
+    using Application::Application;
+    int asked = 0;
+
+protected:
+    bool onQuitRequested() override { return ++asked > 1; }
+};
+} // namespace
+
+TEST_CASE("work goes on while a program waits") {
+    class Waiting final : public Application {
+    public:
+        using Application::Application;
+        int slices = 0;
+
+    protected:
+        void onWaiting() override { ++slices; }
+    };
+    AppConfig config;
+    config.headless = true;
+    Waiting app(config);
+    REQUIRE(app.start());
+    while (app.pumpEvents()) {
+    }
+    CHECK(app.slices == 0);
+    CHECK_FALSE(app.pumpEvents(0.25));
+    CHECK(app.slices >= 2);
+    app.finish();
+}
+
+TEST_CASE("a game may refuse to quit") {
+    AppConfig config;
+    config.headless = true;
+    StubbornApp app(config);
+    REQUIRE(app.start());
+    SDL_Event event{};
+    event.type = SDL_EVENT_QUIT;
+    SDL_PushEvent(&event);
+    CHECK(app.frame());
+    SDL_PushEvent(&event);
+    CHECK_FALSE(app.frame());
+    CHECK(app.asked == 2);
+    app.finish();
+}
+
 TEST_CASE("run rejects an invalid fixed timestep") {
     AppConfig config;
     config.headless = true;
