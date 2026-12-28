@@ -16,6 +16,7 @@
 #include "splitter/net/Components.hpp"
 #include "splitter/physics/Physics.hpp"
 #include "splitter/physics/Physics2D.hpp"
+#include "splitter/platform/FileSystem.hpp"
 #include "splitter/render/Animation.hpp"
 #include "splitter/render/AnimationGraph.hpp"
 #include "splitter/render/Components.hpp"
@@ -39,6 +40,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <utility>
 
 namespace splitter {
@@ -286,7 +288,7 @@ bool Game::onStart() {
     } else {
         m_physics2D = std::make_unique<PhysicsWorld2D>();
         m_gridNav = std::make_unique<GridNav>();
-        bindPhysics2DScripts();
+        bind2DScripts();
         bindGridNavScripts();
     }
     if (!config().headless) {
@@ -351,7 +353,8 @@ std::vector<MeshData> Game::loadMeshParts(std::string_view name) {
     if (auto primitive = primitives::byName(name)) {
         return {std::move(*primitive)};
     }
-    const std::string path(name);
+    const auto [file, node] = splitModelPath(name);
+    const std::string path(file);
     const auto bytes = m_assets.readText(path);
     if (!bytes) {
         return {};
@@ -359,6 +362,9 @@ std::vector<MeshData> Game::loadMeshParts(std::string_view name) {
     std::string error;
     auto model =
         loadGltf(*bytes, path, [this](std::string_view p) { return m_assets.readText(p); }, &error);
+    if (model && !node.empty()) {
+        model = modelNode(*model, node, &error);
+    }
     if (!model) {
         log::error("{}: {}", path, error);
         return {};
@@ -659,6 +665,46 @@ void Game::bindEngineScripts() {
         const std::string path = call.string(1);
         if (!call.failed()) {
             m_pendingScene = path;
+        }
+    });
+    // A game's own data. Paths stay inside its assets folder, as with require().
+    const auto assetPath = [](ScriptCall& call) {
+        const std::string path = call.string(1);
+        const std::filesystem::path parts(path);
+        if (!call.failed() &&
+            (parts.has_root_path() || std::find(parts.begin(), parts.end(), "..") != parts.end())) {
+            call.fail("'" + path + "' is not a path inside the assets folder");
+        }
+        return path;
+    };
+    m_scripts->bind("assets", "text", [this, assetPath](ScriptCall& call) {
+        const std::string path = assetPath(call);
+        if (call.failed()) {
+            return;
+        }
+        if (const auto text = m_assets.readText(path)) {
+            call.push(std::string_view(*text));
+        } else {
+            call.pushNil();
+        }
+    });
+    m_scripts->bind("assets", "json", [this, assetPath](ScriptCall& call) {
+        const std::string path = assetPath(call);
+        if (call.failed()) {
+            return;
+        }
+        const auto text = m_assets.readText(path);
+        std::string error;
+        if (!text) {
+            call.pushNil();
+        } else if (!call.pushJson(*text, &error)) {
+            call.fail(path + ": " + error);
+        }
+    });
+    m_scripts->bind("assets", "list", [this, assetPath](ScriptCall& call) {
+        const std::string path = assetPath(call);
+        if (!call.failed()) {
+            call.push(fs::listFiles(m_assets.resolve(path)));
         }
     });
     m_scripts->bind("scene", "current", [this](ScriptCall& call) { call.push(m_scenePath); });
@@ -1124,7 +1170,21 @@ void Game::dispatchContacts(const std::vector<ContactEvent>& contacts) {
     }
 }
 
-void Game::bindPhysics2DScripts() {
+void Game::bind2DScripts() {
+    m_scripts->bind("camera", "toWorld", [this](ScriptCall& call) {
+        const Vec2 pixel{static_cast<float>(call.number(1)), static_cast<float>(call.number(2))};
+        if (!call.failed()) {
+            call.push(m_renderer.screenToWorld(pixel * uiScale()));
+        }
+    });
+    m_scripts->bind("camera", "toScreen", [this](ScriptCall& call) {
+        const Vec2 point = call.vec2(1);
+        if (!call.failed()) {
+            const Vec2 pixel = m_renderer.worldToScreen(point);
+            call.push(static_cast<double>(pixel.x / uiScale()));
+            call.push(static_cast<double>(pixel.y / uiScale()));
+        }
+    });
     m_scripts->bind("physics", "raycast", [this](ScriptCall& call) {
         const Vec2 origin = call.vec2(1);
         const Vec2 direction = call.vec2(2);

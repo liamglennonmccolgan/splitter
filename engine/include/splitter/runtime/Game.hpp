@@ -103,6 +103,8 @@ private:
 ///   audio.seek(id, seconds), audio.bus(name), audio.setBus(name, options),
 ///   audio.stopBus(name), audio.stop(voice), audio.stopAll(),
 ///   scene.load(path), scene.current(), game.quit(),
+///   assets.json(path) -> value, assets.text(path) -> text   (a data file of the game's own, or
+///       nil), assets.list(folder) -> {paths}
 ///   input.captureMouse(on)  (hide the cursor and report only motion, for FPS look)
 ///   input.actions(), input.bindings(action), input.setBindings(action, bindings),
 ///   input.capture([devices]), input.captured(), and more for controls menus
@@ -125,6 +127,9 @@ private:
 ///   camera.ray(x, y) -> origin, direction      (through a pixel)
 ///   camera.pickGround(x, y [, height]) -> point (where that ray meets a level plane, or nil)
 ///   camera.toScreen(point) -> x, y              (nil if behind the camera)
+/// and, in 2D games:
+///   camera.toWorld(x, y) -> point              (what is at a pixel: under the mouse, say)
+///   camera.toScreen(point) -> x, y
 /// and in every game (vectors are {x, y} in 2D games and {x, y, z} in 3D ones):
 ///   physics.raycast(origin, direction [, maxDistance [, ignore]])
 ///       -> entity, point, normal, distance       (nil if nothing is hit)
@@ -371,7 +376,7 @@ private:
     /// The entity's MeshRenderer model, if it has a rig to animate.
     [[nodiscard]] const Model* animatedModel(Entity entity);
     void bindPhysicsScripts();
-    void bindPhysics2DScripts();
+    void bind2DScripts();
     void bindNavScripts();
     void bindGridNavScripts();
     /// A model's triangles, one MeshData per part, for colliders and the navmesh.

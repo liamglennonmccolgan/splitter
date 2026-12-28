@@ -39,7 +39,7 @@ source /path/to/emsdk/emsdk_env.sh
 cmake --preset web && cmake --build --preset web
 ctest --preset web                      # unit tests under Node
 python3 -m http.server -d build/web/apps 8000
-# open http://localhost:8000/rts/splitter_rts.html (or platformer, fps, crpg, fluids)
+# open http://localhost:8000/rts/splitter_rts.html (or platformer, fps, crpg, racing, fluids)
 ```
 
 Each sample is an `.html` page with its `.js`, `.wasm`, and `.data` files; copy
@@ -229,6 +229,25 @@ blue pad. Like the platformer, it is data under `apps/fps/assets/`: the room
 is `scenes/room.json`, and shooting, the crosshair, the moving platform, and
 the pad are short Lua scripts in `scripts/`.
 
+## The racing sample
+
+```sh
+./build/debug/apps/racing/splitter_racing
+```
+
+Kenney's [Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing), ported from Godot.
+WASD, the arrow keys, or a gamepad drive the truck; Escape quits. It has no C++ of its own: it is
+`apps/racing/assets/` and the generic player.
+
+## Games without C++
+
+```sh
+./build/debug/apps/player/splitter_player --assets path/to/game
+```
+
+runs any folder with a `game.json`, and `--editor` edits it. To give a game to somebody, put the player
+(named as you like) beside a folder named `assets`.
+
 ## The platformer sample
 
 ```sh
@@ -286,7 +305,7 @@ Every Splitter app understands:
 engine/      The engine library (Splitter::Engine) and the editor (Splitter::Editor)
   include/splitter/<module>/   Public headers
   src/<module>/                Implementation
-apps/        Sample programs (sandbox, platformer, fps, crpg, rts, fluids), the editor, and splitter_cook
+apps/        Sample programs (sandbox, platformer, fps, crpg, rts, racing, fluids), the player, the editor, and splitter_cook
 tests/       Unit and smoke tests (doctest), mirroring engine/ layout
 cmake/       Build helpers and pinned dependencies
 docs/        Design documents

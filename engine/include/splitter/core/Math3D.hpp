@@ -113,6 +113,8 @@ struct Quat {
     static Quat fromEuler(Vec3 pitchYawRoll);
     /// Rotation that turns -Z (forward) toward `forward` with +Y as close to `up` as possible.
     static Quat lookRotation(Vec3 forward, Vec3 up = kUp);
+    /// The shortest rotation that turns the direction `from` toward `to`.
+    static Quat between(Vec3 from, Vec3 to);
     /// The rotation part of a transform matrix (scale is ignored).
     static Quat fromMatrix(const Mat4& m);
 };

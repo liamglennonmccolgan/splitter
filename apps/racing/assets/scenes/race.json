@@ -1,0 +1,1185 @@
+{
+  "entities": [
+    {
+      "name": "view",
+      "Transform3D": {
+        "position": {"x": 3.5, "y": 0.0, "z": 5.0},
+        "rotation": {"x": -35.0, "y": 45.0, "z": 0.0}
+      },
+      "Script": {"path": "scripts/view.lua"},
+      "children": [
+        {
+          "name": "camera",
+          "Transform3D": {"position": {"x": 0.0, "y": 0.0, "z": 16.0}},
+          "Camera3D": {
+            "fieldOfView": 40.0,
+            "farPlane": 60.0,
+            "clearColor": {"r": 0.6756, "g": 0.7644, "b": 0.9741, "a": 1.0}
+          },
+          "AudioListener": {}
+        }
+      ]
+    },
+    {
+      "name": "sun",
+      "Transform3D": {"rotation": {"x": -50.0, "y": 115.0, "z": 0.0}},
+      "DirectionalLight": {
+        "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0},
+        "shadowDistance": 30.0
+      }
+    },
+    {
+      "name": "environment",
+      "Environment": {
+        "ambient": {"r": 0.6145, "g": 0.7035, "b": 0.817, "a": 1.0}
+      },
+      "PostProcess": {"exposure": 0.9, "ambientOcclusion": 1.0}
+    },
+    {
+      "name": "ground",
+      "Transform3D": {"position": {"x": 0.0, "y": -0.5, "z": 0.0}},
+      "Collider": {
+        "size": {"x": 60.0, "y": 1.0, "z": 60.0},
+        "friction": 5.0,
+        "restitution": 0.1
+      }
+    },
+    {
+      "name": "truck",
+      "Transform3D": {"position": {"x": 3.5, "y": -0.15, "z": 5.0}},
+      "children": [
+        {
+          "name": "body",
+          "Transform3D": {"position": {"x": 0.0, "y": 0.2, "z": 0.0}},
+          "MeshRenderer": {"mesh": "models/vehicle-truck-yellow.glb#body"}
+        },
+        {
+          "name": "underside",
+          "Transform3D": {"position": {"x": 0.0, "y": 0.3, "z": 0.1}},
+          "MeshRenderer": {"mesh": "models/vehicle-truck-yellow.glb#underside"}
+        },
+        {
+          "name": "wheel-back-left",
+          "Transform3D": {"position": {"x": 0.55, "y": 0.3, "z": -0.657}},
+          "MeshRenderer": {
+            "mesh": "models/vehicle-truck-yellow.glb#wheel-back-left"
+          }
+        },
+        {
+          "name": "wheel-back-right",
+          "Transform3D": {"position": {"x": -0.55, "y": 0.3, "z": -0.657}},
+          "MeshRenderer": {
+            "mesh": "models/vehicle-truck-yellow.glb#wheel-back-right"
+          }
+        },
+        {
+          "name": "wheel-front-left",
+          "Transform3D": {"position": {"x": 0.55, "y": 0.3, "z": 0.857}},
+          "MeshRenderer": {
+            "mesh": "models/vehicle-truck-yellow.glb#wheel-front-left"
+          }
+        },
+        {
+          "name": "wheel-front-right",
+          "Transform3D": {"position": {"x": -0.55, "y": 0.3, "z": 0.857}},
+          "MeshRenderer": {
+            "mesh": "models/vehicle-truck-yellow.glb#wheel-front-right"
+          }
+        },
+        {
+          "name": "smoke-left",
+          "Transform3D": {"position": {"x": 0.25, "y": 0.05, "z": -0.35}},
+          "ParticleEmitter": {
+            "effect": "effects/skid_smoke.particles.json",
+            "playing": false
+          }
+        },
+        {
+          "name": "smoke-right",
+          "Transform3D": {"position": {"x": -0.25, "y": 0.05, "z": -0.35}},
+          "ParticleEmitter": {
+            "effect": "effects/skid_smoke.particles.json",
+            "playing": false
+          }
+        },
+        {
+          "name": "engine",
+          "Transform3D": {},
+          "AudioSource": {
+            "sound": "audio/engine.ogg",
+            "volume": 0.0,
+            "loop": true,
+            "minDistance": 10.0,
+            "doppler": 0.0
+          }
+        },
+        {
+          "name": "skid",
+          "Transform3D": {},
+          "AudioSource": {
+            "sound": "audio/skid.ogg",
+            "volume": 0.0,
+            "loop": true,
+            "minDistance": 10.0,
+            "doppler": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "name": "ball",
+      "Transform3D": {"position": {"x": 3.5, "y": 0.5, "z": 5.0}},
+      "Collider": {"shape": "sphere", "friction": 5.0},
+      "RigidBody": {
+        "mass": 1000.0,
+        "linearDamping": 0.2,
+        "angularDamping": 4.0,
+        "gravityScale": 1.5
+      },
+      "Script": {"path": "scripts/vehicle.lua"}
+    },
+    {
+      "name": "parked-green",
+      "Transform3D": {
+        "position": {"x": -3.5126, "y": -0.0096, "z": 12.7003},
+        "rotation": {"x": 0.0, "y": 98.043, "z": 0.0}
+      },
+      "MeshRenderer": {"mesh": "models/vehicle-truck-green.glb"}
+    },
+    {
+      "name": "parked-purple",
+      "Transform3D": {"position": {"x": -23.7772, "y": -0.1431, "z": -13.5596}},
+      "MeshRenderer": {"mesh": "models/vehicle-truck-purple.glb"}
+    },
+    {
+      "name": "parked-red",
+      "Transform3D": {
+        "position": {"x": -1.3614, "y": -0.1486, "z": -23.8},
+        "rotation": {"x": 0.0, "y": 155.928, "z": 0.0}
+      },
+      "MeshRenderer": {"mesh": "models/vehicle-truck-red.glb"}
+    },
+    {"name": "touch_steer", "TouchStick": {"left": "left", "right": "right"}},
+    {
+      "name": "touch_back",
+      "TouchButton": {
+        "action": "back",
+        "text": "Brake",
+        "offset": {"x": -190.0, "y": -80.0},
+        "radius": 50.0
+      }
+    },
+    {
+      "name": "touch_forward",
+      "TouchButton": {
+        "action": "forward",
+        "text": "Go",
+        "offset": {"x": -80.0, "y": -110.0},
+        "radius": 60.0
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -18.7313, "y": -0.125, "z": 3.7462}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": 11.2387, "y": -0.125, "z": 18.7313}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": 3.7462, "y": -0.125, "z": 26.2238}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-tents.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -26.2238, "y": -0.125, "z": -3.7462}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-tents.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 3.7462, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -26.2238, "y": -0.125, "z": 26.2238}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -18.7313, "y": -0.125, "z": 33.7163}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 3.7462, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": 18.7313, "y": -0.125, "z": -11.2387}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 3.7462, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": 3.7462, "y": -0.125, "z": -41.2088}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -41.2088},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -18.7313, "y": -0.125, "z": -33.7163}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -26.2238, "y": -0.125, "z": -41.2088}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -18.7313, "y": -0.125, "z": -41.2088}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -11.2387, "y": -0.125, "z": -41.2088}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -41.2088},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -41.2088},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -33.7163, "y": -0.125, "z": 26.2238}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -33.7163, "y": -0.125, "z": -26.2238}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -41.2088},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -41.2088, "y": -0.125, "z": -41.2088}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -41.2088, "y": -0.125, "z": -26.2238}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -26.2238, "y": -0.125, "z": -48.7013}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-empty.json"},
+      "Transform3D": {"position": {"x": -18.7313, "y": -0.125, "z": -48.7013}}
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 3.7462, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 3.7462, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -41.2088},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": 33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": 26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -26.2238},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -33.7163},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -41.2088},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -48.7013},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -56.1937},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -56.1937, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -48.7013, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -41.2088, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -33.7163, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -26.2238, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 3.7462, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 11.2387, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": 18.7313, "y": -0.125, "z": -63.6863},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": -11.2387},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-tents.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/decoration-forest.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-finish.json"},
+      "Transform3D": {"position": {"x": 3.7462, "y": -0.125, "z": 3.7462}}
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {"position": {"x": 3.7462, "y": -0.125, "z": -3.7462}}
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": 3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": 11.2387},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {"position": {"x": -18.7313, "y": -0.125, "z": -11.2387}}
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {"position": {"x": 3.7462, "y": -0.125, "z": -11.2387}}
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {
+        "position": {"x": -3.7462, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-corner.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": -18.7313},
+        "rotation": {"x": 0.0, "y": 90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-corner.json"},
+      "Transform3D": {
+        "position": {"x": -18.7313, "y": -0.125, "z": -3.7462},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-corner.json"},
+      "Transform3D": {"position": {"x": -11.2387, "y": -0.125, "z": -3.7462}}
+    },
+    {
+      "Prefab": {"path": "prefabs/track-corner.json"},
+      "Transform3D": {"position": {"x": 3.7462, "y": -0.125, "z": -18.7313}}
+    },
+    {
+      "Prefab": {"path": "prefabs/track-corner.json"},
+      "Transform3D": {
+        "position": {"x": 3.7462, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": -90.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-corner.json"},
+      "Transform3D": {
+        "position": {"x": -11.2387, "y": -0.125, "z": 18.7313},
+        "rotation": {"x": 0.0, "y": 180.0, "z": 0.0}
+      }
+    },
+    {
+      "Prefab": {"path": "prefabs/track-straight.json"},
+      "Transform3D": {"position": {"x": 3.7462, "y": -0.125, "z": 11.2387}}
+    }
+  ]
+}

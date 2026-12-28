@@ -1,0 +1,8 @@
+{
+  "title": "Splitter Racing",
+  "window": {"width": 1280, "height": 720},
+  "graphics": "3d",
+  "startScene": "scenes/race.json",
+  "input": "config/input.json",
+  "hotReload": true
+}

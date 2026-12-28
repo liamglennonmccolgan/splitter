@@ -39,6 +39,7 @@ bool isModelPath(std::string_view name) {
         return name.size() >= suffix.size() &&
                name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
     };
+    name = splitModelPath(name).file;
     return endsWith(".gltf") || endsWith(".glb");
 }
 
@@ -85,22 +86,29 @@ Mat4 blendedMatrix(World& world, Entity entity, float alpha) {
 
 RenderAssets3D::RenderAssets3D(Renderer3D& renderer, AssetManager& assets)
     : m_renderer(renderer), m_assets(assets),
-      m_models(assets,
-               [this](const std::string& path) -> std::optional<Model> {
-                   const auto bytes = m_assets.readText(path);
-                   if (!bytes) {
-                       return std::nullopt;
-                   }
-                   std::string error;
-                   const auto data = loadGltf(
-                       *bytes, path, [this](std::string_view p) { return m_assets.readImage(p); },
-                       &error);
-                   if (!data) {
-                       log::error("{}: {}", path, error);
-                       return std::nullopt;
-                   }
-                   return m_renderer.createModel(*data);
-               }),
+      m_models(
+          assets,
+          [this](const std::string& name) -> std::optional<Model> {
+              const auto [file, node] = splitModelPath(name);
+              const std::string path(file);
+              const auto bytes = m_assets.readText(path);
+              if (!bytes) {
+                  return std::nullopt;
+              }
+              std::string error;
+              auto data = loadGltf(
+                  *bytes, path, [this](std::string_view p) { return m_assets.readImage(p); },
+                  &error);
+              if (data && !node.empty()) {
+                  data = modelNode(*data, node, &error);
+              }
+              if (!data) {
+                  log::error("{}: {}", path, error);
+                  return std::nullopt;
+              }
+              return m_renderer.createModel(*data);
+          },
+          [](std::string_view name) { return std::string(splitModelPath(name).file); }),
       m_textures(assets,
                  [this](const std::string& path) -> std::optional<Texture3D> {
                      const auto bytes = m_assets.readImage(path);

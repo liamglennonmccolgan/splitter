@@ -17,6 +17,8 @@ ctest --preset debug                                    # run all tests
 ./build/debug/apps/sandbox/splitter_sandbox --headless --frames 60   # smoke test
 # See what a game looks like (Linux without a display: wrap in xvfb-run -a):
 ./build/debug/apps/platformer/splitter_platformer --frames 60 --screenshot shot.png
+# Any folder with a game.json, with nothing to compile:
+./build/debug/apps/player/splitter_player --assets path/to/game --frames 60 --screenshot shot.png
 # See the editor (any sample with --editor, or the standalone editor):
 ./build/debug/apps/editor/splitter_editor --select hero --frames 60 --screenshot shot.png
 # ... with a terrain brush in hand: --select ground --brush paint
@@ -56,6 +58,14 @@ when they pass locally. Nothing reruns on main after a merge.
 - New component: a plain struct in its module's `Components.hpp` (or the kit's
   header), registered in that module's `register...Components` function. Once
   registered it works in scene files and Lua with no other code.
+- A game that is only data needs no target: run its folder with `splitter_player --assets DIR`.
+  In the repository, build `apps/player/main.cpp` with the game's assets, as `apps/racing` does.
+- Many pictures from one texture (roguelike maps, crowds, bullets) are one `SpriteBatch`, not an
+  entity each. A game's own tables (items, monsters, levels) are JSON read with `assets.json`.
+- A part of a model that moves by itself (a wheel, a turret) is a child entity whose mesh is
+  `"file.glb#node"`; don't split the file.
+- Code ported from other games keeps its license file beside it. Share-alike or non-commercial
+  games stay out of this repository.
 - New Lua function: `ScriptEngine::bind("module", "name", fn)` from the module
   or game that owns the feature (see `runtime/Game.cpp`). Take and return lists and
   tables with `numbers`, `strings`, `pushList`, and `pushTable`, not `json` and

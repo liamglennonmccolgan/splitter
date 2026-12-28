@@ -29,7 +29,8 @@ gaps to the implementer's discretion.
    see [iOS](ARCHITECTURE.md#ios). The touch, scaling, suspend, and quality code is Android's. Only a
    simulator has run it: looks and speed on a real iPhone, sound, and controllers are untried.
 
-That completes step 8. There is no step 9 yet: ask Liam what comes next.
+That completes step 8. Next, Liam asked to port existing games "so we can get an idea of its
+quirks" (2026-12-28). Two are done; see [Ports](#ports).
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
 scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
@@ -72,7 +73,7 @@ SDL_ttf, Dear ImGui, cgltf, ENet, CivetWeb). Games are data: a `game.json`, JSON
 prefabs, Lua scripts, RML/RCSS UI, glTF models. It runs on Windows, macOS,
 Linux and the web (Emscripten). Four samples prove it: `apps/platformer`
 (2D), `apps/fps`, `apps/crpg` (isometric RPG village), `apps/rts`
-(240 units), plus `apps/fluids` (a bench for testing liquids by hand), `apps/stress` (heavy scenes for finding slowdowns), `apps/sandbox` and the standalone `apps/editor`.
+(240 units), plus `apps/racing` (a ported driving game with no C++), `apps/fluids` (a bench for testing liquids by hand), `apps/stress` (heavy scenes for finding slowdowns), `apps/sandbox` and the standalone `apps/editor`.
 
 The owner's north star: no fixed list of use cases. It should be as
 versatile as Unity without Unity's jank, and friendly to both people and
@@ -180,6 +181,49 @@ impact site and the pad has an attached AudioSource. Headless tests cover
 distance, pan, Doppler and source lifetime. PR #33 added file-backed music
 to the platformer. PR #34 added environmental
 reverb, which completed the step.
+
+## Ports
+
+- **Kenney's Starter Kit Racing** (Godot; MIT code, CC0 assets) is `apps/racing`. The scripts are
+  ports of its `vehicle.gd` and `view.gd`. `apps/racing/tools/import_starter_kit.py` turns its
+  grid map and models into prefabs and a scene.
+- **Cataclysm: Dark Days Ahead** (C++, turn-based) is a playable slice that reads the game's own
+  JSON: a town of its houses, sight, zombies, melee, items, and saves, all in Lua with no C++. Both the game and
+  the tileset are CC BY-SA 3.0, which asks that what is derived from them stays under that license, so it is **not in this
+  repository**; keep it out. Liam has it as a zip. Run it with `splitter_player --assets`.
+
+Added to the engine because a port needed it: `angularVelocity` on bodies, `file.glb#node` for
+parts of models, `multiply`, `inverse`, `slerp`, `axisAngle`, and `between` in `math3d`,
+`splitter_player`, `SpriteBatch`, `assets.json`/`text`/`list`, and `camera.toWorld`/`toScreen` in 2D.
+A yaw of 180 degrees used to flip between 180 and -180 each time a scene was saved; fixed.
+
+Quirks that remain, roughly by how much they got in the way:
+
+- 3D levels made of tiles have no grid map: the race track is 154 placed prefabs, and the
+  editor cannot paint them.
+- Scripts cannot call each other. They share a table through `require`, which works but has to be
+  discovered, and a script cannot ask for another entity's script.
+- Scripts are not told how hard a contact was. `onContact` passes only the other entity, so
+  impact sounds have to guess from the change in speed.
+- A held key does not repeat, and there is no way to ask which letter was typed: the Cataclysm
+  port binds 26 actions and times its own repeats.
+- `pairs` visits keys in a different order on each run, so a world made from a seed comes out different unless
+  the script sorts first. Nothing warns about it.
+- Documents drop the space between two inline elements (`<span>a</span> <span>b</span>`);
+  it takes a margin.
+- The kits' components need C++, because a game registers them itself, so data-only games cannot use the platformer, FPS, or RTS
+  kits.
+- `assets.json` on a file that may not exist also logs an error. There is no `assets.exists`.
+- Lua rules have no test runner: a data-only game can be smoke-tested but not unit-tested.
+- 3D: textures cannot be nearest-neighbor filtered, there are no billboards, and there is no filmic
+  tone mapping, so Godot scenes need their light adjusted by eye.
+- Models that share a texture file each load their own copy, and each `#node` reads the
+  file again. Unnoticeable at this size.
+- Jolt caps spin at about 47 radians a second, which a fast, small wheel can reach.
+- Volumes are linear, where Godot, Unity's mixer, and most tools use decibels.
+
+What went well: the JSON of 4,644 items and 145 house plans loads, and the town is
+built, in 2.3 seconds in Debug, a turn takes about 2 ms, and hot reload made tuning quick.
 
 ## Wishlist (unscheduled)
 

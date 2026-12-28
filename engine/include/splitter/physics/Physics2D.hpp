@@ -57,6 +57,9 @@ struct RigidBody2D {
     float mass = 0.0f;
     /// Units per second. Read it to see the current velocity; write it to set one.
     Vec2 velocity;
+    /// How fast it spins, in radians per second (counter-clockwise is positive). Read it or
+    /// write it like `velocity`.
+    float angularVelocity = 0.0f;
     float linearDamping = 0.0f;
     float angularDamping = 0.05f;
     float gravityScale = 1.0f;

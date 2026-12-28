@@ -1,0 +1,13 @@
+{
+  "name": "decoration-empty",
+  "Transform3D": {
+    "scale": {
+      "x": 0.75,
+      "y": 0.75,
+      "z": 0.75
+    }
+  },
+  "MeshRenderer": {
+    "mesh": "models/decoration-empty.glb"
+  }
+}

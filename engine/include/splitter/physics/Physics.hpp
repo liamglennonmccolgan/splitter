@@ -41,7 +41,8 @@ struct Collider {
     float radius = 0.5f;
     /// Capsule and cylinder total height, including a capsule's rounded ends.
     float height = 2.0f;
-    /// For "mesh" and "convex": a built-in shape or a .gltf/.glb file. Empty
+    /// For "mesh" and "convex": a built-in shape or a .gltf/.glb file, or one node of
+    /// it ("models/truck.glb#body"). Empty
     /// uses the entity's SplineMesh, which is the same shape however the body
     /// moves, or its MeshRenderer mesh. A static or kinematic "mesh" of a model
     /// uses the exact triangles. A dynamic one becomes one convex hull per model
@@ -64,6 +65,9 @@ struct RigidBody {
     float mass = 0.0f;
     /// Meters per second. Read it to see the current velocity; write it to set one.
     Vec3 velocity;
+    /// How fast it spins: radians per second around each world axis. Read it or write it
+    /// like `velocity` (a rolling ball, a flywheel, a thrown axe).
+    Vec3 angularVelocity;
     float linearDamping = 0.05f;
     float angularDamping = 0.05f;
     float gravityScale = 1.0f;

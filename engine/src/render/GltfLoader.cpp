@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <map>
 #include <memory>
 
@@ -621,6 +622,71 @@ std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view asset
         return fail("model has no triangle meshes");
     }
     return model;
+}
+
+ModelPath splitModelPath(std::string_view name) {
+    const std::size_t hash = name.find('#');
+    if (hash == std::string_view::npos) {
+        return {name, {}};
+    }
+    return {name.substr(0, hash), name.substr(hash + 1)};
+}
+
+std::optional<ModelData> modelNode(const ModelData& model, std::string_view node,
+                                   std::string* error) {
+    const int root = model.rig.node(node);
+    if (root < 0) {
+        if (error != nullptr) {
+            std::string names;
+            for (const ModelNode& n : model.rig.nodes) {
+                names += (names.empty() ? "" : ", ") + n.name;
+            }
+            *error = std::format("no node '{}' (it has {})", node, names);
+        }
+        return std::nullopt;
+    }
+    const auto below = [&](int index) {
+        while (index >= 0 && index != root) {
+            index = model.rig.nodes[static_cast<std::size_t>(index)].parent;
+        }
+        return index == root;
+    };
+    const Mat4& toNode = model.rig.restInverse[static_cast<std::size_t>(root)];
+    ModelData out;
+    std::map<int, int> images; // only those its parts use
+    const auto keepImage = [&](int& index) {
+        if (index < 0) {
+            return;
+        }
+        const auto [it, added] = images.emplace(index, static_cast<int>(out.images.size()));
+        if (added) {
+            out.images.push_back(model.images[static_cast<std::size_t>(index)]);
+        }
+        index = it->second;
+    };
+    for (const ModelPart& source : model.parts) {
+        if (!below(source.node) || source.skin >= 0) {
+            continue;
+        }
+        ModelPart part = source;
+        part.mesh = MeshData{};
+        part.mesh.append(source.mesh, toNode);
+        part.node = -1;
+        for (int* image : {&part.image, &part.normalImage, &part.metallicRoughnessImage,
+                           &part.occlusionImage, &part.emissiveImage}) {
+            keepImage(*image);
+        }
+        out.bounds.add(part.mesh.bounds.min);
+        out.bounds.add(part.mesh.bounds.max);
+        out.parts.push_back(std::move(part));
+    }
+    if (out.parts.empty()) {
+        if (error != nullptr) {
+            *error = std::format("node '{}' has nothing to draw that is not skinned", node);
+        }
+        return std::nullopt;
+    }
+    return out;
 }
 
 } // namespace splitter

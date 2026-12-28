@@ -13,6 +13,12 @@ void registerRenderComponents(ComponentRegistry& registry) {
         .field("color", &Sprite::color)
         .field("flipX", &Sprite::flipX)
         .field("layer", &Sprite::layer);
+    registry.add<SpriteBatch>("SpriteBatch")
+        .field("texture", &SpriteBatch::texture)
+        .field("pixelsPerUnit", &SpriteBatch::pixelsPerUnit)
+        .field("sprites", &SpriteBatch::sprites)
+        .field("tints", &SpriteBatch::tints)
+        .field("layer", &SpriteBatch::layer);
     registry.add<Tilemap>("Tilemap")
         .field("tileset", &Tilemap::tileset)
         .field("tilePixels", &Tilemap::tilePixels)

@@ -112,3 +112,42 @@ TEST_CASE("rendering blends between the previous and current simulation step") {
     // Halfway: x = 1 unit = 10 px right of center (50), minus half the 10 px width.
     CHECK(renderer.commands().back().dest.x == doctest::Approx(55.0f));
 }
+
+TEST_CASE("a SpriteBatch draws its sprites with their own part, turn, and tint") {
+    World world;
+    registerRenderComponents(world.registry());
+    AssetManager assets(".");
+    Renderer2D renderer;
+    renderer.setHeadlessSize(100, 100);
+    AssetCache<Texture> textures(assets, [](const std::string&) { return std::nullopt; });
+
+    const Entity camera = world.create();
+    world.add<Transform2D>(camera);
+    world.add<Camera2D>(camera, {10.0f, {}}); // 10 px per unit
+    const Entity entity = world.create();
+    world.add<Transform2D>(entity, at(1.0f, 0.0f));
+    SpriteBatch batch;
+    batch.pixelsPerUnit = 32.0f;
+    batch.layer = 3;
+    batch.tints = {1.0f, 0.0f, 0.0f, 0.5f};
+    // Plain; mirrored, turned, tinted, and twice as high; and one that is out of view.
+    batch.sprites = {0.0f,  0.0f, 32.0f, 64.0f, 32.0f,  32.0f, 0.0f, 0.0f, //
+                     1.0f,  1.0f, 0.0f,  0.0f,  -32.0f, 64.0f, 0.5f, 1.0f, //
+                     99.0f, 0.0f, 0.0f,  0.0f,  32.0f,  32.0f, 0.0f, 0.0f};
+    batch.sprites.push_back(7.0f); // an unfinished sprite is left out
+    world.add<SpriteBatch>(entity, batch);
+
+    renderWorld(world, renderer, textures, 1.0f);
+    const auto& cmds = renderer.commands();
+    REQUIRE(cmds.size() == 2);
+    CHECK(cmds[0].layer == 3);
+    CHECK(cmds[0].source == Rect{32.0f, 64.0f, 32.0f, 32.0f});
+    CHECK(cmds[0].dest == Rect{55.0f, 45.0f, 10.0f, 10.0f}); // centered on (1, 0)
+    CHECK(cmds[0].color.a == 1.0f);
+    CHECK_FALSE(cmds[0].flipX);
+    CHECK(cmds[1].flipX);
+    CHECK(cmds[1].source == Rect{0.0f, 0.0f, 32.0f, 64.0f});
+    CHECK(cmds[1].dest == Rect{65.0f, 30.0f, 10.0f, 20.0f});
+    CHECK(cmds[1].color.g == 0.0f);
+    CHECK(cmds[1].color.a == 0.5f);
+}

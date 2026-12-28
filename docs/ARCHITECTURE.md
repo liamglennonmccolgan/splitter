@@ -418,14 +418,16 @@ the game's C++ systems.
 
 Scripts see a sandboxed API: `world` (find, spawn, destroy, get, set, has,
 remove, each, setParent, parent, children, updateTransforms), `input` (down, pressed, released, axis, mouse, mouseDelta,
-wheel), `math3d` (euler, toEuler, rotate, forward, lookAt), `ndim` (see
+wheel), `math3d` (euler, toEuler, rotate, forward, lookAt, multiply, inverse, slerp, axisAngle, between), `ndim` (see
 "N-dimensional geometry"), `log`, and
-`require` for other files in the assets folder. The runtime adds `audio`,
+`require` for other files in the assets folder (each runs once, so scripts that require the same
+file share its table). The runtime adds `assets` (json, text, list: a game's own data files), `audio`,
 `scene`, `game` (quit, setTimeScale, timeScale), `save` (see "Save games"),
 `world.spawnPrefab`, `input.captureMouse`, `ui`
 (rect, text, measureText, size: screen rectangles and text for a HUD, drawn
 until the next step; and the document functions in "Game UI"), and in 3D games `camera` (ray, pickGround,
-toScreen) and `anim` (play, clips, length, bone, set, trigger, get, state, morph, morphs; see "Skeletal animation"). Every game gets `physics` (raycast, overlap, impulse, gravity,
+toScreen) and `anim` (play, clips, length, bone, set, trigger, get, state, morph, morphs; see "Skeletal animation"). 2D games get
+`camera.toWorld(x, y)` and `camera.toScreen(point)`. Every game gets `physics` (raycast, overlap, impulse, gravity,
 setGravity), taking {x, y} vectors in 2D games and {x, y, z} in 3D. A script whose entity starts touching another body, or enters a
 trigger, gets `self:onContact(other)`. A clip that ends without looping calls
 `self:onAnimationEnd({clip = name})` (with `state` for state machines), and a state machine that
@@ -454,6 +456,19 @@ nest. `ScriptCall::json` and `pushJson` go through JSON text, so they are only
 for data that really is text on its way to or from a file or the network
 (`save`, `net`): in a Debug build a 4x4 matrix product takes about 150 microseconds
 that way and 1 directly.
+
+**A game's own data:** `assets.json("data/items.json")` returns a file from the assets folder as
+tables, `assets.text` as text, and `assets.list(folder)` names the files in a folder and below. A
+missing file is nil, a broken one is an error that says where, and paths cannot leave the assets
+folder. The files are read each time, so keep the result.
+
+## Games without C++
+
+`apps/player` runs any folder with a `game.json`, so a game made of scenes, scripts, and assets
+needs no project of its own: `splitter_player --assets DIR`, with `--editor` to edit it. Without
+`--assets` it opens the folder named `assets` beside the program, which makes a finished desktop game a copy
+of the player and that folder. `apps/racing` is such a game. It builds the player's `main.cpp`
+with its own folder compiled in, which is what makes it an app on phones and a page on the web.
 
 ## Input
 
@@ -539,6 +554,15 @@ real pixel. `Renderer2D`'s own screen functions, `outputSize()`, and `Renderer3D
 pixels. `ScreenText` also keeps clear of notches. Documents cover the whole screen, so that their
 backgrounds do; `ui.safeArea()` says where their contents are safe.
 
+## 2D rendering
+
+`Sprite` draws one picture, `Tilemap` a plain grid from one tileset, and `SpriteBatch` any number
+of pictures from one texture. A batch holds eight numbers for each sprite (position, part of the texture,
+turn, tint), which scripts replace as a whole. It is for what a `Tilemap` cannot do: tiles that
+overlap, are taller than their cell, turn, or are lit one by one, and for crowds of things without
+behavior. Changing 4,000 of them from Lua in every step takes about 1.8 ms as a batch and 5.7 ms as
+entities with a `Sprite` each (Debug, on the cloud machine). Textures are drawn with nearest-neighbor filtering.
+
 ## 3D rendering
 
 A game opts in with `"graphics": "3d"` in `game.json`. The scene is plain
@@ -571,6 +595,11 @@ or a glTF file), `Camera3D`, `DirectionalLight`, `PointLight`, `SpotLight`,
      thinned out past 24,000 triangles. Correct enough to
      play and test with; it is the fallback, not a target.
    - **None** (headless): nothing is drawn.
+
+A model file can hold several things, or one thing in parts. `"models/truck.glb#wheel-front-left"`
+is the node of that name with everything below it, placed as if the node were at the origin, so
+a wheel or a turret can be an entity of its own that turns. It works wherever a mesh is named:
+`MeshRenderer`, mesh colliders, and `SplineMesh`.
 
 A mesh whose shape changes every frame (a liquid's skin, a dragged spline) goes through
 `Renderer3D::updateMesh`, which keeps the mesh's id and reuses its memory and GPU
@@ -1244,7 +1273,8 @@ public headers). Three components make an entity physical:
 new entities get bodies, removed ones lose them, a changed collider rebuilds
 its body, and a transform or velocity that game code changed since the last
 step is applied (teleport). Results are written back to `Transform3D` and
-`RigidBody.velocity`. Each body stores its entity in Jolt's user data, so ray
+`RigidBody.velocity` and `angularVelocity` (radians a second around each world axis; Jolt
+stops at about 47, or 7.5 turns a second). Each body stores its entity in Jolt's user data, so ray
 casts and contacts report entities. Layers are simply static and moving.
 Jolt runs on a small thread pool (up to four workers) and is one fixed step
 of 1/60 s per engine step.
@@ -1926,3 +1956,4 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.
 8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++) *(done)*; particle effects editor *(done)*; localization *(done)*; Android *(done)*, then iOS *(done)*.
+9. **Ports**: existing games moved to Splitter to find out what is awkward or missing. Kenney's Starter Kit Racing is `apps/racing`; a slice of Cataclysm: Dark Days Ahead is kept outside the repository because of its license. What they turned up is in `docs/HANDOFF.md`.

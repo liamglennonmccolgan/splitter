@@ -37,8 +37,11 @@ template <typename T> class AssetCache {
 public:
     using Loader = std::function<std::optional<T>(const std::string& assetPath)>;
 
-    AssetCache(AssetManager& assets, Loader loader)
-        : m_assets(assets), m_loader(std::move(loader)) {}
+    /// The file an asset comes from, when its name says more than that ("truck.glb#wheel").
+    using FileOf = std::function<std::string(std::string_view assetPath)>;
+
+    AssetCache(AssetManager& assets, Loader loader, FileOf fileOf = nullptr)
+        : m_assets(assets), m_loader(std::move(loader)), m_fileOf(std::move(fileOf)) {}
     ~AssetCache() {
         for (const auto& slot : m_slots) {
             m_assets.unwatch(slot->watch);
@@ -56,7 +59,8 @@ public:
         auto slot = std::make_unique<Slot>();
         slot->path = std::string(assetPath);
         slot->value = m_loader(slot->path);
-        slot->watch = m_assets.watch(slot->path, [this, handle] { reload(handle); });
+        slot->watch = m_assets.watch(m_fileOf ? m_fileOf(assetPath) : slot->path,
+                                     [this, handle] { reload(handle); });
         m_slots.push_back(std::move(slot));
         m_byPath.emplace(std::string(assetPath), handle);
         return handle;
@@ -118,6 +122,7 @@ private:
 
     AssetManager& m_assets;
     Loader m_loader;
+    FileOf m_fileOf;
     std::vector<std::unique_ptr<Slot>> m_slots;
     std::map<std::string, AssetHandle<T>, std::less<>> m_byPath;
 };

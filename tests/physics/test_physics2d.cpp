@@ -378,3 +378,17 @@ TEST_CASE("syncing 2D bodies lets rays find them without moving anything") {
     CHECK(physics.raycast({5.0f, 8.0f}, {0.0f, -1.0f}, 10.0f));
     CHECK(world.get<Transform2D>(loose)->position.y == 4.0f);
 }
+
+TEST_CASE("game code reads and sets how fast a 2D body spins") {
+    World world;
+    PhysicsWorld2D physics;
+    physics.setGravity({0.0f, 0.0f});
+    const Entity box = boxAt(world, {0.0f, 0.0f});
+    world.get<RigidBody2D>(box)->angularVelocity = 2.0f;
+    run(physics, world, 1);
+    CHECK(world.get<RigidBody2D>(box)->angularVelocity == doctest::Approx(2.0f).epsilon(0.01));
+    world.get<RigidBody2D>(box)->angularVelocity = -1.0f;
+    run(physics, world, 30);
+    CHECK(world.get<RigidBody2D>(box)->angularVelocity == doctest::Approx(-1.0f).epsilon(0.05));
+    CHECK(world.get<Transform2D>(box)->rotation < 0.0f);
+}

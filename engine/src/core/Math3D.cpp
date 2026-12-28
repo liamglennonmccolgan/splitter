@@ -13,6 +13,19 @@ Quat Quat::axisAngle(Vec3 axis, float radians) {
     return {n.x * s, n.y * s, n.z * s, std::cos(radians * 0.5f)};
 }
 
+Quat Quat::between(Vec3 from, Vec3 to) {
+    const Vec3 a = normalize(from);
+    const Vec3 b = normalize(to);
+    const float cosine = dot(a, b);
+    if (cosine < -0.9999f) {
+        // Opposite: half a turn around any axis at a right angle to them.
+        const Vec3 side = std::abs(a.x) < 0.9f ? Vec3{1.0f, 0.0f, 0.0f} : Vec3{0.0f, 1.0f, 0.0f};
+        return axisAngle(cross(a, side), kPi);
+    }
+    const Vec3 axis = cross(a, b);
+    return normalize(Quat{axis.x, axis.y, axis.z, 1.0f + cosine});
+}
+
 Quat Quat::fromEuler(Vec3 pitchYawRoll) {
     return axisAngle(kUp, pitchYawRoll.y) * axisAngle(kRight, pitchYawRoll.x) *
            axisAngle({0.0f, 0.0f, 1.0f}, pitchYawRoll.z);

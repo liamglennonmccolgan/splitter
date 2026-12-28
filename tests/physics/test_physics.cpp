@@ -396,3 +396,29 @@ TEST_CASE("syncing bodies lets rays find them without moving anything") {
     CHECK(physics.raycast({5.0f, 8.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 10.0f));
     CHECK(world.get<Transform3D>(loose)->position.y == 4.0f);
 }
+
+TEST_CASE("game code reads and sets how fast a body spins") {
+    World world;
+    PhysicsWorld physics;
+    floorAt(world);
+    const Entity ball = world.create("ball");
+    Transform3D t;
+    t.position = {0.0f, 0.5f, 0.0f};
+    world.add<Transform3D>(ball, t);
+    Collider c;
+    c.shape = "sphere";
+    world.add<Collider>(ball, c);
+    RigidBody body;
+    body.angularVelocity = {0.0f, 3.0f, 0.0f};
+    world.add<RigidBody>(ball, body);
+    run(physics, world, 1);
+    CHECK(world.get<RigidBody>(ball)->angularVelocity.y == doctest::Approx(3.0f).epsilon(0.05));
+
+    // Spun about X, it rolls along Z, at its spin times its radius once it stops slipping.
+    for (int i = 0; i < 180; ++i) {
+        world.get<RigidBody>(ball)->angularVelocity = {10.0f, 0.0f, 0.0f};
+        physics.step(world, kDt);
+    }
+    CHECK(world.get<Transform3D>(ball)->position.z > 5.0f);
+    CHECK(world.get<RigidBody>(ball)->velocity.z == doctest::Approx(5.0f).epsilon(0.1));
+}
