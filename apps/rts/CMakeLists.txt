@@ -1,17 +1,7 @@
 splitter_add_game(splitter_rts main.cpp RtsGame.hpp)
 target_link_libraries(splitter_rts PRIVATE Splitter::Engine)
 target_include_directories(splitter_rts PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-# Native builds read assets from the source tree so edits hot-reload; web
-# builds pack them into splitter_rts.data, mounted at /assets; Android packs
-# them into the APK's assets (android/app/build.gradle), read with an empty root.
-if(EMSCRIPTEN)
-    set(assets_root "/assets")
-elseif(ANDROID)
-    set(assets_root "")
-else()
-    set(assets_root "${CMAKE_CURRENT_SOURCE_DIR}/assets")
-endif()
-target_compile_definitions(splitter_rts PRIVATE SPLITTER_RTS_ASSETS="${assets_root}")
-splitter_web_app(splitter_rts ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
+splitter_game_assets(splitter_rts SPLITTER_RTS_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+                     TITLE "Splitter RTS")
 splitter_enable_editor(splitter_rts)
 splitter_set_warnings(splitter_rts)

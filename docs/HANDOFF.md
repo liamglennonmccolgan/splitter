@@ -5,7 +5,7 @@
 terrain and foliage tools (done), dynamic fluid physics (done), GPU particles (done). He left other
 gaps to the implementer's discretion.
 
-**Step 8 is under way**, in the order Liam approved on 2026-12-23:
+**Step 8 is complete.** It followed the order Liam approved on 2026-12-23:
 
 1. Profiler overlay (F3 or `--profile`, see [Profiling](ARCHITECTURE.md#profiling)): done.
    Its GPU times come from fences, because SDL's GPU API has no timestamp queries: switch
@@ -18,14 +18,18 @@ gaps to the implementer's discretion.
 5. Particle effects editor (the Effect panel; see [Editor](ARCHITECTURE.md#editor)): done.
 6. Localization (a file for each language, ICU messages, fonts and assets by language; see
    [Localization](ARCHITECTURE.md#localization)): done.
-7. Android: done. Touch controls, an interface that scales to the screen, notches, the Back
+7. Android, then iOS. Android: done. Touch controls, an interface that scales to the screen, notches, the Back
    button, leaving and coming back, and signed releases; see [Android](ARCHITECTURE.md#android) and
    [Touch screens](ARCHITECTURE.md#touch-screens). Liam ran the FPS room on a Motorola Edge (2024):
    it worked, but slowly, most of all with liquids in view. Phones now draw 3D in "low" quality with a
    resolution that follows the frame rate (see *Quality* under
    [3D rendering](ARCHITECTURE.md#3d-rendering)), which Liam found substantially better on that phone
-   (no frame times were recorded). **iOS is next**; the touch, scaling, and suspend code is shared and has no Android in it apart from `__ANDROID__` checks in `Application.cpp`,
-   `Game.cpp`, and `GameTouch.cpp`.
+   (no frame times were recorded).
+   iOS: done. The same samples as apps for iPhone and iPad, from an Xcode project that CMake makes;
+   see [iOS](ARCHITECTURE.md#ios). The touch, scaling, suspend, and quality code is Android's. Only a
+   simulator has run it: looks and speed on a real iPhone, sound, and controllers are untried.
+
+That completes step 8. There is no step 9 yet: ask Liam what comes next.
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
 scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
@@ -115,7 +119,7 @@ These are standing preferences, learned over many sessions. Follow them.
 1. Foundation: done.
 2. Core runtime and 2D slice: done.
 3. 3D and genre systems (renderer, Jolt + Box2D physics, navmesh, RTS): done.
-4. Editor (ImGui) and web: done. Android came in step 8; iOS is next.
+4. Editor (ImGui) and web: done. Android and iOS came in step 8.
 5. **Game features are complete.** All ten items have merged.
    1. Text and fonts (SDL_ttf + embedded Inter): merged, PR #10.
    2. Game UI (RmlUi 6.3, `UiDocument`): merged, PR #11.
@@ -243,7 +247,7 @@ Known flagged gaps left by step 5, any of which he might ask for:
   `python3 tools/compile_shaders.py`. Regenerating unchanged shaders is
   byte-identical, so a clean diff means nothing changed.
 - Changes to Markdown and `docs/` alone run no CI.
-- GitHub sometimes has no free Apple Silicon machine and cancels CI's macOS job
+- GitHub sometimes has no free Apple Silicon machine and cancels CI's macOS or iOS job
   before it starts. Re-run it later. Don't switch it to Intel: those machines have no
   usable GPU, and the windowed check hung on one.
 - Test names cannot contain `;`: CTest would split them and run nothing. CMake

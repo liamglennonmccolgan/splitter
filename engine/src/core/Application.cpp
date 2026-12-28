@@ -1,5 +1,6 @@
 #include "splitter/core/Application.hpp"
 
+#include "platform/Phone.hpp"
 #include "splitter/core/Log.hpp"
 
 #include <SDL3/SDL.h>
@@ -9,6 +10,7 @@
 #endif
 
 #include <charconv>
+#include <cstdlib>
 #include <string_view>
 #include <utility>
 
@@ -56,6 +58,9 @@ bool Application::initPlatform() {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     // The game follows fingers itself (ui/TouchControls.hpp); a mouse is one only when asked to.
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, m_config.touch ? "1" : "0");
+    // On iOS, sound mixes with the player's own music and follows the silent switch, as games do.
+    // SDL would otherwise turn that music down.
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_CATEGORY, "ambient", SDL_HINT_DEFAULT);
     if (!SDL_Init(flags)) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;
@@ -68,10 +73,12 @@ bool Application::initPlatform() {
 #ifdef __EMSCRIPTEN__
         // In a browser the game fills the page and follows its size.
         windowFlags |= SDL_WINDOW_FILL_DOCUMENT;
-#elif defined(__ANDROID__)
-        // Without the status and navigation bars.
-        windowFlags |= SDL_WINDOW_FULLSCREEN;
 #endif
+        if (detail::kPhone) {
+            // Without the status and navigation bars. On iOS, swiping up from the edge takes two
+            // tries, so that a thumb at the bottom of the screen does not leave the game.
+            windowFlags |= SDL_WINDOW_FULLSCREEN;
+        }
         m_window =
             SDL_CreateWindow(m_config.title.c_str(), m_config.width, m_config.height, windowFlags);
         if (m_window == nullptr) {
@@ -178,6 +185,24 @@ int Application::run() {
     }
 #endif
 
+#ifdef SDL_PLATFORM_IOS
+    if (!m_config.headless) {
+        // The screen calls for each frame when it is ready for one, up to 120 times a second,
+        // and UIKit runs in between. As in a browser, main() returns first (see runApp).
+        const auto frame = [](void* self) {
+            auto* app = static_cast<Application*>(self);
+            if (!app->runFrame()) {
+                std::exit(app->finishRun()); // iOS has no other way for an app to end itself
+            }
+        };
+        if (!SDL_SetiOSAnimationCallback(m_window, 1, frame, this)) {
+            log::error("Cannot follow the screen: {}", SDL_GetError());
+            return 1;
+        }
+        return 0;
+    }
+#endif
+
     while (runFrame()) {
         if (!m_config.headless && !m_framesPacedExternally) {
             // Nothing presents with vsync, so yield instead of spinning a core at 100%.
@@ -225,6 +250,15 @@ int runApp(std::unique_ptr<Application> app) {
 #ifdef __EMSCRIPTEN__
     // The page owns the app from here: leaving main() unwinds the stack.
     return app.release()->run();
+#elif defined(SDL_PLATFORM_IOS)
+    // Frames go on after main() has returned, so the app stays. A run that is over by now has
+    // failed or had no window; without the exit, iOS would keep showing an empty screen.
+    const bool windowed = !app->config().headless;
+    const int result = app.release()->run();
+    if (result != 0 || !windowed) {
+        std::exit(result);
+    }
+    return result;
 #else
     return app->run();
 #endif

@@ -187,6 +187,8 @@ TEST_CASE("Lua scripts drive documents and receive onUi events, time scale pause
     dir.write("scripts/menu.lua", R"(
 local M = {}
 function M:start()
+    local known = {windows = true, macos = true, linux = true, web = true}
+    assert(known[game.platform()], game.platform()) -- without what follows, nothing moves
     self.time = 0
     game.setTimeScale(0)
 end

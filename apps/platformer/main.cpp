@@ -12,7 +12,6 @@
 #include <splitter/editor/Editor.hpp>
 #endif
 
-#define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>

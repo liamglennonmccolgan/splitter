@@ -1,5 +1,6 @@
 // Screens of every size, and fingers on them: the interface scale, notches, on-screen controls,
 // and what happens when a phone puts the game in the background.
+#include "platform/Phone.hpp"
 #include "splitter/render/RenderSystem.hpp"
 #include "splitter/runtime/Game.hpp"
 #include "splitter/ui/TouchControls.hpp"
@@ -12,16 +13,6 @@
 
 namespace splitter {
 
-namespace {
-
-#if defined(__ANDROID__)
-constexpr bool kPhone = true;
-#else
-constexpr bool kPhone = false;
-#endif
-
-} // namespace
-
 bool Game::touchShown() const {
     return config().touch || m_input.device() == InputDevice::Touch;
 }
@@ -31,7 +22,7 @@ void Game::updateScreen() {
     float scale = 1.0f;
     if (m_settings.uiScaling == GameSettings::UiScaling::Fixed) {
         scale = m_settings.uiScale;
-    } else if (m_settings.uiScaling == GameSettings::UiScaling::Fit || kPhone) {
+    } else if (m_settings.uiScaling == GameSettings::UiScaling::Fit || detail::kPhone) {
         scale = std::min(size.x / static_cast<float>(std::max(m_settings.width, 1)),
                          size.y / static_cast<float>(std::max(m_settings.height, 1)));
     }

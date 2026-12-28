@@ -34,6 +34,11 @@ adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 sleep 2
 
+# Android closed the game to start it anew, which SDL answers by ending the process.
+recreated() {
+    [[ "$(adb logcat -d -s SDL:V)" == *"activity finished"* ]]
+}
+
 # Waits until the game has logged a line with this text. False if it takes too long, or if the
 # game is over without it.
 wait_for() {
@@ -41,11 +46,17 @@ wait_for() {
     for _ in $(seq "$patience"); do
         log="$(adb logcat -d -s splitter:I)"
         if [[ "$log" == *"$1"* ]]; then return 0; fi
-        if [[ "$log" == *"Shut down after"* ]]; then break; fi
+        if [[ "$log" == *"Shut down after"* ]] || recreated; then break; fi
         sleep 1
     done
     echo "     $sample never logged \"$1\""
     return 1
+}
+
+launch() {
+    adb logcat -c
+    adb shell am start -W -n "$activity" \
+        --es args "'--frames $frames --screenshot /data/data/$package/files/shot.png'" > /dev/null
 }
 
 for sample in "${samples[@]}"; do
@@ -54,11 +65,20 @@ for sample in "${samples[@]}"; do
     package="org.splitter.$sample"
     activity="$package/org.splitter.engine.SplitterActivity"
     adb install -r "$apk" > /dev/null
-    adb logcat -c
-    adb shell am start -W -n "$activity" \
-        --es args "'--frames $frames --screenshot /data/data/$package/files/shot.png'" > /dev/null
+    launch
     ok=1
-    wait_for "started from" || ok=0
+    if ! wait_for "started from"; then
+        # A system that has only just booted is still changing its settings, and some changes make
+        # Android recreate an activity in its first moments. Say why, and start the game once more.
+        if recreated; then
+            echo "     Android recreated $sample as it started; starting it again"
+            adb logcat -d -b events | grep -i relaunch | sed 's/^/     /' || true
+            launch
+            wait_for "started from" || ok=0
+        else
+            ok=0
+        fi
+    fi
     sleep 3
     adb shell input keyevent KEYCODE_HOME
     wait_for "Paused after" || ok=0

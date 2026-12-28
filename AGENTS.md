@@ -36,6 +36,8 @@ python3 tools/compile_shaders.py   # after editing engine/src/render/shaders/*
 ./build/debug/apps/fps/splitter_fps --touch
 # Android (needs the Android SDK; set ANDROID_HOME or android/local.properties):
 (cd android && ./gradlew assembleDebug -PsplitterAbis=x86_64)   # then tools/android_smoke.sh on an emulator
+# iOS (needs a Mac with Xcode; elsewhere, run the CI workflow with only = ios):
+cmake --preset ios && cmake --build --preset ios-simulator && tools/ios_smoke.sh
 # Web build (needs emsdk: source emsdk_env.sh first), tests under Node, samples in Chromium:
 cmake --preset web && cmake --build --preset web && ctest --preset web
 node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save playwright`
@@ -44,8 +46,8 @@ node tools/web_smoke.js build/web --screenshots shots   # needs `npm i --no-save
 CI uses the `ci` preset, which turns warnings into errors. Build with it before pushing.
 
 Actions minutes are limited, so build and test locally first and push as few
-times as you can. Pull request pushes run Linux and web only. Windows, macOS, and Android
-run once when a pull request is marked ready for review (or with the `full-ci`
+times as you can. Pull request pushes run Linux and web only. Windows, macOS, Android,
+and iOS run once when a pull request is marked ready for review (or with the `full-ci`
 label), so open pull requests as drafts while iterating and mark them ready
 when they pass locally. Nothing reruns on main after a merge.
 
@@ -136,7 +138,8 @@ when they pass locally. Nothing reruns on main after a merge.
   sheets), never in pixels of the screen, which are tiny on phones. C++ that draws on the
   screen multiplies by `uiScale()`.
 - Define a game's target with `splitter_add_game` (not `add_executable`), so that it also
-  builds as an Android library, and add it to `samples` in `android/app/build.gradle`.
+  builds as an Android library and an iOS app, and give it its assets with `splitter_game_assets`.
+  Add it to `samples` in `android/app/build.gradle`.
 - Editor features go in `engine/src/editor/`: logic in `EditorState` (headless,
   testable), UI in one panel file each. Only the editor may include Dear ImGui.
 - Shaders are GLSL in `engine/src/render/shaders/`; never edit `generated/`.

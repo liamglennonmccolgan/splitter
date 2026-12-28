@@ -12,7 +12,6 @@
 #endif
 #include <splitter/runtime/Game.hpp>
 
-#define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
