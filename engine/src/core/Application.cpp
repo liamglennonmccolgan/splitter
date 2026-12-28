@@ -9,7 +9,9 @@
 #include <emscripten.h>
 #endif
 
+#include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <string_view>
 #include <utility>
@@ -121,16 +123,41 @@ bool Application::watchEvent(void* app, SDL_Event* event) {
     return true;
 }
 
-void Application::pumpEvents() {
+bool Application::pumpEvents(double waitSeconds) {
     SDL_Event event;
-    while (SDL_PollEvent(&event)) {
+    bool more = false;
+    if (waitSeconds != 0.0) {
+        constexpr Uint64 kSlice = 100; // milliseconds between calls of onWaiting()
+        const Uint64 start = SDL_GetTicks();
+        const auto limit =
+            waitSeconds < 0.0
+                ? UINT64_MAX
+                : static_cast<Uint64>(std::min(std::ceil(waitSeconds * 1000.0), 1e15));
+        while (!more) {
+            const Uint64 waited = SDL_GetTicks() - start;
+            if (waited >= limit) {
+                break;
+            }
+            onWaiting();
+            more =
+                SDL_WaitEventTimeout(&event, static_cast<Sint32>(std::min(kSlice, limit - waited)));
+        }
+    }
+    if (!more) {
+        more = SDL_PollEvent(&event);
+    }
+    const bool any = more;
+    for (; more; more = SDL_PollEvent(&event)) {
         onPlatformEvent(event);
         if (event.type == SDL_EVENT_QUIT) {
             // Logged because on a phone the system, not the player, often asks.
             log::info("Quit requested by the platform");
-            requestQuit();
+            if (onQuitRequested()) {
+                requestQuit();
+            }
         }
     }
+    return any;
 }
 
 void Application::tick(double deltaSeconds) {
@@ -154,17 +181,23 @@ void Application::tick(double deltaSeconds) {
     ++m_frameCount;
 }
 
-int Application::run() {
+bool Application::start() {
     if (!(m_config.fixedTimestep > 0.0) || m_config.maxFixedStepsPerFrame < 1) {
         log::error("Invalid AppConfig: fixedTimestep must be > 0 and maxFixedStepsPerFrame >= 1");
-        return 1;
+        return false;
     }
     if (!initPlatform() || !onStart()) {
         shutdownPlatform();
+        return false;
+    }
+    m_previousCounter = SDL_GetPerformanceCounter();
+    return true;
+}
+
+int Application::run() {
+    if (!start()) {
         return 1;
     }
-
-    m_previousCounter = SDL_GetPerformanceCounter();
 
 #ifdef __EMSCRIPTEN__
     if (!m_config.headless) {
@@ -172,13 +205,13 @@ int Application::run() {
         // so the browser calls runFrame from requestAnimationFrame instead.
         // This call does not return: it unwinds the stack back to the page,
         // which is why games start through runApp and live on the heap.
-        // finishRun() runs when the game asks to quit.
+        // finish() runs when the game asks to quit.
         emscripten_set_main_loop_arg(
             [](void* self) {
                 auto* app = static_cast<Application*>(self);
-                if (!app->runFrame()) {
+                if (!app->frame()) {
                     emscripten_cancel_main_loop();
-                    app->finishRun();
+                    app->finish();
                 }
             },
             this, 0, true);
@@ -191,8 +224,8 @@ int Application::run() {
         // and UIKit runs in between. As in a browser, main() returns first (see runApp).
         const auto frame = [](void* self) {
             auto* app = static_cast<Application*>(self);
-            if (!app->runFrame()) {
-                std::exit(app->finishRun()); // iOS has no other way for an app to end itself
+            if (!app->frame()) {
+                std::exit(app->finish()); // iOS has no other way for an app to end itself
             }
         };
         if (!SDL_SetiOSAnimationCallback(m_window, 1, frame, this)) {
@@ -203,16 +236,16 @@ int Application::run() {
     }
 #endif
 
-    while (runFrame()) {
+    while (frame()) {
         if (!m_config.headless && !m_framesPacedExternally) {
             // Nothing presents with vsync, so yield instead of spinning a core at 100%.
             SDL_Delay(1);
         }
     }
-    return finishRun();
+    return finish();
 }
 
-bool Application::runFrame() {
+bool Application::frame() {
     pumpEvents();
     if (m_suspended && !m_quitRequested) {
         // There is nothing to draw on. SDL makes the next pumpEvents() wait on Android; elsewhere
@@ -236,7 +269,7 @@ bool Application::runFrame() {
     return !m_quitRequested;
 }
 
-int Application::finishRun() {
+int Application::finish() {
     onShutdown();
     log::info("Shut down after {} frames", m_frameCount);
     shutdownPlatform();

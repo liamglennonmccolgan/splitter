@@ -30,7 +30,7 @@ gaps to the implementer's discretion.
    simulator has run it: looks and speed on a real iPhone, sound, and controllers are untried.
 
 That completes step 8. Next, Liam asked to port existing games "so we can get an idea of its
-quirks" (2026-12-28). Two are done; see [Ports](#ports).
+quirks" (2026-12-28). Three are done; see [Ports](#ports).
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
 scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
@@ -191,13 +191,50 @@ reverb, which completed the step.
   JSON: a town of its houses, sight, zombies, melee, items, and saves, all in Lua with no C++. Both the game and
   the tileset are CC BY-SA 3.0, which asks that what is derived from them stays under that license, so it is **not in this
   repository**; keep it out. Liam has it as a zip. Run it with `splitter_player --assets`.
+- **Cataclysm again, but the original** (2026-12-28), because Liam wanted to know how Splitter differs from
+  what a mature game expects. All of its own C++ is compiled without an edit, on a platform layer
+  of about 1,400 lines that answers SDL's window, event, and renderer calls and Cataclysm's sound interface
+  with Splitter. Also CC BY-SA 3.0 and **not in this repository**; Liam has it as a zip.
 
 Added to the engine because a port needed it: `angularVelocity` on bodies, `file.glb#node` for
 parts of models, `multiply`, `inverse`, `slerp`, `axisAngle`, and `between` in `math3d`,
 `splitter_player`, `SpriteBatch`, `assets.json`/`text`/`list`, and `camera.toWorld`/`toScreen` in 2D.
 A yaw of 180 degrees used to flip between 180 and -180 each time a scene was saved; fixed.
 
-Quirks that remain, roughly by how much they got in the way:
+The original Cataclysm asked for more, now also in the engine: a loop that the program drives itself (`start`, `frame`, `pumpEvents`,
+`finish`), a say in quitting (`onQuitRequested`), `Game::onDraw`, targets and partial texture
+updates in `Renderer2D`, images that are clipped, mirrored upright, filtered, or overwrite what is
+below, `maxTextureSize`, and sounds that fade and repeat.
+
+Its own test suite runs against the port: all 2,423 test cases pass (without its `starting_items` and hidden
+ones). They found that Splitter turned 2D pictures by almost 90 degrees instead of 90, which smeared them in the software
+renderer; fixed.
+
+Against the same build on SDL's own renderer (Release, software OpenGL, cloud machine), the pictures are
+the same pixel for pixel, moving the view takes about 5% more processor time, waiting for the
+player 20% more (2.1 seconds of every 10 instead of 1.7), and memory 7% more (1.94 GB instead of 1.82).
+
+Where Splitter still differs from what that game expects of SDL, most important first:
+
+- **A game's state is meant to live in Splitter's world.** Cataclysm has its own map, creatures, items,
+  saves, and interface, so the ECS, scenes, prefabs, save games, Lua, hot reload, physics, and the
+  editor have nothing to work with. Porting this way gives a game Splitter's platforms, not its tools.
+- **2D games cannot bring shaders.** Cataclysm tints and lights its tiles in one when the renderer allows it. Here
+  it falls back to several copies of its tiles, tinted beforehand, which take half a gigabyte.
+- **The window has no interface.** Fullscreen, title, size, minimum size, displays, and the
+  cursor all go through `Application::window()` to SDL.
+- **Input is a set of named actions, sampled once a frame.** There is no order of events within a frame, no key
+  repeat, no typed text or input method for Lua or C++. The port reads
+  `onPlatformEvent` instead.
+- **Text cannot be taken apart.** `TextRenderer` draws whole strings. A grid of letters needs single glyphs,
+  their pixels for an atlas, and a way to ask whether a font has one, so the port uses SDL_ttf itself.
+- Frames are drawn from nothing each time. A game that keeps its last picture and changes a corner of it has to
+  hold a target of its own.
+- Sound files are Ogg Vorbis or WAV only (SDL_mixer also reads MP3, FLAC, Opus, and tracker music), nothing tells
+  a program that a sound has ended, and the mixer always runs at 48 kHz.
+- There can be one `Game`, with one window, in a program.
+
+Quirks from the first two ports that remain, roughly by how much they got in the way:
 
 - 3D levels made of tiles have no grid map: the race track is 154 placed prefabs, and the
   editor cannot paint them.

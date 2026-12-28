@@ -1023,7 +1023,8 @@ void ParticleSystem::draw2D(Renderer2D& renderer, AssetCache<Texture>& textures)
             }
         }
         renderer.drawScreenGeometry(texture, vertices, indices, {}, std::nullopt, run.layer,
-                                    e.blend == ParticleEffect::Blend::Additive);
+                                    e.blend == ParticleEffect::Blend::Additive ? Blend2D::Add
+                                                                               : Blend2D::Alpha);
     };
     for (const auto& [bits, run] : m_runs) {
         drawRun(*run);

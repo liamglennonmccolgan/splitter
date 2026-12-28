@@ -529,7 +529,7 @@ TEST_CASE("3D particles are submitted in batches, 2D particles become screen tri
     flat.draw2D(r2, textures);
     r2.endFrame();
     REQUIRE(r2.commands().size() == 1);
-    CHECK(r2.commands()[0].additive);
+    CHECK(r2.commands()[0].blend == Blend2D::Add);
     REQUIRE(r2.geometry().size() == 1);
     CHECK(r2.geometry()[0].vertices.size() == 24);
     CHECK(r2.geometry()[0].indices.size() == 36);

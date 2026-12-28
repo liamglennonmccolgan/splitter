@@ -57,6 +57,56 @@ TEST_CASE("the mixer sums voices, applies volume, and drops finished sounds") {
     CHECK(mixer.play(nullptr) == 0);
 }
 
+TEST_CASE("sounds fade in, fade out, and play a set number of times") {
+    Mixer mixer;
+    constexpr std::size_t kFrames = 4800; // a tenth of a second
+    std::vector<float> out(kFrames * 2);
+    VoiceOptions options;
+    options.loop = true;
+    options.fadeIn = 0.1f;
+    const auto music = mixer.play(constantSound(100, 0.5f), options);
+    mixer.mix(out.data(), kFrames);
+    CHECK(out[0] < 0.01f);
+    CHECK(out[kFrames] == doctest::Approx(0.25f).epsilon(0.01)); // half way
+    mixer.mix(out.data(), kFrames);
+    CHECK(out[0] == doctest::Approx(0.5f).epsilon(0.01));
+    CHECK(out[2 * kFrames - 1] == doctest::Approx(0.5f));
+
+    mixer.stop(music, 0.1f);
+    CHECK(mixer.playing(music));
+    CHECK(mixer.voice(music)->stopping);
+    mixer.mix(out.data(), kFrames / 2);
+    mixer.stop(music, 10.0f); // the first fade goes on
+    mixer.mix(out.data(), kFrames);
+    CHECK(out[0] == doctest::Approx(0.25f).epsilon(0.01));
+    CHECK_FALSE(mixer.playing(music));
+
+    options.fadeIn = 0.0f;
+    options.bus = "effects";
+    REQUIRE(mixer.setBuses({{"effects", {}}}));
+    options.paused = true;
+    const auto paused = mixer.play(constantSound(100, 0.5f), options);
+    options.paused = false;
+    const auto heard = mixer.play(constantSound(100, 0.5f), options);
+    CHECK(mixer.stopBus("effects", 0.1f));
+    CHECK_FALSE(mixer.playing(paused));
+    CHECK(mixer.playing(heard));
+    mixer.stop(heard);
+    CHECK_FALSE(mixer.playing(heard));
+
+    VoiceOptions thrice;
+    thrice.repeat = 2;
+    const auto beep = mixer.play(constantSound(100, 0.5f), thrice);
+    mixer.mix(out.data(), 299);
+    CHECK(mixer.playing(beep));
+    mixer.mix(out.data(), 10);
+    CHECK(out[0] == doctest::Approx(0.5f));
+    CHECK(out[2] == 0.0f);
+    CHECK_FALSE(mixer.playing(beep));
+    thrice.repeat = -1;
+    CHECK(mixer.play(constantSound(100, 0.5f), thrice) == 0);
+}
+
 TEST_CASE("looping voices wrap around and loud mixes are clipped") {
     Mixer mixer;
     const auto loop = mixer.play(constantSound(2, 0.9f), 1.0f, true);

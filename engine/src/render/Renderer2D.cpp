@@ -15,6 +15,13 @@
 
 namespace splitter {
 
+namespace {
+void sortByLayer(std::vector<DrawCommand>& commands) {
+    std::stable_sort(commands.begin(), commands.end(),
+                     [](const DrawCommand& l, const DrawCommand& r) { return l.layer < r.layer; });
+}
+} // namespace
+
 Renderer2D::Renderer2D() = default;
 
 Renderer2D::~Renderer2D() {
@@ -103,6 +110,146 @@ std::optional<Texture> Renderer2D::createTexture(const unsigned char* rgba, int 
     SDL_SetTextureScaleMode(gpu, SDL_SCALEMODE_NEAREST);
     SDL_SetTextureBlendMode(gpu, SDL_BLENDMODE_BLEND);
     return Texture(width, height, gpu);
+}
+
+int Renderer2D::maxTextureSize() const {
+    constexpr int kUsual = 8192;
+    if (m_renderer == nullptr) {
+        return kUsual;
+    }
+    // Zero from renderers without a limit, such as the software one.
+    const auto size = SDL_GetNumberProperty(SDL_GetRendererProperties(m_renderer),
+                                            SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0);
+    return size > 0 ? static_cast<int>(size) : 16384;
+}
+
+bool Renderer2D::updateTexture(const Texture& texture, Rect area, const unsigned char* rgba,
+                               int pitch) const {
+    if (area.x < 0.0f || area.y < 0.0f || area.w < 1.0f || area.h < 1.0f ||
+        area.x + area.w > static_cast<float>(texture.width()) ||
+        area.y + area.h > static_cast<float>(texture.height()) ||
+        texture.format() != TextureFormat::Rgba8) {
+        log::error("updateTexture: the area is outside the texture, or it is compressed");
+        return false;
+    }
+    if (texture.gpu() == nullptr) {
+        return true;
+    }
+    const SDL_Rect rect{static_cast<int>(area.x), static_cast<int>(area.y),
+                        static_cast<int>(area.w), static_cast<int>(area.h)};
+    if (!SDL_UpdateTexture(texture.gpu(), &rect, rgba, pitch)) {
+        log::error("SDL_UpdateTexture failed: {}", SDL_GetError());
+        return false;
+    }
+    return true;
+}
+
+void Renderer2D::setTextureFilter(const Texture& texture, TextureFilter filter) const {
+    if (texture.gpu() != nullptr) {
+        SDL_SetTextureScaleMode(texture.gpu(), filter == TextureFilter::Linear
+                                                   ? SDL_SCALEMODE_LINEAR
+                                                   : SDL_SCALEMODE_NEAREST);
+    }
+}
+
+std::optional<Texture> Renderer2D::createTarget(int width, int height) const {
+    if (width < 1 || height < 1) {
+        return std::nullopt;
+    }
+    if (m_renderer == nullptr) {
+        return Texture(width, height, nullptr);
+    }
+    SDL_Texture* gpu = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_ABGR8888,
+                                         SDL_TEXTUREACCESS_TARGET, width, height);
+    if (gpu == nullptr) {
+        log::error("Cannot make a texture to draw into: {}", SDL_GetError());
+        return std::nullopt;
+    }
+    SDL_SetTextureScaleMode(gpu, SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureBlendMode(gpu, SDL_BLENDMODE_BLEND);
+    SDL_Texture* before = SDL_GetRenderTarget(m_renderer);
+    SDL_SetRenderTarget(m_renderer, gpu);
+    SDL_SetRenderDrawColor(m_renderer, 0, 0, 0, 0);
+    SDL_RenderClear(m_renderer);
+    SDL_SetRenderTarget(m_renderer, before);
+    return Texture(width, height, gpu);
+}
+
+bool Renderer2D::beginTarget(const Texture& target, std::optional<Color> clear,
+                             const CameraView& camera) {
+    if (m_target) {
+        log::error("beginTarget: end the other target first");
+        return false;
+    }
+    if (target.gpu() != nullptr) {
+        const auto access =
+            SDL_GetNumberProperty(SDL_GetTextureProperties(target.gpu()),
+                                  SDL_PROP_TEXTURE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STATIC);
+        if (access != SDL_TEXTUREACCESS_TARGET) {
+            log::error("beginTarget: only textures from createTarget() can be drawn into");
+            return false;
+        }
+    }
+    m_target.emplace(Suspended{target.gpu(), clear, m_camera, m_output, std::move(m_frame),
+                               std::move(m_geometry)});
+    m_frame.clear();
+    m_geometry.clear();
+    m_camera = camera;
+    m_output = {static_cast<float>(target.width()), static_cast<float>(target.height())};
+    return true;
+}
+
+void Renderer2D::endTarget() {
+    if (!m_target) {
+        return;
+    }
+    sortByLayer(m_frame);
+    if (m_renderer != nullptr && m_target->gpu != nullptr) {
+        SDL_SetRenderTarget(m_renderer, m_target->gpu);
+        if (const auto& clear = m_target->clear) {
+            SDL_SetRenderDrawColorFloat(m_renderer, clear->r, clear->g, clear->b, clear->a);
+            SDL_RenderClear(m_renderer);
+        }
+        drawCommands();
+        SDL_SetRenderTarget(m_renderer, nullptr);
+    }
+    m_lastTarget.swap(m_frame);
+    m_frame = std::move(m_target->frame);
+    m_geometry = std::move(m_target->geometry);
+    m_camera = m_target->camera;
+    m_output = m_target->output;
+    m_target.reset();
+}
+
+std::optional<ImageData> Renderer2D::readTarget(const Texture& target) const {
+    if (m_renderer == nullptr || target.gpu() == nullptr) {
+        return std::nullopt;
+    }
+    SDL_Texture* before = SDL_GetRenderTarget(m_renderer);
+    SDL_Surface* read = nullptr;
+    if (SDL_SetRenderTarget(m_renderer, target.gpu())) {
+        read = SDL_RenderReadPixels(m_renderer, nullptr);
+        SDL_SetRenderTarget(m_renderer, before);
+    }
+    SDL_Surface* rgba =
+        read != nullptr ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_ABGR8888) : nullptr;
+    SDL_DestroySurface(read);
+    if (rgba == nullptr) {
+        log::error("Cannot read a target: {}", SDL_GetError());
+        return std::nullopt;
+    }
+    ImageData image;
+    image.width = rgba->w;
+    image.height = rgba->h;
+    const auto row = static_cast<std::size_t>(rgba->w) * 4;
+    image.rgba.reserve(row * static_cast<std::size_t>(rgba->h));
+    for (int y = 0; y < rgba->h; ++y) {
+        const auto* from = static_cast<const std::uint8_t*>(rgba->pixels) +
+                           static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch);
+        image.rgba.insert(image.rgba.end(), from, from + row);
+    }
+    SDL_DestroySurface(rgba);
+    return image;
 }
 
 std::optional<Texture> Renderer2D::loadTexture(std::string_view bytes) const {
@@ -249,9 +396,15 @@ void Renderer2D::drawScreenImage(const Texture* texture, Rect source, Rect pixel
     m_frame.push_back(cmd);
 }
 
+void Renderer2D::draw(DrawCommand command) {
+    command.geometry = -1;
+    command.particles = -1;
+    m_frame.push_back(command);
+}
+
 void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
                                     std::span<const int> indices, Vec2 translation,
-                                    std::optional<Rect> clip, int layer, bool additive) {
+                                    std::optional<Rect> clip, int layer, Blend2D blend) {
     if (vertices.empty() || indices.empty()) {
         return;
     }
@@ -264,7 +417,7 @@ void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vert
     DrawCommand cmd;
     cmd.texture = texture;
     cmd.layer = layer;
-    cmd.additive = additive;
+    cmd.blend = blend;
     cmd.geometry = static_cast<int>(m_geometry.size());
     if (clip) {
         cmd.clipped = true;
@@ -286,7 +439,7 @@ void Renderer2D::drawParticles(const Texture* texture, ParticleBatch3D batch, in
     DrawCommand cmd;
     cmd.texture = texture;
     cmd.layer = layer;
-    cmd.additive = batch.additive;
+    cmd.blend = batch.additive ? Blend2D::Add : Blend2D::Alpha;
     cmd.particles = static_cast<int>(m_particleBatches.size());
     m_particleBatches.push_back(std::move(batch));
     m_frame.push_back(cmd);
@@ -297,8 +450,11 @@ std::vector<ParticleInstance> Renderer2D::readParticles(const ParticleStorage& s
 }
 
 void Renderer2D::endFrame() {
-    std::stable_sort(m_frame.begin(), m_frame.end(),
-                     [](const DrawCommand& l, const DrawCommand& r) { return l.layer < r.layer; });
+    if (m_target) {
+        log::error("endFrame: a target was left open");
+        endTarget();
+    }
+    sortByLayer(m_frame);
     submit();
     m_lastFrame.swap(m_frame);
     m_frame.clear();
@@ -309,6 +465,18 @@ void Renderer2D::endFrame() {
 
 namespace {
 
+SDL_BlendMode blendMode(Blend2D blend) {
+    switch (blend) {
+    case Blend2D::Add:
+        return SDL_BLENDMODE_ADD;
+    case Blend2D::Replace:
+        return SDL_BLENDMODE_NONE;
+    case Blend2D::Alpha:
+        break;
+    }
+    return SDL_BLENDMODE_BLEND;
+}
+
 void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry2D& mesh,
                   std::vector<SDL_Vertex>& vertices) {
     vertices.resize(mesh.vertices.size());
@@ -318,13 +486,8 @@ void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry
                                  {v.color.r, v.color.g, v.color.b, v.color.a},
                                  {v.uv.x, v.uv.y}};
     }
-    if (cmd.clipped) {
-        const SDL_Rect clip{static_cast<int>(cmd.clip.x), static_cast<int>(cmd.clip.y),
-                            static_cast<int>(cmd.clip.w), static_cast<int>(cmd.clip.h)};
-        SDL_SetRenderClipRect(renderer, &clip);
-    }
     SDL_Texture* gpu = cmd.texture != nullptr ? cmd.texture->gpu() : nullptr;
-    const SDL_BlendMode blend = cmd.additive ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND;
+    const SDL_BlendMode blend = blendMode(cmd.blend);
     if (gpu != nullptr) {
         SDL_SetTextureColorModFloat(gpu, 1.0f, 1.0f, 1.0f);
         SDL_SetTextureAlphaModFloat(gpu, 1.0f);
@@ -333,31 +496,42 @@ void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry
     SDL_SetRenderDrawBlendMode(renderer, blend);
     SDL_RenderGeometry(renderer, gpu, vertices.data(), static_cast<int>(vertices.size()),
                        mesh.indices.data(), static_cast<int>(mesh.indices.size()));
-    if (gpu != nullptr && cmd.additive) {
-        SDL_SetTextureBlendMode(gpu, SDL_BLENDMODE_BLEND);
-    }
-    if (cmd.clipped) {
-        SDL_SetRenderClipRect(renderer, nullptr);
-    }
 }
 
 } // namespace
 
 void Renderer2D::drawCommands() {
     const ProfileScope scope("2D commands");
-    if (m_particles) {
+    if (m_particles && !m_target) {
         m_particles->beginFrame();
     }
     std::vector<SDL_Vertex> vertices;
+    std::optional<Rect> clip; // as SDL has it now
+    const auto clipTo = [this, &clip](const DrawCommand& cmd) {
+        const std::optional<Rect> wanted = cmd.clipped ? std::optional(cmd.clip) : std::nullopt;
+        if (wanted == clip) {
+            return;
+        }
+        clip = wanted;
+        if (!clip) {
+            SDL_SetRenderClipRect(m_renderer, nullptr);
+            return;
+        }
+        const SDL_Rect rect{static_cast<int>(clip->x), static_cast<int>(clip->y),
+                            static_cast<int>(clip->w), static_cast<int>(clip->h)};
+        SDL_SetRenderClipRect(m_renderer, &rect);
+    };
     for (const DrawCommand& cmd : m_frame) {
         if (cmd.particles >= 0) {
-            if (m_particles) {
+            clipTo(DrawCommand{});
+            if (m_particles && !m_target) { // they are simulated once a frame, for the window
                 m_particles->draw(m_particleBatches[static_cast<std::size_t>(cmd.particles)],
                                   cmd.texture != nullptr ? cmd.texture->gpu() : nullptr, m_camera,
                                   m_output, m_timer.get());
             }
             continue;
         }
+        clipTo(cmd);
         if (cmd.geometry >= 0) {
             drawGeometry(m_renderer, cmd, m_geometry[static_cast<std::size_t>(cmd.geometry)],
                          vertices);
@@ -365,7 +539,7 @@ void Renderer2D::drawCommands() {
         }
         const SDL_FRect dst{cmd.dest.x, cmd.dest.y, cmd.dest.w, cmd.dest.h};
         if (cmd.texture == nullptr || cmd.texture->gpu() == nullptr) {
-            SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawBlendMode(m_renderer, blendMode(cmd.blend));
             SDL_SetRenderDrawColorFloat(m_renderer, cmd.color.r, cmd.color.g, cmd.color.b,
                                         cmd.color.a);
             if (cmd.outline) {
@@ -378,11 +552,20 @@ void Renderer2D::drawCommands() {
         SDL_Texture* gpu = cmd.texture->gpu();
         SDL_SetTextureColorModFloat(gpu, cmd.color.r, cmd.color.g, cmd.color.b);
         SDL_SetTextureAlphaModFloat(gpu, cmd.color.a);
+        SDL_SetTextureBlendMode(gpu, blendMode(cmd.blend));
         const SDL_FRect src{cmd.source.x, cmd.source.y, cmd.source.w, cmd.source.h};
         // World rotation is counter-clockwise with Y up; SDL wants clockwise degrees.
-        const double degrees = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
-        SDL_RenderTextureRotated(m_renderer, gpu, &src, &dst, degrees, nullptr,
-                                 cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+        // Rounded, because a quarter turn in float radians is not quite 90 degrees, and only
+        // exact quarter turns keep every pixel in the software renderer.
+        const double turn = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
+        const double degrees = std::round(turn * 1e4) / 1e4;
+        SDL_RenderTextureRotated(
+            m_renderer, gpu, &src, &dst, degrees, nullptr,
+            static_cast<SDL_FlipMode>((cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE) |
+                                      (cmd.flipY ? SDL_FLIP_VERTICAL : SDL_FLIP_NONE)));
+    }
+    if (clip) {
+        SDL_SetRenderClipRect(m_renderer, nullptr);
     }
 }
 

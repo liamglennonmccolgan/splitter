@@ -135,7 +135,7 @@ bool Mixer::Stream::load(Window& next, std::size_t cursor, bool loop) {
 Mixer::VoiceId Mixer::playStream(const std::string& path, const VoiceOptions& options) {
     auto stream = std::make_shared<Stream>();
     Stream::Window initial;
-    if (!stream->open(path) || !stream->load(initial, 0, options.loop))
+    if (!stream->open(path) || !stream->load(initial, 0, options.loop || options.repeat > 0))
         return 0;
     stream->pages = std::move(initial);
     Voice v{0, {}, options};
@@ -161,7 +161,7 @@ void Mixer::pumpStreams() {
         }
         ++it;
         const auto cursor = static_cast<std::size_t>(voice->cursor);
-        const bool loop = voice->options.loop;
+        const bool loop = voice->wraps();
         lock.unlock();
         Stream::Window next;
         const bool ok = stream->load(next, cursor, loop);

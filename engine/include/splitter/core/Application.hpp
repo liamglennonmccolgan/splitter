@@ -70,6 +70,24 @@ public:
     /// splitter::runApp from main() instead, so they also work in a browser.
     int run();
 
+    // --- Driving the loop yourself -------------------------------------------
+    // For programs that already have a main loop, or none: an older game that waits for a key
+    // deep inside a menu, a tool that draws only when something changed. Call start(), then
+    // frame() whenever there is something new to show and pumpEvents() to wait for the player,
+    // and finish() at the end. Not in a browser or on iOS, which call the game instead.
+
+    /// Opens the window and starts the game. False, after logging why, if it cannot.
+    bool start();
+    /// Handles events, advances the game by the time since the last frame, and draws. Waits for
+    /// the screen, if the game follows its rate. False once something asked to quit.
+    bool frame();
+    /// Handles the events that are there, without a frame. If there are none, waits for one for
+    /// up to `waitSeconds` (below zero: for as long as it takes) without using the processor.
+    /// True if there were any.
+    bool pumpEvents(double waitSeconds = 0.0);
+    /// Ends the game and closes the window. Returns a process exit code.
+    int finish();
+
     /// Asks the loop to stop at the end of the current frame.
     void requestQuit() { m_quitRequested = true; }
 
@@ -106,6 +124,14 @@ protected:
     /// Called once before the platform layer shuts down.
     virtual void onShutdown() {}
 
+    /// The player closed the window, or the system wants the app to end. Return false to go on,
+    /// for example to ask about unsaved work first and then call requestQuit().
+    virtual bool onQuitRequested() { return true; }
+
+    /// Called several times a second while pumpEvents() waits, for what must go on without
+    /// frames. The runtime keeps streamed music supplied here.
+    virtual void onWaiting() {}
+
     /// Called for every platform event before the loop handles quit requests.
     /// The runtime uses it to feed input; most games never override it.
     virtual void onPlatformEvent(const SDL_Event& /*event*/) {}
@@ -123,11 +149,6 @@ protected:
 private:
     bool initPlatform();
     void shutdownPlatform();
-    void pumpEvents();
-    /// One iteration of the main loop. Returns false once the game should stop.
-    bool runFrame();
-    /// Shuts the game and platform down after the last frame.
-    int finishRun();
 
     AppConfig m_config;
     SDL_Window* m_window = nullptr;

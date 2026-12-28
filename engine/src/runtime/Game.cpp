@@ -1641,6 +1641,10 @@ void Game::renderFrame() {
                 const ProfileScope particles("Particles");
                 m_particles->draw2D(renderer, *m_textures);
             }
+            {
+                const ProfileScope game("Game drawing");
+                onDraw(renderer);
+            }
             for (const UiRect& rect : m_uiRects) {
                 const float ui = uiScale();
                 const Rect pixels{rect.pixels.x * ui, rect.pixels.y * ui, rect.pixels.w * ui,
@@ -1714,6 +1718,10 @@ void Game::onShutdown() {
     m_renderer.setOverlay(nullptr);
     m_tools.clear();
     releaseDevices();
+}
+
+void Game::onWaiting() {
+    m_mixer.pumpStreams();
 }
 
 void Game::onPlatformEvent(const SDL_Event& event) {
