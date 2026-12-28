@@ -33,6 +33,19 @@ bool Game::handleProfilerKey(const SDL_Event& event) {
     return true;
 }
 
+void Game::countFingers(const SDL_Event& event) {
+    if (event.type == SDL_EVENT_FINGER_DOWN) {
+        if (m_fingers.insert(event.tfinger.fingerID).second && m_fingers.size() == 4 &&
+            !m_settings.profilerKey.empty()) {
+            showProfiler(!profilerVisible());
+        }
+    } else if (event.type == SDL_EVENT_FINGER_UP) {
+        m_fingers.erase(event.tfinger.fingerID);
+    } else if (event.type == SDL_EVENT_FINGER_CANCELED) {
+        m_fingers.clear();
+    }
+}
+
 void Game::endProfiledFrame() {
     m_profiler.nextFrame();
     m_renderer.setGpuTiming(m_profiler.enabled());

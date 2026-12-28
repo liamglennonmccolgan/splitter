@@ -144,9 +144,11 @@ bool Renderer3D::init(Renderer2D& output) {
     shutdown();
     m_output = &output;
     if (output.gpuDevice() != nullptr) {
-        m_backend = detail::createGpuBackend(output.gpuDevice(), false, output.sdlRenderer(), 0, 0);
+        m_backend = detail::createGpuBackend(output.gpuDevice(), false, output.sdlRenderer(), 0, 0,
+                                             m_quality);
         if (m_backend) {
             m_backendKind = Backend::Gpu;
+            m_backend->setLines(m_quality.lines);
         }
     }
     if (!m_backend && output.sdlRenderer() != nullptr) {
@@ -165,11 +167,12 @@ bool Renderer3D::initOffscreen(int width, int height) {
         log::info("No GPU device for off-screen rendering: {}", SDL_GetError());
         return false;
     }
-    m_backend = detail::createGpuBackend(device, true, nullptr, width, height);
+    m_backend = detail::createGpuBackend(device, true, nullptr, width, height, m_quality);
     if (!m_backend) {
         return false;
     }
     m_backendKind = Backend::Gpu;
+    m_backend->setLines(m_quality.lines);
     m_offscreenDevice = device;
     return true;
 }
@@ -360,6 +363,25 @@ Vec2 Renderer3D::outputSize() const {
         return m_backend->outputSize();
     }
     return m_output != nullptr ? m_output->outputSize() : m_offscreenSize;
+}
+
+void Renderer3D::setQuality(const Quality3D& quality) {
+    m_quality = quality;
+    if (m_backend) {
+        m_backend->setQuality(quality);
+        m_backend->setLines(quality.lines);
+    }
+}
+
+void Renderer3D::setLines(int lines) {
+    if (m_backend) {
+        const int most = m_quality.lines;
+        m_backend->setLines(lines <= 0 ? most : most <= 0 ? lines : std::min(lines, most));
+    }
+}
+
+Vec2 Renderer3D::sceneSize() const {
+    return m_backend ? m_backend->sceneSize() : outputSize();
 }
 
 void Renderer3D::beginFrame(const View3D& view) {
@@ -664,7 +686,7 @@ Mat4 Renderer3D::fitSunShadow() const {
     const Mat4 lightView = Mat4::lookAt({}, dir, up);
     Vec3 c = transformPoint(lightView, center);
     // Snap to whole shadow texels so shadows do not shimmer as the camera moves.
-    const float texel = 2.0f * radius / static_cast<float>(detail::kShadowMapSize);
+    const float texel = 2.0f * radius / static_cast<float>(m_quality.sunShadowSize);
     c.x = std::floor(c.x / texel) * texel;
     c.y = std::floor(c.y / texel) * texel;
     // Reach well toward the sun so tall casters outside the view still cast.

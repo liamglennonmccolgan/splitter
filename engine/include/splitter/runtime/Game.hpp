@@ -37,6 +37,8 @@ namespace splitter {
 ///       "input": "config/input.json",
 ///       "graphics": "3d",       (or "2d", with "gpu": true for GPU particles)
 ///       "hotReload": true,
+///       "quality": "high",       (how much work 3D may be: "high", "medium", "low", or settings;
+///       "phoneQuality": "low",    on phones the second one counts; see render/Quality3D.hpp)
 ///       "localization": {"folder": "locales", "source": "en"},   (these are the defaults)
 ///       "uiScale": "auto",       (how large HUDs and menus are; see Game::uiScale)
 ///       "profilerKey": "F3"      (shows the profiler; "" for no key, for example in a release)
@@ -61,6 +63,8 @@ struct GameSettings {
     enum class UiScaling : std::uint8_t { Auto, Fit, Fixed };
     UiScaling uiScaling = UiScaling::Auto;
     float uiScale = 1.0f;
+    /// What this device draws 3D with: "quality", or "phoneQuality" on phones and tablets.
+    Quality3D quality = defaultQuality();
     /// Watch asset files and reload them when they change on disk. Never on Android, where they
     /// are inside the app.
     bool hotReload = true;
@@ -77,8 +81,13 @@ struct GameSettings {
     /// Reads `<assetRoot>/game.json`. Returns nullopt and fills `error` on failure.
     static std::optional<GameSettings> load(const std::string& assetRoot,
                                             std::string* error = nullptr);
+    /// "low" on phones and tablets, and "high" elsewhere.
+    static Quality3D defaultQuality();
     /// An AppConfig with this game's title and window size.
     [[nodiscard]] AppConfig appConfig() const;
+
+private:
+    bool loadQuality(const std::string& text, std::string* error);
 };
 
 /// A ready-to-use game application: wires input, the ECS world, assets with
@@ -104,6 +113,8 @@ struct GameSettings {
 ///       (see "Localization" in docs/ARCHITECTURE.md)
 ///   profiler.show([on]), profiler.visible(), profiler.begin(name), profiler.finish(),
 ///   profiler.stats()   (see "Profiling" in docs/ARCHITECTURE.md)
+///   graphics.setQuality("low"), graphics.quality(), graphics.resolution() -> width, height
+///       (see "Quality" in docs/ARCHITECTURE.md)
 ///   ui.size() -> width, height                 (of the screen, in interface pixels, as are all
 ///       positions scripts see: input.mouse, ui.rect, camera.toScreen; see Game::uiScale)
 ///   ui.safeArea() -> x, y, width, height       (of the screen, without a phone's notch)
@@ -258,6 +269,9 @@ public:
     void showProfiler(bool show);
     [[nodiscard]] bool profilerVisible() const { return m_profilerOverlay != nullptr; }
 
+    /// How much work 3D pictures may be, for a graphics menu. The game does not remember it.
+    void setQuality(const Quality3D& quality);
+
     /// Replaces the world with a scene file and watches the file for changes.
     /// Takes effect at once outside a simulation step; scripts should use
     /// scene.load, which waits for the end of the step. On error the current
@@ -398,6 +412,10 @@ private:
     /// stays the player's own saves.
     [[nodiscard]] SaveStore settingsStore();
     void bindInputScripts();
+    void bindGraphicsScripts();
+    void startGraphics();
+    /// Lowers and raises the resolution of 3D, where the quality allows it.
+    void followFrameRate(double delta);
     void bindProfilerScripts();
     /// Finds the interface scale and the safe area for the screen as it is now.
     void updateScreen();
@@ -412,6 +430,8 @@ private:
     void tellScripts(std::string_view method);
     /// True if the event was the profiler's key.
     bool handleProfilerKey(const SDL_Event& event);
+    /// Four fingers at once are the profiler's key on a touch screen.
+    void countFingers(const SDL_Event& event);
     /// Ends the measured frame, and collects what the GPU has finished.
     void endProfiledFrame();
     void renderFrame();
@@ -459,6 +479,10 @@ private:
     std::unique_ptr<ScriptEngine> m_scripts;
 
     Profiler m_profiler;
+    ResolutionGovernor m_governor;
+    int m_shorterSide = 0; ///< of the screen, that m_governor was started for
+    /// Fingers on the screen, to count them.
+    std::set<std::uint64_t> m_fingers;
     std::unique_ptr<ProfilerOverlay> m_profilerOverlay; ///< exists while shown
     std::vector<std::unique_ptr<GameTool>> m_tools;
     std::optional<CameraView> m_viewOverride;

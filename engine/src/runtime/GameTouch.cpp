@@ -132,6 +132,7 @@ void Game::tellScripts(std::string_view method) {
 }
 
 void Game::onSuspend() {
+    m_fingers.clear();
     m_touch->cancel();
     m_input.releaseAll();
     tellScripts("onSuspend");

@@ -96,6 +96,8 @@ public:
     void setGpuTiming(bool on);
     /// The passes of every frame the GPU finished since the last call.
     [[nodiscard]] std::vector<std::vector<GpuPassTime>> takeGpuTimes();
+    /// How long the last frame waited for the screen, or for the GPU if that was behind.
+    [[nodiscard]] double presentSeconds() const { return m_presentSeconds; }
     /// For engine modules: nullptr unless timing.
     [[nodiscard]] detail::GpuTimer* gpuTimer() const { return m_timer.get(); }
 
@@ -193,6 +195,7 @@ private:
     CameraView m_camera;
     Vec2 m_output{1280.0f, 720.0f};
     float m_uiScale = 1.0f;
+    double m_presentSeconds = 0.0;
     std::optional<Rect> m_safeArea;
     std::unique_ptr<detail::ParticleLayers2D> m_particles;
     bool m_particlesTried = false;

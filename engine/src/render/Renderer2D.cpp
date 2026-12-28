@@ -429,7 +429,9 @@ void Renderer2D::submit() {
     {
         // Here the frame waits for the screen (vsync), or for the GPU if that is behind.
         const ProfileScope scope("Present and wait", true);
+        const std::uint64_t before = SDL_GetTicksNS();
         SDL_RenderPresent(m_renderer);
+        m_presentSeconds = static_cast<double>(SDL_GetTicksNS() - before) * 1e-9;
     }
     if (m_timer) {
         // SDL's renderer submits its work by itself, with the wait for the window's next image.

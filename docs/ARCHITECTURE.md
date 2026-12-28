@@ -122,7 +122,11 @@ Press F3 in any game, or start it with `--profile`, to see where the time goes.
   (`frameMs`, `cpuMs`, `gpuMs`, and the rows in `cpu` and `gpu`), `profiler.show([on])`
   shows it, and `profiler.visible()` tells whether it is shown.
 - `"profilerKey"` in `game.json` picks another key, or none with `""`, for example for
-  a release. The game does not see the key.
+  a release. The game does not see the key. On a touch screen, touching it with four fingers
+  at once does the same, and `""` turns that off too.
+- In 3D games the first line ends with the size that 3D is drawn at (see *Quality* under
+  [3D rendering](#3d-rendering)) and what draws it. "software" on a phone means that Vulkan
+  could not be used.
 
 **GPU times are measured from outside.** SDL's GPU API has no timestamp queries (as of
 3.4) and does not hand out the native device, so nothing can ask the GPU itself how long
@@ -604,7 +608,7 @@ the FPS sample's tile maps.
   `SpotLight`s per frame (the nearest to the camera). Spot lights shine along
   the entity's forward axis with a soft edge between `innerAngle` and
   `outerAngle`. Any of them can cast shadows: point and spot lights share a
-  2048x2048 atlas of 16 tiles (`Renderer3D::kShadowAtlasTiles`), one per spot
+  atlas of 16 tiles (2048x2048 in high quality) (`Renderer3D::kShadowAtlasTiles`), one per spot
   light and six per point light (a cube, one perspective view per face),
   handed out nearest light first; lights past the budget still light, without
   shadows. Lookups use a normal offset and 3x3 PCF.
@@ -638,6 +642,25 @@ the FPS sample's tile maps.
     (liquids, soft particles, collisions of particles on the GPU) reads
     `sampledDepth()`: with multisampling that is the ambient occlusion prepass, plus
     whatever ambient occlusion leaves out, drawn only when somebody asks.
+- *Quality* (`render/Quality3D.hpp`) caps what scenes ask for, so that one scene suits a
+  desktop and a phone. `"quality"` in `game.json` is for computers ("high" by default) and
+  `"phoneQuality"` for phones and tablets ("low"). Each is "high", "medium", "low", or an object
+  with a `preset` and any `Quality3D` fields, such as `{"preset": "low", "lines": 900}`.
+  `--quality NAME` tries a preset. For a graphics menu, Lua has `graphics.setQuality(name or
+  table)`, `graphics.quality()`, and `graphics.resolution()`; the game has to remember the choice.
+  - `lines` is how many pixels 3D gets along the shorter side of the screen. The picture is
+    stretched to the screen, under 2D, text, and UI at full resolution. Everything games see
+    (`outputSize`, picking, `camera.toScreen`) stays in the screen's pixels.
+  - With `minLines`, `ResolutionGovernor` follows the frame rate between the two. It looks at how
+    long frames take and how much of that the CPU waits, not at GPU times, because on phones those
+    include the wait for the screen's next image. When the CPU is what is slow, it leaves the
+    resolution alone. It tries more lines after some good seconds, and doubles that time (up to two
+    minutes) whenever a try fails.
+  - "Low" leaves out what makes phones' GPUs, which draw in tiles, write the whole picture to memory
+    and read it back in the middle of a frame: multisampling together with liquids or soft
+    particles, and the depth prepass. It also lights the scene in 32 bits per pixel
+    (`compactColor`), uses smaller shadow maps with fewer lookups, and gives liquids no mirrored
+    scene and fewer ripples.
 - The software backend (and so the web build) applies exposure and tone
   mapping per vertex, lights with spot cones and sky light, and fills the
   background with the sky's color; it draws no shadows, sky image, bloom,
@@ -1629,7 +1652,7 @@ each frame from a smooth field around its particles. Liquids are drawn after
 everything opaque: the scene's color and distance are copied, and the liquid's shader
 bends, tints, and dims what is behind it, marches the same copy for reflections (then
 falls back on the sky), and adds ripples that move with the current and foam where it
-is shallow or fast. Games without liquids skip the copy. Water out of sight is not
+is shallow or fast. Games without liquids skip the copy. Liquid out of sight is not
 meshed at all, unless it is opaque and could cast a shadow into view. With the camera
 inside a liquid, fog of its color fills the view. The software renderer (and so the
 web) blends an even color instead. 2D games get a filled section with a lighter edge.
@@ -1761,7 +1784,8 @@ product flavor (`platformer`, `fps`, `crpg`, `rts`) with its own app id
   API on Vulkan, falling back to the software path on devices without it. SDL asks for
   features that many phones lack (clip distances, depth clamping, indirect first instance,
   anisotropic filtering), so `render/GpuDevice.cpp` tries again without them. The
-  environment variable `SPLITTER_GPU_MINIMAL=1` does so on a desktop.
+  environment variable `SPLITTER_GPU_MINIMAL=1` does so on a desktop. Phones draw 3D in "low"
+  quality unless `game.json` says otherwise (see *Quality* under [3D rendering](#3d-rendering)).
 - **Screen**: games run full screen in landscape, with the interface fitted to it (see
   [Interface pixels](#interface-pixels)).
 - **Input**: see [Touch screens](#touch-screens). Gamepads and keyboards work as on desktop.

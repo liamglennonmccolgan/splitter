@@ -112,6 +112,10 @@ when they pass locally. Nothing reruns on main after a merge.
   `FluidSource`s and `FluidDrain`s to fill and empty them. Floating comes from a
   body's mass. React in `onFluidEnter`/`onFluidExit`, ask with `fluid.at`. Don't fake
   water with see-through planes, triggers, or upward forces.
+- What a 3D scene asks for is capped by `Quality3D` (`"quality"` and `"phoneQuality"` in
+  `game.json`), and phones use "low". A costly new effect gets a cheaper form or an off switch
+  there. Try it with `--quality low`. Ending and resuming the scene's render pass is what costs
+  phones most.
 - New systems and slow steps get a `ProfileScope` (`core/Profiler.hpp`), and new render
   passes a `passDone` in `GpuBackend3D.cpp`, so that the profiler shows them.
 - Code that runs per particle, bone, agent, or draw goes in `engine/optimized/CMakeLists.txt`,

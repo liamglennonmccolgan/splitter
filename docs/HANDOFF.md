@@ -20,11 +20,14 @@ gaps to the implementer's discretion.
    [Localization](ARCHITECTURE.md#localization)): done.
 7. Android, then iOS. Android: done. Touch controls, an interface that scales to the screen, notches, the Back
    button, leaving and coming back, and signed releases; see [Android](ARCHITECTURE.md#android) and
-   [Touch screens](ARCHITECTURE.md#touch-screens). Only emulators have run it: looks and speed on a
-   real phone are unmeasured.
+   [Touch screens](ARCHITECTURE.md#touch-screens). Liam ran the FPS room on a Motorola Edge (2024):
+   it worked, but slowly, most of all with liquids in view. Phones now draw 3D in "low" quality with a
+   resolution that follows the frame rate (see *Quality* under
+   [3D rendering](ARCHITECTURE.md#3d-rendering)), which Liam found substantially better on that phone
+   (no frame times were recorded).
    iOS: done. The same samples as apps for iPhone and iPad, from an Xcode project that CMake makes;
-   see [iOS](ARCHITECTURE.md#ios). The touch, scaling, and suspend code is Android's. Only a simulator
-   has run it: looks and speed on a real iPhone, sound, and controllers are untried.
+   see [iOS](ARCHITECTURE.md#ios). The touch, scaling, suspend, and quality code is Android's. Only a
+   simulator has run it: looks and speed on a real iPhone, sound, and controllers are untried.
 
 That completes step 8. There is no step 9 yet: ask Liam what comes next.
 

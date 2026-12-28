@@ -88,6 +88,9 @@ std::optional<GameSettings> GameSettings::load(const std::string& assetRoot, std
     }
     settings.use3D = graphics == "3d";
     settings.useGpu = d.value("gpu", settings.useGpu);
+    if (!settings.loadQuality(*text, error)) {
+        return std::nullopt;
+    }
     settings.hotReload = d.value("hotReload", settings.hotReload);
     if (detail::kPhone) {
         settings.hotReload = false; // nothing can change the files inside the app
@@ -269,6 +272,7 @@ bool Game::onStart() {
                     }});
     startLocalization();
     if (m_settings.use3D) {
+        startGraphics();
         m_renderer3D.init(m_renderer);
         m_renderAssets3D = std::make_unique<RenderAssets3D>(m_renderer3D, m_assets);
         m_renderer.setUnderlay([this] { m_renderer3D.render(); });
@@ -748,6 +752,7 @@ void Game::bindEngineScripts() {
                     [this](ScriptCall& call) { call.push(static_cast<double>(m_timeScale)); });
     bindInputScripts();
     bindLocalizationScripts();
+    bindGraphicsScripts();
     bindProfilerScripts();
 }
 
@@ -1537,6 +1542,7 @@ void Game::onUpdate(double delta) {
     m_wallTime += delta;
     m_touch->update(m_world, m_wallTime);
     updateScreen();
+    followFrameRate(delta);
     renderFrame();
     endProfiledFrame();
 }
@@ -1605,7 +1611,8 @@ void Game::renderFrame() {
                 const ProfileScope overlay("Profiler");
                 // Below the line the editor writes at the top of its scene view.
                 m_profilerOverlay->draw(m_profiler, *m_text, m_tools.empty() ? 8.0f : 30.0f,
-                                        m_renderer.gpuDevice() != nullptr);
+                                        m_renderer.gpuDevice() != nullptr,
+                                        m_renderAssets3D ? &m_renderer3D : nullptr);
             }
         },
         m_viewOverride ? &*m_viewOverride : nullptr);
@@ -1653,6 +1660,7 @@ void Game::onPlatformEvent(const SDL_Event& event) {
     if (handleProfilerKey(event)) {
         return;
     }
+    countFingers(event);
     SDL_Event copy = event;
     for (const auto& tool : m_tools) {
         if (tool->onEvent(*this, copy)) {
