@@ -555,7 +555,10 @@ void Renderer2D::drawCommands() {
         SDL_SetTextureBlendMode(gpu, blendMode(cmd.blend));
         const SDL_FRect src{cmd.source.x, cmd.source.y, cmd.source.w, cmd.source.h};
         // World rotation is counter-clockwise with Y up; SDL wants clockwise degrees.
-        const double degrees = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
+        // Rounded, because a quarter turn in float radians is not quite 90 degrees, and only
+        // exact quarter turns keep every pixel in the software renderer.
+        const double turn = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
+        const double degrees = std::round(turn * 1e4) / 1e4;
         SDL_RenderTextureRotated(
             m_renderer, gpu, &src, &dst, degrees, nullptr,
             static_cast<SDL_FlipMode>((cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE) |

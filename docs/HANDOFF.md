@@ -206,6 +206,10 @@ The original Cataclysm asked for more, now also in the engine: a loop that the p
 updates in `Renderer2D`, images that are clipped, mirrored upright, filtered, or overwrite what is
 below, `maxTextureSize`, and sounds that fade and repeat.
 
+Its own test suite runs against the port: all 2,423 test cases pass (without its `starting_items` and hidden
+ones). They found that Splitter turned 2D pictures by almost 90 degrees instead of 90, which smeared them in the software
+renderer; fixed.
+
 Against the same build on SDL's own renderer (Release, software OpenGL, cloud machine), the pictures are
 the same pixel for pixel, moving the view takes about 5% more processor time, waiting for the
 player 20% more (2.1 seconds of every 10 instead of 1.7), and memory 7% more (1.94 GB instead of 1.82).

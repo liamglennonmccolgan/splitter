@@ -139,4 +139,20 @@ TEST_CASE("a target keeps its picture, and draws clip, blend, flip, and turn") {
     CHECK(at(*image, 0, 3) == kGreen);
     CHECK(at(*image, 8, 3) == kClear);
     CHECK(at(*image, 11, 3) == kGreen);
+
+    // A quarter turn, clockwise: the left column becomes the top row, to the pixel.
+    REQUIRE(renderer.updateTexture(*texture, {0.0f, 1.0f, 1.0f, 1.0f}, texel.data(), 4));
+    REQUIRE(renderer.beginTarget(*target, Color{0.0f, 0.0f, 0.0f, 0.0f}));
+    DrawCommand turned;
+    turned.texture = &*texture;
+    turned.source = {0.0f, 0.0f, 2.0f, 1.0f};
+    turned.dest = {0.0f, 0.0f, 2.0f, 2.0f};
+    turned.rotation = -1.57079633f;
+    renderer.draw(turned);
+    renderer.endTarget();
+    image = renderer.readTarget(*target);
+    CHECK(at(*image, 0, 0) == kGreen);
+    CHECK(at(*image, 1, 0) == kGreen);
+    CHECK(at(*image, 0, 1) == kClear);
+    CHECK(at(*image, 1, 1) == kClear);
 }
