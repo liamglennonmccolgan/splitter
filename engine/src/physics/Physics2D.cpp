@@ -36,6 +36,7 @@ void registerPhysics2DComponents(ComponentRegistry& registry) {
         .field("motion", &RigidBody2D::motion)
         .field("mass", &RigidBody2D::mass)
         .field("velocity", &RigidBody2D::velocity)
+        .field("angularVelocity", &RigidBody2D::angularVelocity)
         .field("linearDamping", &RigidBody2D::linearDamping)
         .field("angularDamping", &RigidBody2D::angularDamping)
         .field("gravityScale", &RigidBody2D::gravityScale)
@@ -205,6 +206,7 @@ struct BodyRecord : Owner {
     Vec2 position;
     float rotation = 0.0f;
     Vec2 velocity;
+    float angularVelocity = 0.0f;
     /// A kinematic body that moves, and so has a velocity to take away when it stops.
     bool moving = false;
     bool seen = false;
@@ -431,6 +433,7 @@ struct PhysicsWorld2D::Impl {
         def.userData = &record;
         if (rb != nullptr && key.motion != b2_staticBody) {
             def.linearVelocity = toB2(rb->velocity);
+            def.angularVelocity = rb->angularVelocity;
         }
         record.entity = e;
         record.id = b2CreateBody(handle, &def);
@@ -449,6 +452,7 @@ struct PhysicsWorld2D::Impl {
         record.position = t.position;
         record.rotation = t.rotation;
         record.velocity = rb != nullptr ? rb->velocity : Vec2{};
+        record.angularVelocity = rb != nullptr ? rb->angularVelocity : 0.0f;
         return true;
     }
 
@@ -521,6 +525,10 @@ struct PhysicsWorld2D::Impl {
             if (record.key.motion == b2_dynamicBody && rb != nullptr &&
                 !(rb->velocity == record.velocity)) {
                 b2Body_SetLinearVelocity(record.id, toB2(rb->velocity));
+            }
+            if (record.key.motion == b2_dynamicBody && rb != nullptr &&
+                rb->angularVelocity != record.angularVelocity) {
+                b2Body_SetAngularVelocity(record.id, rb->angularVelocity);
             }
             record.position = t.position;
             record.rotation = t.rotation;
@@ -766,9 +774,11 @@ struct PhysicsWorld2D::Impl {
                 t.rotation = b2Rot_GetAngle(xf.q);
             }
             rb.velocity = fromB2(b2Body_GetLinearVelocity(record.id));
+            rb.angularVelocity = b2Body_GetAngularVelocity(record.id);
             record.position = t.position;
             record.rotation = t.rotation;
             record.velocity = rb.velocity;
+            record.angularVelocity = rb.angularVelocity;
         });
     }
 

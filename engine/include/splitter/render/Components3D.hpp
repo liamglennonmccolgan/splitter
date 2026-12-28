@@ -14,7 +14,9 @@ struct Transform3D;
 /// Draws a mesh at the entity's Transform3D.
 struct MeshRenderer {
     /// A built-in shape ("cube", "plane", "sphere", "cylinder", "capsule",
-    /// "cone"; each about 1 m across) or a model file ("models/tree.glb").
+    /// "cone"; each about 1 m across) or a model file ("models/tree.glb"). A name after
+    /// "#" draws only that node of the file and what hangs from it, with the node's own
+    /// origin at the entity ("models/truck.glb#wheel-front-left"), so that parts can move.
     std::string mesh = "cube";
     /// Optional PNG that replaces the model's own texture.
     std::string texture;

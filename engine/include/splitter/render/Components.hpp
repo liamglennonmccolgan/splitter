@@ -2,6 +2,7 @@
 
 #include "splitter/core/Math.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,30 @@ struct Tilemap {
     std::string solid;
     std::vector<std::string> rows;
     int layer = -10;
+};
+
+/// Many pictures from one texture, drawn in one go: a map whose tiles overlap, turn, or are lit
+/// one by one, a crowd, bullets, a deck of cards. A Tilemap is simpler for a plain grid, and a
+/// Sprite each for things with behavior of their own.
+///
+/// `sprites` has kSpriteValues numbers for each, drawn in this order:
+///
+///     x, y,                  its center, in world units from the entity
+///     left, top, wide, high, its part of the texture in pixels (negative wide: mirrored)
+///     turn,                  counter-clockwise, in radians
+///     tint                   which of `tints` to multiply it by, from 1; 0 for none
+///
+/// Scripts replace the whole list: `world.set(e, "SpriteBatch", {sprites = list})`.
+struct SpriteBatch {
+    static constexpr std::size_t kSpriteValues = 8;
+
+    std::string texture;
+    /// How many of the texture's pixels are one world unit.
+    float pixelsPerUnit = 16.0f;
+    std::vector<float> sprites;
+    /// Colors, as four numbers each (red, green, blue, alpha, 0 to 1).
+    std::vector<float> tints;
+    int layer = 0;
 };
 
 /// Makes the entity a 2D camera. The first camera found is used.
@@ -96,7 +121,7 @@ struct ScreenText {
     int layer = 1000;
 };
 
-/// Registers Sprite, Tilemap, Camera2D, Text, and ScreenText for scenes and scripts.
+/// Registers Sprite, SpriteBatch, Tilemap, Camera2D, Text, and ScreenText for scenes and scripts.
 void registerRenderComponents(ComponentRegistry& registry);
 
 /// Tile index at (column, row), or -1 for empty or out of range.

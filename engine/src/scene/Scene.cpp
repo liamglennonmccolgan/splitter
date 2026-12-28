@@ -59,9 +59,13 @@ Value writeField(const FieldInfo& field, void* c) {
         return vec3(field.get<Vec3>(c));
     case FieldType::Rotation: {
         const Vec3 e = toEuler(field.get<Quat>(c));
-        return Value{{"x", json::cleanFloat(cleanDegrees(e.x))},
-                     {"y", json::cleanFloat(cleanDegrees(e.y))},
-                     {"z", json::cleanFloat(cleanDegrees(e.z))}};
+        const auto degrees = [](float radians) {
+            // Half a turn is the same either way around. Without choosing one, rounding makes a
+            // saved scene alternate between 180 and -180.
+            const float value = cleanDegrees(radians);
+            return json::cleanFloat(value == -180.0f ? 180.0f : value);
+        };
+        return Value{{"x", degrees(e.x)}, {"y", degrees(e.y)}, {"z", degrees(e.z)}};
     }
     case FieldType::Color: {
         const auto& col = field.get<Color>(c);

@@ -1,0 +1,62 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "import_starter_kit.py"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "track-straight"
+    }
+  ],
+  "meshes": [
+    {
+      "name": "track-straight",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0
+          }
+        }
+      ]
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "data:application/octet-stream;base64,zcycQAAAQEAAAKBAzcycQAAAQEAAAKDAMzOTQAAAQEAAAKDAMzOTQAAAQEAAAKDAMzOTQAAAQEAAAKBAzcycQAAAQEAAAKBAAACQQAAAAAAAAKBAAACgQAAAAAAAAKBAzcycQAAAQEAAAKBAzcycQAAAQEAAAKBAMzOTQAAAQEAAAKBAAACQQAAAAAAAAKBAMzOTQAAAQEAAAKDAAACQQAAAAAAAAKDAAACQQAAAAAAAAKBAAACQQAAAAAAAAKBAMzOTQAAAQEAAAKBAMzOTQAAAQEAAAKDAAACgQAAAAAAAAKDAAACQQAAAAAAAAKDAMzOTQAAAQEAAAKDAMzOTQAAAQEAAAKDAzcycQAAAQEAAAKDAAACgQAAAAAAAAKDAAACgQAAAAAAAAKDAzcycQAAAQEAAAKDAzcycQAAAQEAAAKBAzcycQAAAQEAAAKBAAACgQAAAAAAAAKBAAACgQAAAAAAAAKDAMzOTwAAAQEAAAKBAMzOTwAAAQEAAAKDAzcycwAAAQEAAAKDAzcycwAAAQEAAAKDAzcycwAAAQEAAAKBAMzOTwAAAQEAAAKBAAACgwAAAAAAAAKBAAACQwAAAAAAAAKBAMzOTwAAAQEAAAKBAMzOTwAAAQEAAAKBAzcycwAAAQEAAAKBAAACgwAAAAAAAAKBAzcycwAAAQEAAAKDAAACgwAAAAAAAAKDAAACgwAAAAAAAAKBAAACgwAAAAAAAAKBAzcycwAAAQEAAAKBAzcycwAAAQEAAAKDAAACQwAAAAAAAAKDAAACgwAAAAAAAAKDAzcycwAAAQEAAAKDAzcycwAAAQEAAAKDAMzOTwAAAQEAAAKDAAACQwAAAAAAAAKDAAACQwAAAAAAAAKDAMzOTwAAAQEAAAKDAMzOTwAAAQEAAAKBAMzOTwAAAQEAAAKBAAACQwAAAAAAAAKBAAACQwAAAAAAAAKDA",
+      "byteLength": 720
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 720
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 60,
+      "type": "VEC3",
+      "min": [
+        -5.0,
+        0.0,
+        -5.0
+      ],
+      "max": [
+        5.0,
+        3.0,
+        5.0
+      ]
+    }
+  ]
+}

@@ -1,7 +1,10 @@
 # Third-party notices
 
 Splitter's own code, sample games, and sample assets (sprites, tiles, sounds,
-music, scenes, scripts) are under the MIT license in [`LICENSE`](LICENSE).
+music, scenes, scripts) are under the MIT license in [`LICENSE`](LICENSE). The racing sample is
+ported from [Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing), copyright (c)
+2023 Kenney: its code is MIT ([`apps/racing/LICENSE-starter-kit.txt`](apps/racing/LICENSE-starter-kit.txt)),
+and its models, sprites, and sounds are CC0.
 
 The libraries below are not stored in this repository. CMake downloads them at
 the pinned versions in `cmake/Dependencies.cmake`, and each download keeps its

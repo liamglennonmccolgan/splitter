@@ -1,0 +1,4 @@
+splitter_add_game(splitter_player main.cpp)
+target_link_libraries(splitter_player PRIVATE Splitter::Engine)
+splitter_set_warnings(splitter_player)
+splitter_enable_editor(splitter_player)

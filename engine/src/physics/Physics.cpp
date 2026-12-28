@@ -67,6 +67,7 @@ void registerPhysicsComponents(ComponentRegistry& registry) {
         .field("motion", &RigidBody::motion)
         .field("mass", &RigidBody::mass)
         .field("velocity", &RigidBody::velocity)
+        .field("angularVelocity", &RigidBody::angularVelocity)
         .field("linearDamping", &RigidBody::linearDamping)
         .field("angularDamping", &RigidBody::angularDamping)
         .field("gravityScale", &RigidBody::gravityScale)
@@ -292,6 +293,7 @@ struct BodyRecord {
     Vec3 position;
     Quat rotation;
     Vec3 velocity;
+    Vec3 angularVelocity;
     std::vector<TileShape> tiles;
     /// The ground a terrain's tiles were made from (sharing its samples), and its hole mask.
     std::optional<TerrainData> ground;
@@ -754,6 +756,7 @@ struct PhysicsWorld::Impl {
         }
         if (motion != JPH::EMotionType::Static && rb != nullptr) {
             settings.mLinearVelocity = toJolt(rb->velocity);
+            settings.mAngularVelocity = toJolt(rb->angularVelocity);
         }
         if (motion == JPH::EMotionType::Dynamic) {
             settings.mMotionQuality = JPH::EMotionQuality::LinearCast; // fast bullets, crates
@@ -772,6 +775,7 @@ struct PhysicsWorld::Impl {
         record.position = t.position;
         record.rotation = t.rotation;
         record.velocity = rb != nullptr ? rb->velocity : Vec3{};
+        record.angularVelocity = rb != nullptr ? rb->angularVelocity : Vec3{};
         return true;
     }
 
@@ -875,6 +879,10 @@ struct PhysicsWorld::Impl {
             if (motion == JPH::EMotionType::Dynamic && rb != nullptr &&
                 !(rb->velocity == record.velocity)) {
                 bi.SetLinearVelocity(record.id, toJolt(rb->velocity));
+            }
+            if (motion == JPH::EMotionType::Dynamic && rb != nullptr &&
+                !(rb->angularVelocity == record.angularVelocity)) {
+                bi.SetAngularVelocity(record.id, toJolt(rb->angularVelocity));
             }
             record.position = t.position;
             record.rotation = t.rotation;
@@ -1042,9 +1050,11 @@ struct PhysicsWorld::Impl {
             t.position = fromJolt(position);
             t.rotation = fromJolt(rotation);
             rb.velocity = fromJolt(bi.GetLinearVelocity(record.id));
+            rb.angularVelocity = fromJolt(bi.GetAngularVelocity(record.id));
             record.position = t.position;
             record.rotation = t.rotation;
             record.velocity = rb.velocity;
+            record.angularVelocity = rb.angularVelocity;
         });
     }
 

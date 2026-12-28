@@ -115,9 +115,10 @@ public:
     void push(Vec3 value);
     void push(Quat value);
     /// Pushes JSON text as Lua values (objects and arrays become tables).
-    /// Pushes nil if the text is not valid JSON. For text that already exists,
-    /// such as a file: to return new values, pushTable() and pushList() are far faster.
-    void pushJson(std::string_view json);
+    /// Pushes nil, fills `error`, and returns false if the text is not valid JSON. For text that
+    /// already exists, such as a file: to return new values, pushTable() and pushList() are far
+    /// faster.
+    bool pushJson(std::string_view json, std::string* error = nullptr);
     /// An array of entities.
     void push(const std::vector<Entity>& entities);
     /// A list of {x, y} or {x, y, z} tables (paths, polygons).
@@ -205,7 +206,8 @@ using NativeFunction = std::function<void(ScriptCall&)>;
 /// - `input`: down, pressed, released, axis, mouse, mouseDelta, wheel
 /// - `log(...)` and `print(...)` write to the engine log
 /// - `require("scripts/util.lua")` loads another script from the assets folder
-/// - `math3d`: euler, toEuler, rotate, lookAt, forward (vectors are {x, y, z}
+/// - `math3d`: euler, toEuler, rotate, lookAt, forward, multiply (b first, then a), inverse,
+///   slerp, axisAngle, between (turns one direction to another) (vectors are {x, y, z}
 ///   tables, rotations are quaternions {x, y, z, w}, angles are radians)
 /// Games and modules add more with bind(), e.g. `audio.play`.
 /// Scripts reload automatically when their files change, keeping each

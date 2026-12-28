@@ -477,14 +477,15 @@ std::string ScriptCall::json(int index) {
     return json::write(value);
 }
 
-void ScriptCall::pushJson(std::string_view text) {
-    const auto value = json::parse(text);
+bool ScriptCall::pushJson(std::string_view text, std::string* error) {
+    const auto value = json::parse(text, error);
     if (value) {
         pushJsonValue(m_state, *value);
     } else {
         lua_pushnil(m_state);
     }
     ++m_results;
+    return value.has_value();
 }
 
 void ScriptCall::push(Vec2 value) {
@@ -792,6 +793,41 @@ void ScriptEngine::bindMath() {
         const Vec3 to = call.vec3(2);
         if (!call.failed()) {
             call.push(Quat::lookRotation(to - from));
+        }
+    });
+    bind("math3d", "multiply", [](ScriptCall& call) {
+        const Quat a = call.quat(1);
+        const Quat b = call.quat(2);
+        if (!call.failed()) {
+            call.push(a * b);
+        }
+    });
+    bind("math3d", "inverse", [](ScriptCall& call) {
+        const Quat q = call.quat(1);
+        if (!call.failed()) {
+            call.push(conjugate(q));
+        }
+    });
+    bind("math3d", "slerp", [](ScriptCall& call) {
+        const Quat a = call.quat(1);
+        const Quat b = call.quat(2);
+        const auto t = static_cast<float>(call.number(3));
+        if (!call.failed()) {
+            call.push(slerp(a, b, t));
+        }
+    });
+    bind("math3d", "axisAngle", [](ScriptCall& call) {
+        const Vec3 axis = call.vec3(1);
+        const auto angle = static_cast<float>(call.number(2));
+        if (!call.failed()) {
+            call.push(Quat::axisAngle(axis, angle));
+        }
+    });
+    bind("math3d", "between", [](ScriptCall& call) {
+        const Vec3 from = call.vec3(1);
+        const Vec3 to = call.vec3(2);
+        if (!call.failed()) {
+            call.push(Quat::between(from, to));
         }
     });
 }

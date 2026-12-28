@@ -73,6 +73,18 @@ TEST_CASE("bad scenes are rejected without touching the world") {
     CHECK(world.size() == 1);
 }
 
+TEST_CASE("a half turn is saved the same way every time") {
+    World world;
+    std::string text = R"({"entities": [{"Transform3D": {"rotation": {"x": 0, "y": -180, "z": 0}}},
+                                        {"Transform3D": {"rotation": {"x": 0, "y": 180, "z": 0}}}]})";
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(scene::load(world, text));
+        text = scene::save(world);
+        CHECK(text.find("-180") == std::string::npos);
+        CHECK(text.find("180.0") != std::string::npos);
+    }
+}
+
 TEST_CASE("3D transforms save rotations as Euler degrees and round-trip byte for byte") {
     constexpr const char* scene3d = R"({
   "entities": [

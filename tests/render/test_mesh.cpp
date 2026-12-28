@@ -135,3 +135,39 @@ TEST_CASE("glTF files load with external buffers, node transforms, and materials
     auto noFiles = [](std::string_view) -> std::optional<std::string> { return std::nullopt; };
     CHECK_FALSE(loadGltf(files.at("models/tri.gltf"), "models/tri.gltf", noFiles).has_value());
 }
+
+TEST_CASE("one node of a model is a model of its own, around the node's origin") {
+    CHECK(splitModelPath("models/truck.glb").file == "models/truck.glb");
+    CHECK(splitModelPath("models/truck.glb").node.empty());
+    CHECK(splitModelPath("models/truck.glb#wheel").file == "models/truck.glb");
+    CHECK(splitModelPath("models/truck.glb#wheel").node == "wheel");
+
+    // A cart 5 m along, with a wheel on it 2 m up and a hubcap 1 m out from that.
+    auto files = triangleFiles();
+    std::string gltf = files.at("models/tri.gltf");
+    const std::string nodes = R"([{"mesh": 0, "translation": [0, 2, 0]}])";
+    gltf.replace(gltf.find(nodes), nodes.size(), R"([
+        {"name": "cart", "mesh": 0, "translation": [5, 0, 0], "children": [1]},
+        {"name": "wheel", "mesh": 0, "translation": [0, 2, 0], "children": [2]},
+        {"name": "hubcap", "mesh": 0, "translation": [0, 0, 1]}])");
+    auto reader = [&](std::string_view path) -> std::optional<std::string> {
+        const auto it = files.find(std::string(path));
+        return it == files.end() ? std::nullopt : std::optional<std::string>(it->second);
+    };
+    std::string error;
+    const auto model = loadGltf(gltf, "models/tri.gltf", reader, &error);
+    REQUIRE_MESSAGE(model.has_value(), error);
+    REQUIRE(model->parts.size() == 3);
+
+    const auto wheel = modelNode(*model, "wheel", &error);
+    REQUIRE_MESSAGE(wheel.has_value(), error);
+    CHECK(wheel->parts.size() == 2); // with the hubcap, without the cart
+    CHECK(wheel->bounds.min.x == doctest::Approx(0.0f));
+    CHECK(wheel->bounds.min.y == doctest::Approx(0.0f));
+    CHECK(wheel->bounds.max.y == doctest::Approx(1.0f));
+    CHECK(wheel->bounds.max.z == doctest::Approx(1.0f));
+    CHECK(wheel->parts[0].color == Color{1.0f, 0.0f, 0.0f, 1.0f});
+
+    CHECK_FALSE(modelNode(*model, "door", &error).has_value());
+    CHECK(error.find("hubcap") != std::string::npos); // says what there is
+}

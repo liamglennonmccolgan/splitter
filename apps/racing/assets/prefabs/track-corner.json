@@ -1,0 +1,19 @@
+{
+  "name": "track-corner",
+  "Transform3D": {
+    "scale": {
+      "x": 0.75,
+      "y": 0.75,
+      "z": 0.75
+    }
+  },
+  "MeshRenderer": {
+    "mesh": "models/track-corner.glb"
+  },
+  "Collider": {
+    "shape": "mesh",
+    "mesh": "models/track-corner-solid.gltf",
+    "friction": 5.0,
+    "restitution": 0.1
+  }
+}

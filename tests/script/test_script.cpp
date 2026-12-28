@@ -138,6 +138,20 @@ TEST_CASE("scripts read and write 3D transforms and use math3d") {
         assert(math.abs(yaw - math.pi / 2) < 1e-5 and math.abs(pitch) < 1e-5)
         local look = math3d.lookAt({x = 0, y = 0, z = 0}, {x = 0, y = 0, z = 5})
         assert(math3d.forward(look).z > 0.99)
+
+        local function near(a, b) return math.abs(a - b) < 0.001 end
+        local half = math3d.axisAngle({x = 0, y = 2, z = 0}, math.pi / 4)
+        local whole = math3d.multiply(half, half)
+        assert(near(math3d.forward(whole).x, f.x) and near(math3d.forward(whole).z, f.z))
+        local none = math3d.multiply(whole, math3d.inverse(whole))
+        assert(near(math.abs(none.w), 1))
+        local mid = math3d.slerp({x = 0, y = 0, z = 0, w = 1}, whole, 0.5)
+        assert(near(math3d.forward(mid).x, math3d.forward(half).x))
+        for _, to in ipairs({{x = 1, y = 0, z = 0}, {x = 0, y = -3, z = 0}, {x = 0.1, y = 1, z = 0}}) do
+          local v = math3d.rotate(math3d.between({x = 0, y = 1, z = 0}, to), {x = 0, y = 1, z = 0})
+          local size = math.sqrt(to.x * to.x + to.y * to.y + to.z * to.z)
+          assert(near(v.x, to.x / size) and near(v.y, to.y / size) and near(v.z, to.z / size))
+        end
         world.set(e, "Transform3D", {position = {y = 3}, rotation = q})
     )"));
     const auto* t = f.world.get<Transform3D>(box);

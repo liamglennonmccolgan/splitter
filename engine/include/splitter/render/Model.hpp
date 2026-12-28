@@ -155,4 +155,20 @@ using ModelFileReader = std::function<std::optional<std::string>(std::string_vie
 std::optional<ModelData> loadGltf(std::string_view bytes, std::string_view assetPath,
                                   const ModelFileReader& readFile, std::string* error = nullptr);
 
+/// A model's name as data files write it: a file, and optionally one node in it
+/// ("models/truck.glb#wheel-front-left").
+struct ModelPath {
+    std::string_view file;
+    /// Empty for the whole file.
+    std::string_view node;
+};
+ModelPath splitModelPath(std::string_view name);
+
+/// One node of a model with everything below it, as a model of its own whose origin is the
+/// node's: a wheel, a turret, a door, or one prop from a file full of them. It is still, with
+/// no rig. Nodes with skinned meshes have no shape of their own, so they are left out.
+/// Returns nullopt and fills `error` if there is no such node or nothing to draw in it.
+std::optional<ModelData> modelNode(const ModelData& model, std::string_view node,
+                                   std::string* error = nullptr);
+
 } // namespace splitter

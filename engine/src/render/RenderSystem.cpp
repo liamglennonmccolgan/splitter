@@ -56,6 +56,38 @@ void drawTilemap(Renderer2D& renderer, const Tilemap& map, Vec2 origin, const Te
     }
 }
 
+void drawBatch(Renderer2D& renderer, const SpriteBatch& batch, const Transform2D& t,
+               const Texture* texture) {
+    if (batch.pixelsPerUnit <= 0.0f) {
+        return;
+    }
+    const float unit = 1.0f / batch.pixelsPerUnit;
+    const float cosine = std::cos(t.rotation);
+    const float sine = std::sin(t.rotation);
+    const Rect view = renderer.visibleWorld();
+    const std::size_t count = batch.sprites.size() / SpriteBatch::kSpriteValues;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float* s = batch.sprites.data() + i * SpriteBatch::kSpriteValues;
+        const Vec2 local{s[0] * t.scale.x, s[1] * t.scale.y};
+        const Vec2 at{t.position.x + local.x * cosine - local.y * sine,
+                      t.position.y + local.x * sine + local.y * cosine};
+        const Vec2 size{std::abs(s[4]) * unit * t.scale.x, s[5] * unit * t.scale.y};
+        const float reach = (std::abs(size.x) + std::abs(size.y)) * 0.5f; // whichever way it turns
+        if (at.x + reach < view.x || at.x - reach > view.x + view.w || at.y + reach < view.y ||
+            at.y - reach > view.y + view.h) {
+            continue;
+        }
+        Color color;
+        const auto tint = static_cast<std::size_t>(std::max(s[7], 0.0f));
+        if (tint > 0 && tint * 4 <= batch.tints.size()) {
+            const float* c = batch.tints.data() + (tint - 1) * 4;
+            color = {c[0], c[1], c[2], c[3]};
+        }
+        renderer.drawQuad(texture, {s[2], s[3], std::abs(s[4]), s[5]}, at, size, {0.5f, 0.5f},
+                          t.rotation + s[6], color, s[4] < 0.0f, batch.layer);
+    }
+}
+
 /// Records sprites, tilemaps, and what `overlay` adds.
 void collect2D(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
                const std::function<void(Renderer2D&)>& overlay) {
@@ -63,6 +95,11 @@ void collect2D(World& world, Renderer2D& renderer, AssetCache<Texture>& textures
     world.each<Tilemap, Transform2D>([&](Entity, Tilemap& map, Transform2D& t) {
         const Texture* tileset = map.tileset.empty() ? nullptr : textures.get(map.tileset);
         drawTilemap(renderer, map, t.position, tileset);
+    });
+
+    world.each<SpriteBatch, Transform2D>([&](Entity e, SpriteBatch& batch, Transform2D& now) {
+        const Texture* texture = batch.texture.empty() ? nullptr : textures.get(batch.texture);
+        drawBatch(renderer, batch, blended(world, e, now, alpha), texture);
     });
 
     world.each<Sprite, Transform2D>([&](Entity e, Sprite& sprite, Transform2D& now) {
