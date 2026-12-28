@@ -1,5 +1,6 @@
 #include "runtime/ProfilerOverlay.hpp"
 
+#include "splitter/render/Renderer3D.hpp"
 #include "splitter/render/Text.hpp"
 
 #include <algorithm>
@@ -133,7 +134,7 @@ void ProfilerOverlay::putTable(std::string_view title, const std::vector<Profile
 }
 
 void ProfilerOverlay::refresh(const Profiler& profiler, Vec2 screen, TextRenderer& text, float top,
-                              bool hasGpu) {
+                              bool hasGpu, const Renderer3D* scene) {
     ProfileReport report = profiler.report();
     for (auto* rows : {&report.cpu, &report.gpu}) {
         std::erase_if(*rows, [](const ProfileRow& row) { return row.worst < kSmallest; });
@@ -148,6 +149,10 @@ void ProfilerOverlay::refresh(const Profiler& profiler, Vec2 screen, TextRendere
         } else if (!hasGpu) {
             summary += "    GPU not measured";
         }
+    }
+    if (scene != nullptr) {
+        const Vec2 size = scene->sceneSize();
+        summary += std::format("    3D {:.0f}x{:.0f} {}", size.x, size.y, scene->backendName());
     }
 
     // Larger on large screens, and smaller if the longer table would not fit.
@@ -205,7 +210,8 @@ void ProfilerOverlay::drawGraph(const Profiler& profiler, Renderer2D& renderer) 
                                 kLayer);
 }
 
-void ProfilerOverlay::draw(const Profiler& profiler, TextRenderer& text, float top, bool hasGpu) {
+void ProfilerOverlay::draw(const Profiler& profiler, TextRenderer& text, float top, bool hasGpu,
+                           const Renderer3D* scene) {
     Renderer2D& renderer = text.renderer();
     const Vec2 screen = renderer.outputSize();
     const auto now = std::chrono::steady_clock::now();
@@ -215,7 +221,7 @@ void ProfilerOverlay::draw(const Profiler& profiler, TextRenderer& text, float t
         m_ready = !profiler.history().empty();
         m_refreshed = now;
         m_screen = screen;
-        refresh(profiler, screen, text, top, hasGpu);
+        refresh(profiler, screen, text, top, hasGpu, scene);
     }
     renderer.drawScreenRect(m_panel, kPanel, kLayer);
     drawGraph(profiler, renderer);

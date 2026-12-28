@@ -69,6 +69,7 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
             renderer.updateMesh(built.mesh, built.spare);
         }
     };
+    const Frustum frustum = Frustum::fromMatrix(renderer.viewProjection());
     for (const Entity e : world.query<Fluid>()) {
         const LiquidSurface* look = lookOf(world, e);
         const ParticleFluid* particles = fluids.particles(e);
@@ -78,6 +79,18 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
         blend(*particles, alpha);
         Built& built = m_built[e.toBits()];
         built.seen = true;
+        if (look->clarity > 0.0f) { // else it casts a shadow, perhaps into view
+            Aabb box;
+            for (const Vec3 p : m_positions) {
+                box.add(p);
+            }
+            const float around = 2.0f * particles->settings().spacing;
+            box.min = box.min - Vec3{around, around, around};
+            box.max = box.max + Vec3{around, around, around};
+            if (m_positions.empty() || !frustum.intersects(box)) {
+                continue;
+            }
+        }
         if (built.positions != m_positions || built.detail != look->detail) {
             {
                 const ProfileScope profile("Particles to surface");
@@ -90,7 +103,6 @@ void FluidScene::draw3D(World& world, const FluidSystem& fluids, Renderer3D& ren
         }
         draw(built, *look, false);
     }
-    const Frustum frustum = Frustum::fromMatrix(renderer.viewProjection());
     for (const Entity e : world.query<Water>()) {
         const LiquidSurface* look = lookOf(world, e);
         const WaterBody* water = fluids.water(e);

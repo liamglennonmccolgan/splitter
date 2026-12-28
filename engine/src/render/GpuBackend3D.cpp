@@ -25,6 +25,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <unordered_map>
+#include <utility>
 
 namespace splitter::detail {
 
@@ -63,8 +64,6 @@ static_assert(sizeof(SkinWeights) == 24, "skin layout must match mesh_skinned.ve
 
 constexpr std::size_t kMaxShadowViews =
     static_cast<std::size_t>(Renderer3D::kShadowAtlasTiles * Renderer3D::kShadowAtlasTiles);
-constexpr std::uint32_t kAtlasSize =
-    static_cast<std::uint32_t>(Renderer3D::kShadowAtlasTiles * Renderer3D::kShadowTileSize);
 
 /// Vertex uniforms (morph.glsl `Morph`), std140.
 struct MorphUniforms {
@@ -155,8 +154,9 @@ struct SceneDepthUniforms {
 };
 
 constexpr SDL_GPUTextureFormat kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-/// The scene is lit into this, then tone mapped into kColorFormat.
+/// The scene is lit into this (see Quality3D::compactColor), then tone mapped into kColorFormat.
 constexpr SDL_GPUTextureFormat kHdrFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+constexpr SDL_GPUTextureFormat kCompactFormat = SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT;
 /// How far opaque things are, for liquids.
 constexpr SDL_GPUTextureFormat kDistanceFormat = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
 /// Bloom halves the image this many times at most.
@@ -224,8 +224,8 @@ struct GpuMesh {
 class GpuBackend final : public Backend3D {
 public:
     GpuBackend(SDL_GPUDevice* device, bool ownsDevice, SDL_Renderer* presentTo, int width,
-               int height)
-        : m_device(device), m_ownsDevice(ownsDevice), m_present(presentTo),
+               int height, const Quality3D& quality)
+        : m_quality(quality), m_device(device), m_ownsDevice(ownsDevice), m_present(presentTo),
           m_width(static_cast<std::uint32_t>(std::max(width, 1))),
           m_height(static_cast<std::uint32_t>(std::max(height, 1))) {}
 
@@ -286,6 +286,12 @@ public:
             log::error("GPU has no usable depth format");
             return false;
         }
+        if (m_quality.compactColor &&
+            SDL_GPUTextureSupportsFormat(m_device, kCompactFormat, SDL_GPU_TEXTURETYPE_2D,
+                                         SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+                                             SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
+            m_sceneFormat = kCompactFormat;
+        }
         if (!createPipelines() || !createSamplers()) {
             return false;
         }
@@ -294,22 +300,33 @@ public:
         // A normal map that changes nothing.
         const TextureData flat{TextureFormat::Rgba8, 1, 1, {{128, 128, 255, 255}}};
         m_flatNormal = uploadGpuTexture(m_device, flat);
-        m_shadowMap = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, detail::kShadowMapSize,
-                                    detail::kShadowMapSize);
-        m_shadowAtlas = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, kAtlasSize, kAtlasSize);
         EnvironmentData black;
         black.levels.push_back(SkyImage{1, 1, {0.0f, 0.0f, 0.0f}});
         m_blackEnvironment = uploadEnvironment(black).texture;
-        if (m_white == nullptr || m_flatNormal == nullptr || m_shadowMap == nullptr ||
-            m_shadowAtlas == nullptr || m_blackEnvironment == nullptr) {
-            return false;
+        return m_white != nullptr && m_flatNormal != nullptr && m_blackEnvironment != nullptr &&
+               createShadowMaps();
+    }
+
+    void setQuality(const Quality3D& quality) override {
+        const bool resized = quality.sunShadowSize != m_quality.sunShadowSize ||
+                             quality.lightShadowSize != m_quality.lightShadowSize;
+        const Quality3D before = std::exchange(m_quality, quality);
+        if (resized && !createShadowMaps()) {
+            m_quality.sunShadowSize = before.sunShadowSize;
+            m_quality.lightShadowSize = before.lightShadowSize;
         }
-        // Clear the shadow maps once, so they are valid to sample before the first shadow pass.
-        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
-        clearDepth(cmd, m_shadowMap);
-        clearDepth(cmd, m_shadowAtlas);
-        SDL_SubmitGPUCommandBuffer(cmd);
-        return true;
+    }
+
+    void setLines(int lines) override { m_lines = lines; }
+
+    [[nodiscard]] Vec2 sceneSize() const override {
+        const Vec2 size = outputSize();
+        const float shorter = std::min(size.x, size.y);
+        const auto lines = static_cast<float>(m_lines);
+        if (m_lines <= 0 || lines >= shorter) {
+            return size;
+        }
+        return {std::round(size.x * lines / shorter), std::round(size.y * lines / shorter)};
     }
 
     [[nodiscard]] std::string name() const override { return SDL_GetGPUDeviceDriver(m_device); }
@@ -554,10 +571,11 @@ public:
     }
 
     void render(const Frame3D& frame, GpuTimer* timer) override {
-        const Vec2 size = outputSize();
+        const Vec2 size = sceneSize();
         const auto width = static_cast<std::uint32_t>(size.x);
         const auto height = static_cast<std::uint32_t>(size.y);
-        const SDL_GPUSampleCount samples = usableSamples(frame.view.post.msaa);
+        const SDL_GPUSampleCount samples =
+            usableSamples(std::min(frame.view.post.msaa, m_quality.msaa));
         if (!ensureTargets(width, height, samples)) {
             if (samples == SDL_GPU_SAMPLECOUNT_1) {
                 return;
@@ -596,7 +614,8 @@ public:
             cmd = passDone(cmd, "Point and spot shadows");
         }
         const PostProcess3D& post = frame.view.post;
-        const bool ao = post.ambientOcclusion > 0.0f && renderOcclusion(cmd, frame, offsets);
+        const bool ao = m_quality.ambientOcclusion && post.ambientOcclusion > 0.0f &&
+                        renderOcclusion(cmd, frame, offsets);
         if (ao) {
             cmd = passDone(cmd, "Ambient occlusion");
         }
@@ -624,6 +643,10 @@ public:
         }
 
         if (m_present != nullptr && m_presentTexture != nullptr) {
+            const Vec2 output = outputSize();
+            const bool exact = size.x == output.x && size.y == output.y;
+            SDL_SetTextureScaleMode(m_presentTexture,
+                                    exact ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
             SDL_RenderTexture(m_present, m_presentTexture, nullptr, nullptr);
         }
     }
@@ -860,7 +883,7 @@ private:
         }
         const VertexLayout layout = layoutOf(kind, false);
         SDL_GPUColorTargetDescription color{};
-        color.format = kHdrFormat;
+        color.format = m_sceneFormat;
         SDL_GPUGraphicsPipelineCreateInfo info{};
         aimAtScene(info, color, samples);
         info.vertex_shader = vertex;
@@ -901,9 +924,9 @@ private:
             set.meshes[kind] = createMeshPipelines(static_cast<Kind>(kind), samples);
         }
         set.liquid = createLiquidPipeline(samples);
-        set.sky =
-            fullscreenPipeline(m_fullscreenVertex, m_skyFragment, kHdrFormat, false, true, samples);
-        set.particles.create(m_device, m_particleVertex, m_particleFragment, kHdrFormat,
+        set.sky = fullscreenPipeline(m_fullscreenVertex, m_skyFragment, m_sceneFormat, false, true,
+                                     samples);
+        set.particles.create(m_device, m_particleVertex, m_particleFragment, m_sceneFormat,
                              m_depthFormat, samples);
         if (!set.complete()) {
             log::error("Cannot make the scene pipelines: {}", SDL_GetError());
@@ -923,7 +946,7 @@ private:
                                              {4, SDL_GPU_SAMPLECOUNT_4},
                                              {2, SDL_GPU_SAMPLECOUNT_2}}) {
             if (wanted < count || samples > m_mostSamples ||
-                !SDL_GPUTextureSupportsSampleCount(m_device, kHdrFormat, samples) ||
+                !SDL_GPUTextureSupportsSampleCount(m_device, m_sceneFormat, samples) ||
                 !SDL_GPUTextureSupportsSampleCount(m_device, m_depthFormat, samples)) {
                 continue;
             }
@@ -1050,7 +1073,7 @@ private:
         }
         const VertexLayout layout = layoutOf(Kind::Rigid, false);
         SDL_GPUColorTargetDescription color{};
-        color.format = kHdrFormat;
+        color.format = m_sceneFormat;
         SDL_GPUGraphicsPipelineCreateInfo info{};
         aimAtScene(info, color, samples);
         info.vertex_shader = vertex;
@@ -1078,8 +1101,8 @@ private:
         m_sceneDepth = fullscreenPipeline(vertex, sceneDepth, kDistanceFormat, false, false);
         m_ssao = fullscreenPipeline(vertex, ssao, kColorFormat, false, false);
         m_aoBlur = fullscreenPipeline(vertex, aoBlur, kColorFormat, false, false);
-        m_bloomDown = fullscreenPipeline(vertex, down, kHdrFormat, false, false);
-        m_bloomUp = fullscreenPipeline(vertex, up, kHdrFormat, true, false);
+        m_bloomDown = fullscreenPipeline(vertex, down, m_sceneFormat, false, false);
+        m_bloomUp = fullscreenPipeline(vertex, up, m_sceneFormat, true, false);
         m_post = fullscreenPipeline(vertex, post, kColorFormat, false, false);
         m_fxaa = fullscreenPipeline(vertex, fxaa, kColorFormat, false, false);
         for (SDL_GPUShader* sh : {ssao, aoBlur, down, up, post, fxaa, sceneDepth}) {
@@ -1301,8 +1324,8 @@ private:
         const bool multisampled = samples != SDL_GPU_SAMPLECOUNT_1;
         m_color = createTexture(kColorFormat, w, h);
         m_depth = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, w, h, samples);
-        m_hdr = createTexture(kHdrFormat, w, h);
-        m_multisampled = multisampled ? createTexture(kHdrFormat, w, h, samples) : nullptr;
+        m_hdr = createTexture(m_sceneFormat, w, h);
+        m_multisampled = multisampled ? createTexture(m_sceneFormat, w, h, samples) : nullptr;
         m_ldr = createTexture(kColorFormat, w, h);
         m_prepassDepth = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, w, h);
         const std::uint32_t halfW = std::max((w + 1) / 2, 1u);
@@ -1313,7 +1336,7 @@ private:
         std::uint32_t bw = halfW;
         std::uint32_t bh = halfH;
         while (m_bloom.size() < kMaxBloomLevels && (m_bloom.empty() || (bw >= 8 && bh >= 8))) {
-            m_bloom.push_back(createTexture(kHdrFormat, bw, bh));
+            m_bloom.push_back(createTexture(m_sceneFormat, bw, bh));
             m_bloomSizes.resize(m_bloom.size());
             m_bloomSizes.back() = {bw, bh};
             bw = std::max(bw / 2, 1u);
@@ -1346,7 +1369,6 @@ private:
                 return false;
             }
             SDL_SetTextureBlendMode(m_presentTexture, SDL_BLENDMODE_NONE);
-            SDL_SetTextureScaleMode(m_presentTexture, SDL_SCALEMODE_NEAREST);
         }
         return true;
     }
@@ -1780,6 +1802,35 @@ private:
         SDL_DrawGPUIndexedPrimitives(pass, mesh.indexCount, count, 0, 0, 0);
     }
 
+    [[nodiscard]] std::uint32_t atlasSize() const {
+        return static_cast<std::uint32_t>(Renderer3D::kShadowAtlasTiles *
+                                          m_quality.lightShadowSize);
+    }
+
+    /// (Re)creates them at the sizes in m_quality. False, with the old ones kept, if there is no
+    /// memory for them.
+    bool createShadowMaps() {
+        const auto side = static_cast<std::uint32_t>(m_quality.sunShadowSize);
+        SDL_GPUTexture* sun = createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, side, side);
+        SDL_GPUTexture* atlas =
+            createTexture(SDL_GPU_TEXTUREFORMAT_INVALID, atlasSize(), atlasSize());
+        if (sun == nullptr || atlas == nullptr) {
+            releaseIf(sun);
+            releaseIf(atlas);
+            return false;
+        }
+        releaseIf(m_shadowMap);
+        releaseIf(m_shadowAtlas);
+        m_shadowMap = sun;
+        m_shadowAtlas = atlas;
+        // Cleared once, so they are valid to sample before the first shadow pass.
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device);
+        clearDepth(cmd, m_shadowMap);
+        clearDepth(cmd, m_shadowAtlas);
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return true;
+    }
+
     void clearDepth(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture) {
         SDL_GPUDepthStencilTargetInfo depth{};
         depth.texture = texture;
@@ -1825,7 +1876,7 @@ private:
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &depth);
         SDL_GPUGraphicsPipeline* bound = nullptr;
         std::size_t index = frame.batches.size() + frame.shadowBatches.size();
-        const auto tile = static_cast<float>(Renderer3D::kShadowTileSize);
+        const auto tile = static_cast<float>(m_quality.lightShadowSize);
         for (const ShadowView3D& view : frame.localShadows) {
             const SDL_GPUViewport viewport{
                 static_cast<float>(view.tile % Renderer3D::kShadowAtlasTiles) * tile,
@@ -1988,7 +2039,7 @@ private:
         const bool liquids =
             std::ranges::any_of(frame.batches, [](const Batch3D& b) { return b.liquid(); }) &&
             ensureSceneCopy(true);
-        const bool soft = softParticles(frame) && ensureSceneCopy(false);
+        const bool soft = m_quality.softParticles && softParticles(frame) && ensureSceneCopy(false);
         const bool keepDepth = needsDepth(frame);
         // Particles need a pass of their own to read what is behind them, or to be timed.
         const bool splitParticles = soft || (m_timed && !frame.particles.empty());
@@ -2152,7 +2203,7 @@ private:
     /// Room for how far everything is, and (`withColor`) for a copy of the picture.
     bool ensureSceneCopy(bool withColor) {
         if (withColor && m_sceneColor == nullptr) {
-            m_sceneColor = createTexture(kHdrFormat, m_targetWidth, m_targetHeight);
+            m_sceneColor = createTexture(m_sceneFormat, m_targetWidth, m_targetHeight);
         }
         if (m_sceneDistance == nullptr) {
             m_sceneDistance = createTexture(kDistanceFormat, m_targetWidth, m_targetHeight);
@@ -2181,15 +2232,16 @@ private:
                                        1.0f / static_cast<float>(m_targetHeight), 0.0f, 0.0f}});
     }
 
-    static void pushLiquid(SDL_GPUCommandBuffer* cmd, const Frame3D& frame, const Liquid3D& look) {
+    void pushLiquid(SDL_GPUCommandBuffer* cmd, const Frame3D& frame, const Liquid3D& look) const {
         const Mat4& view = frame.view.view;
-        const LiquidUniforms u{frame.view.projection * view,
-                               frame.lightViewProjection,
-                               // The bottom row of a perspective matrix takes w from the depth.
-                               {-view.at(2, 0), -view.at(2, 1), -view.at(2, 2),
-                                frame.view.projection.at(3, 3) > 0.5f ? 1.0f : 0.0f},
-                               {look.clarity, look.refraction, look.ripples, look.time},
-                               {look.shoreFoam, look.foam, 0.0f, 0.0f}};
+        const LiquidUniforms u{
+            frame.view.projection * view,
+            frame.lightViewProjection,
+            // The bottom row of a perspective matrix takes w from the depth.
+            {-view.at(2, 0), -view.at(2, 1), -view.at(2, 2),
+             frame.view.projection.at(3, 3) > 0.5f ? 1.0f : 0.0f},
+            {look.clarity, look.refraction, look.ripples, look.time},
+            {look.shoreFoam, look.foam, m_quality.detailedLiquids ? 1.0f : 0.0f, 0.0f}};
         SDL_PushGPUFragmentUniformData(cmd, 1, &u, sizeof(u));
     }
 
@@ -2208,7 +2260,7 @@ private:
         return static_cast<float>(count);
     }
 
-    static LightingUniforms lightingFor(const Frame3D& frame, bool shadows) {
+    [[nodiscard]] LightingUniforms lightingFor(const Frame3D& frame, bool shadows) const {
         LightingUniforms u{};
         const SunLight& sun = frame.sun;
         u.sunDirection = {sun.direction.x, sun.direction.y, sun.direction.z, shadows ? 1.0f : 0.0f};
@@ -2221,8 +2273,9 @@ private:
         const Color& f = frame.view.fogColor;
         u.fog = {f.r, f.g, f.b, frame.view.fogDensity};
         u.cameraPosition = {frame.view.eye.x, frame.view.eye.y, frame.view.eye.z, 1.0f};
-        u.shadowParams = {1.0f / static_cast<float>(detail::kShadowMapSize), 0.0008f,
-                          1.0f / static_cast<float>(kAtlasSize), 0.0f};
+        u.shadowParams = {1.0f / static_cast<float>(m_quality.sunShadowSize), 0.0008f,
+                          1.0f / static_cast<float>(atlasSize()),
+                          m_quality.smoothShadows ? 0.0f : 1.0f};
         const auto hemisphere = hemisphereIrradiance(a);
         for (std::size_t i = 0; i < 9; ++i) {
             u.irradiance[i] = {hemisphere[i].x, hemisphere[i].y, hemisphere[i].z, 0.0f};
@@ -2250,6 +2303,9 @@ private:
         return u;
     }
 
+    Quality3D m_quality;
+    int m_lines = 0; ///< most along the shorter side of the picture; 0 for all
+    SDL_GPUTextureFormat m_sceneFormat = kHdrFormat;
     SDL_GPUDevice* m_device;
     bool m_ownsDevice;
     SDL_Renderer* m_present;
@@ -2341,8 +2397,10 @@ private:
 } // namespace
 
 std::unique_ptr<Backend3D> createGpuBackend(SDL_GPUDevice* device, bool ownsDevice,
-                                            SDL_Renderer* presentTo, int width, int height) {
-    auto backend = std::make_unique<GpuBackend>(device, ownsDevice, presentTo, width, height);
+                                            SDL_Renderer* presentTo, int width, int height,
+                                            const Quality3D& quality) {
+    auto backend =
+        std::make_unique<GpuBackend>(device, ownsDevice, presentTo, width, height, quality);
     if (!backend->init()) {
         log::warn("GPU 3D backend unavailable; falling back");
         return nullptr; // the destructor releases what init created (and the device, if owned)

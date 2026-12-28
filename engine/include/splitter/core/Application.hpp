@@ -34,6 +34,10 @@ struct AppConfig {
     /// Language to start in ("fr"), rather than the player's own (see Game::saveLanguage).
     std::string language;
 
+    /// How much work 3D pictures may be: "high", "medium", or "low" (see render/Quality3D.hpp).
+    /// Empty for what the game's settings say.
+    std::string quality;
+
     /// Try a game's touch controls on a computer: they show, and the mouse is a finger.
     bool touch = false;
 
@@ -48,7 +52,7 @@ struct AppConfig {
 };
 
 /// Parses common engine flags (--headless, --frames N, --screenshot FILE, --profile,
-/// --language CODE, --touch) into `config`.
+/// --language CODE, --quality NAME, --touch) into `config`.
 /// Unknown arguments are ignored so games can add their own.
 void parseCommandLine(int argc, char** argv, AppConfig& config);
 

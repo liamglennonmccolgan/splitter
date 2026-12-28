@@ -36,6 +36,11 @@ public:
                                  std::shared_ptr<const std::vector<Instance3D>> data) = 0;
     virtual void destroyInstances(std::uint32_t id) = 0;
     [[nodiscard]] virtual Vec2 outputSize() const = 0;
+    /// The size 3D is drawn at, which is then stretched to outputSize().
+    [[nodiscard]] virtual Vec2 sceneSize() const { return outputSize(); }
+    virtual void setQuality(const Quality3D&) {}
+    /// Pixels along the shorter side of the picture, at most; 0 for as many as the output has.
+    virtual void setLines(int /*lines*/) {}
     /// With a timer, the backend times each pass with it.
     virtual void render(const Frame3D& frame, GpuTimer* timer = nullptr) = 0;
     /// Whether ParticleBatch3D::simulation works. May compile shaders on the first call.
@@ -51,14 +56,10 @@ public:
 /// screen at the given size. Takes ownership of `device` when `ownsDevice`.
 /// Returns nullptr if pipelines cannot be created.
 std::unique_ptr<Backend3D> createGpuBackend(SDL_GPUDevice* device, bool ownsDevice,
-                                            SDL_Renderer* presentTo, int width, int height);
+                                            SDL_Renderer* presentTo, int width, int height,
+                                            const Quality3D& quality);
 
 /// Renders with SDL_Renderer geometry (any SDL renderer, including software).
 std::unique_ptr<Backend3D> createSoftwareBackend(SDL_Renderer* renderer);
 
-} // namespace splitter::detail
-
-namespace splitter::detail {
-/// Width and height of the sun's shadow map in texels.
-inline constexpr int kShadowMapSize = 2048;
 } // namespace splitter::detail

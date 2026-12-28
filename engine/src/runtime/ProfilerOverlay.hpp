@@ -13,13 +13,15 @@
 
 namespace splitter {
 
+class Renderer3D;
 class TextRenderer;
 
 class ProfilerOverlay {
 public:
     /// Records the overlay into the text's renderer, above everything else.
-    /// Starts `top` pixels from the top of the screen.
-    void draw(const Profiler& profiler, TextRenderer& text, float top, bool hasGpu);
+    /// Starts `top` pixels from the top of the screen. `scene` is null in 2D games.
+    void draw(const Profiler& profiler, TextRenderer& text, float top, bool hasGpu,
+              const Renderer3D* scene);
 
 private:
     static constexpr char kFirst = '!';
@@ -47,7 +49,8 @@ private:
     /// `at` is the top left corner, or the top right one with `right`.
     void put(std::string_view text, Vec2 at, Color color, bool right = false);
     /// Lays the numbers out. They change twice a second, so that one can read them.
-    void refresh(const Profiler& profiler, Vec2 screen, TextRenderer& text, float top, bool hasGpu);
+    void refresh(const Profiler& profiler, Vec2 screen, TextRenderer& text, float top, bool hasGpu,
+                 const Renderer3D* scene);
     [[nodiscard]] float tableWidth(const std::vector<ProfileRow>& rows, int columns) const;
     void putTable(std::string_view title, const std::vector<ProfileRow>& rows, Vec2 at, float width,
                   bool calls);

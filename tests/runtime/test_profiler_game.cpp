@@ -56,6 +56,12 @@ public:
         event.key.down = false;
         onPlatformEvent(event);
     }
+    void finger(SDL_EventType type, SDL_FingerID id) {
+        SDL_Event event{};
+        event.type = type;
+        event.tfinger.fingerID = id;
+        onPlatformEvent(event);
+    }
     void frames(int count) {
         for (int i = 0; i < count; ++i) {
             tick(1.0 / 60.0);
@@ -184,6 +190,28 @@ TEST_CASE("the profiler's key shows and hides it over any game") {
     game.frames(2);
     CHECK(game.renderer().commands().size() == drawn);
     CHECK_FALSE(game.profiler().recording());
+
+    // On a phone, four fingers at once.
+    for (SDL_FingerID id = 1; id <= 4; ++id) {
+        CHECK_FALSE(game.profilerVisible());
+        game.finger(SDL_EVENT_FINGER_DOWN, id);
+    }
+    CHECK(game.profilerVisible());
+    game.finger(SDL_EVENT_FINGER_UP, 4);
+    game.finger(SDL_EVENT_FINGER_DOWN, 4);
+    CHECK_FALSE(game.profilerVisible());
+    for (SDL_FingerID id = 1; id <= 4; ++id) {
+        game.finger(SDL_EVENT_FINGER_UP, id);
+    }
+
+    CHECK(game.scripts().run(R"(
+        graphics.setQuality("medium")
+        assert(graphics.quality() == "medium")
+        graphics.setQuality({preset = "low", lines = 900})
+        assert(graphics.quality() == "custom")
+        assert(not pcall(graphics.setQuality, "best"))
+    )"));
+    CHECK(game.settings().quality.lines == 900);
     game.onShutdown();
 }
 
