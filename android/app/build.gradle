@@ -28,7 +28,8 @@ def keystore = findProperty('splitterKeystore')
 
 android {
     namespace = 'org.splitter.engine'
-    compileSdk = 35
+    // The first that knows "assetsPaths" in the manifest's configChanges. Older Androids heed it too.
+    compileSdk = 36
     ndkVersion = '28.2.13676358'
 
     defaultConfig {

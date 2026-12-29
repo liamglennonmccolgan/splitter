@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs each sample's debug APK on a running emulator or device and runs it for a fixed
-# number of frames. On the way it sends the game to the background and brings it back. Then it
-# checks in logcat that all of that happened and that the game shut down cleanly, and fetches
-# a picture of the last frame.
+# number of frames. On the way it sends the game to the background, brings it back, and changes the
+# system's theme. Then it checks in logcat that all of that happened and that the game shut down
+# cleanly, and fetches a picture of the last frame.
 #
 #   (cd android && ./gradlew assembleDebug)
 #   tools/android_smoke.sh [SCREENSHOT_DIR] [SAMPLE...]
@@ -16,6 +16,7 @@ samples=("${@:2}")
 # in software: the platformer at 60 frames a second, the village at one in three seconds.
 declare -A lengths=([platformer]=1800 [fps]=120 [crpg]=20 [rts]=120)
 patience="${SPLITTER_SMOKE_SECONDS:-240}"
+overlay=com.android.theme.font.notoserifsource # off by default, and nothing the games show
 failed=0
 shot="$(mktemp)"
 trap 'rm -f "$shot"' EXIT
@@ -84,6 +85,10 @@ for sample in "${samples[@]}"; do
     wait_for "Paused after" || ok=0
     adb shell am start -n "$activity" > /dev/null # the same activity comes back
     wait_for "Resumed" || ok=0
+    # A phone that changes its theme sends every app new resources. Android may do so by itself in
+    # its first minutes, too. The game must play on rather than be closed and started anew.
+    adb shell cmd overlay enable "$overlay" || echo "     This Android has no $overlay, so its theme stays as it is"
+    adb shell cmd overlay disable "$overlay" || true
     wait_for "Shut down after $frames frames" || ok=0
     # The game's own picture of its last frame, because screencap shows black on slow emulators.
     adb exec-out run-as "$package" cat files/shot.png > "$shot" || true
@@ -96,6 +101,7 @@ for sample in "${samples[@]}"; do
         echo "ok   $sample"
     else
         echo "FAIL $sample"
+        adb logcat -d -b events | grep -i relaunch | sed 's/^/     /' || true
         adb logcat -d -s SDL:V SDL/APP:V splitter:V ActivityTaskManager:I AndroidRuntime:E DEBUG:V libc:V | tail -150 || true
         failed=1
     fi

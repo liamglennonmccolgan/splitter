@@ -30,11 +30,13 @@
         <!-- The game's library, set for each sample in app/build.gradle. -->
         <meta-data android:name="splitter.library" android:value="${gameLibrary}" />
 
+        <!-- Whatever configChanges leaves out makes Android close the game and start it anew.
+             "assetsPaths" is a change of the system's theme, colors, or font. -->
         <activity android:name="org.splitter.engine.SplitterActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
-            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|assetsPaths"
             android:preferMinimalPostProcessing="true"
             android:screenOrientation="sensorLandscape"
             android:exported="true">
