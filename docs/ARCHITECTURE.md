@@ -1854,7 +1854,7 @@ product flavor (`platformer`, `fps`, `crpg`, `rts`) with its own app id
   (`tools/android_smoke.sh`): it starts, goes to the background, comes back, sees the theme change, and quits by itself
   after a set number of frames. Emulators draw in software, so that says nothing about speed.
 - Versions: Android Gradle Plugin 8.9.1, Gradle 8.14.3 (wrapper), NDK
-  28.2.13676358, CMake 3.31.6 from the SDK, compile and target SDK 35,
+  28.2.13676358, CMake 3.31.6 from the SDK, compile SDK 36, target SDK 35,
   minimum SDK 24 (Android 7.0, the first with Vulkan).
 
 ## iOS
