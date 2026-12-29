@@ -2,6 +2,7 @@
 
 #include "platform/Phone.hpp"
 #include "splitter/core/Log.hpp"
+#include "splitter/core/Profiler.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -13,6 +14,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -133,12 +135,17 @@ bool Application::pumpEvents(double waitSeconds) {
             waitSeconds < 0.0
                 ? UINT64_MAX
                 : static_cast<Uint64>(std::min(std::ceil(waitSeconds * 1000.0), 1e15));
+        std::optional<Profiler::Use> profiling;
+        if (Profiler* profiler = waitProfiler()) {
+            profiling.emplace(*profiler);
+        }
         while (!more) {
             const Uint64 waited = SDL_GetTicks() - start;
             if (waited >= limit) {
                 break;
             }
             onWaiting();
+            const ProfileScope scope("Wait for events", true);
             more =
                 SDL_WaitEventTimeout(&event, static_cast<Sint32>(std::min(kSlice, limit - waited)));
         }

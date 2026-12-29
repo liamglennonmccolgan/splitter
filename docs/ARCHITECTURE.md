@@ -118,7 +118,8 @@ Press F3 in any game, or start it with `--profile`, to see where the time goes.
 - The tables average the last second, with the slowest frame beside it and how
   often something ran per frame. The costliest entry is orange. "Simulation" runs once
   per fixed step, so a slow frame has several. "Present and wait" is not work: it is
-  waiting for the screen (vsync), or for the GPU if that is behind.
+  waiting for the screen (vsync), or for the GPU if that is behind. Nor is "Wait for events", the
+  time a program that drives its own loop sleeps in `pumpEvents(seconds)`.
 - C++ adds rows with `ProfileScope scope("Enemies");` (`core/Profiler.hpp`), which lasts
   to the end of the block; scopes inside others nest. Off, a scope costs some
   nanoseconds even in Debug. Each `Game` owns a `Profiler` and makes it current on its

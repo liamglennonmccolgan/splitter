@@ -1,4 +1,5 @@
 #include <splitter/core/Application.hpp>
+#include <splitter/core/Profiler.hpp>
 
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
@@ -9,6 +10,8 @@
 
 using splitter::AppConfig;
 using splitter::Application;
+using splitter::Profiler;
+using splitter::ProfileReport;
 
 TEST_CASE("parseCommandLine reads engine flags") {
     std::array<char*, 5> argv{const_cast<char*>("app"), const_cast<char*>("--headless"),
@@ -157,6 +160,32 @@ TEST_CASE("work goes on while a program waits") {
     CHECK(app.slices == 0);
     CHECK_FALSE(app.pumpEvents(0.25));
     CHECK(app.slices >= 2);
+    app.finish();
+}
+
+TEST_CASE("waiting for events is not measured as work") {
+    class Measured final : public Application {
+    public:
+        using Application::Application;
+        Profiler profiler;
+
+    protected:
+        Profiler* waitProfiler() override { return &profiler; }
+    };
+    AppConfig config;
+    config.headless = true;
+    Measured app(config);
+    REQUIRE(app.start());
+    while (app.pumpEvents()) {
+    }
+    app.profiler.setEnabled(true);
+    app.profiler.nextFrame();
+    CHECK_FALSE(app.pumpEvents(0.2));
+    app.profiler.nextFrame();
+    const ProfileReport report = app.profiler.report();
+    CHECK(report.frameMs >= 190.0);
+    CHECK(report.cpuMs < report.frameMs / 2.0);
+    CHECK(Profiler::current() == nullptr);
     app.finish();
 }
 
