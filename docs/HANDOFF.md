@@ -214,6 +214,11 @@ Against the same build on SDL's own renderer (Release, software OpenGL, cloud ma
 the same pixel for pixel, moving the view takes about 5% more processor time, waiting for the
 player 20% more (2.1 seconds of every 10 instead of 1.7), and memory 7% more (1.94 GB instead of 1.82).
 
+It also runs on Windows (Liam's PC, Direct3D 11, Visual Studio 2026). The only change was a function named
+`CreateWindow`, which is a macro in `windows.h`. With the same content it installs to about 158 MiB, against 155 for
+the official Windows build. The program is 47.1 MiB instead of 43.6.
+Its profiler counted waiting for the player as work; fixed (`Application::waitProfiler`).
+
 Where Splitter still differs from what that game expects of SDL, most important first:
 
 - **A game's state is meant to live in Splitter's world.** Cataclysm has its own map, creatures, items,
@@ -233,6 +238,7 @@ Where Splitter still differs from what that game expects of SDL, most important 
 - Sound files are Ogg Vorbis or WAV only (SDL_mixer also reads MP3, FLAC, Opus, and tracker music), nothing tells
   a program that a sound has ended, and the mixer always runs at 48 kHz.
 - There can be one `Game`, with one window, in a program.
+- A program links all of Splitter: about 9 MiB of physics, Lua, interface, and 3D texture code on Windows, used or not.
 
 Quirks from the first two ports that remain, roughly by how much they got in the way:
 

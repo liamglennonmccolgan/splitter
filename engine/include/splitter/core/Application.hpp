@@ -10,6 +10,8 @@ union SDL_Event;
 
 namespace splitter {
 
+class Profiler;
+
 /// Settings for an Application. Plain data so it can later be loaded from a
 /// config file or overridden from the command line.
 struct AppConfig {
@@ -131,6 +133,10 @@ protected:
     /// Called several times a second while pumpEvents() waits, for what must go on without
     /// frames. The runtime keeps streamed music supplied here.
     virtual void onWaiting() {}
+
+    /// Where pumpEvents() reports the time it sleeps, so that a program waiting for its
+    /// player doesn't look busy. The runtime returns the game's profiler.
+    virtual Profiler* waitProfiler() { return nullptr; }
 
     /// Called for every platform event before the loop handles quit requests.
     /// The runtime uses it to feed input; most games never override it.

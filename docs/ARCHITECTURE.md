@@ -118,7 +118,8 @@ Press F3 in any game, or start it with `--profile`, to see where the time goes.
 - The tables average the last second, with the slowest frame beside it and how
   often something ran per frame. The costliest entry is orange. "Simulation" runs once
   per fixed step, so a slow frame has several. "Present and wait" is not work: it is
-  waiting for the screen (vsync), or for the GPU if that is behind.
+  waiting for the screen (vsync), or for the GPU if that is behind. Nor is "Wait for events", the
+  time a program that drives its own loop sleeps in `pumpEvents(seconds)`.
 - C++ adds rows with `ProfileScope scope("Enemies");` (`core/Profiler.hpp`), which lasts
   to the end of the block; scopes inside others nest. Off, a scope costs some
   nanoseconds even in Debug. Each `Game` owns a `Profiler` and makes it current on its
@@ -1850,10 +1851,10 @@ product flavor (`platformer`, `fps`, `crpg`, `rts`) with its own app id
   (see `android/app/build.gradle`). `splitterCooked` takes assets that `splitter_cook` made.
 - **Tests**: unit tests run on desktop and web, not on Android. CI builds
   every APK when a pull request is marked ready, and runs each one on an x86_64 emulator
-  (`tools/android_smoke.sh`): it starts, goes to the background, comes back, and quits by itself
+  (`tools/android_smoke.sh`): it starts, goes to the background, comes back, sees the theme change, and quits by itself
   after a set number of frames. Emulators draw in software, so that says nothing about speed.
 - Versions: Android Gradle Plugin 8.9.1, Gradle 8.14.3 (wrapper), NDK
-  28.2.13676358, CMake 3.31.6 from the SDK, compile and target SDK 35,
+  28.2.13676358, CMake 3.31.6 from the SDK, compile SDK 36, target SDK 35,
   minimum SDK 24 (Android 7.0, the first with Vulkan).
 
 ## iOS

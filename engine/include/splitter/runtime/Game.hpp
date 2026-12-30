@@ -365,6 +365,7 @@ protected:
     void onShutdown() override;
     void onPlatformEvent(const SDL_Event& event) override;
     void onWaiting() override;
+    Profiler* waitProfiler() override { return &m_profiler; }
     /// Lets go of all input, and calls `onSuspend` and `onResume` in scripts.
     void onSuspend() override;
     void onResume() override;
