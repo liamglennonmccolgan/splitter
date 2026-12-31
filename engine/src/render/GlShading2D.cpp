@@ -6,6 +6,8 @@
 #ifdef __EMSCRIPTEN__
 #include <GLES3/gl3.h>
 #else
+// The headers that come with SDL: a Mac has none of its own.
+#define SDL_USE_BUILTIN_OPENGL_DEFINITIONS
 #include <SDL3/SDL_opengles2.h>
 #endif
 
