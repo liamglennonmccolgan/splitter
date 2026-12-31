@@ -1,6 +1,7 @@
 #pragma once
 
 #include "splitter/core/Math3D.hpp"
+#include "splitter/ecs/NamedValues.hpp"
 #include "splitter/ecs/World.hpp"
 
 #include <cstddef>
@@ -39,6 +40,8 @@ enum class FieldType {
     /// Lists of points (`std::vector<Vec2>`, `std::vector<Vec3>`).
     Vec2List,
     Vec3List,
+    /// Settings by name (`NamedValues`): an object of numbers, lists of numbers, and texts.
+    Named,
 };
 
 /// Maps a C++ member type to its FieldType. Angle is opt-in at registration.
@@ -69,6 +72,8 @@ template <typename T> constexpr FieldType fieldTypeOf() {
         return FieldType::Vec2List;
     } else if constexpr (std::is_same_v<T, std::vector<Vec3>>) {
         return FieldType::Vec3List;
+    } else if constexpr (std::is_same_v<T, NamedValues>) {
+        return FieldType::Named;
     } else {
         static_assert(sizeof(T) == 0, "unsupported component field type");
     }

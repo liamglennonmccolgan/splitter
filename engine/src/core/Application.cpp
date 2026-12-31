@@ -77,6 +77,11 @@ bool Application::initPlatform() {
 #ifdef __EMSCRIPTEN__
         // In a browser the game fills the page and follows its size.
         windowFlags |= SDL_WINDOW_FILL_DOCUMENT;
+        // WebGL 2, for 2D shaders. Left to itself, SDL's renderer asks for WebGL 1.
+        windowFlags |= SDL_WINDOW_OPENGL;
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 #endif
         if (detail::kPhone) {
             // Without the status and navigation bars. On iOS, swiping up from the edge takes two

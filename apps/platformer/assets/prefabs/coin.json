@@ -7,6 +7,7 @@
     "size": {"x": 0.75, "y": 0.75},
     "layer": 5
   },
+  "SpriteShader": {"file": "shaders/shine.frag"},
   "Script": {"path": "scripts/coin.lua"},
   "Collider2D": {"size": {"x": 0.6, "y": 0.6}, "trigger": true}
 }

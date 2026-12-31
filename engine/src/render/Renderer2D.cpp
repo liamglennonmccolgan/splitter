@@ -3,12 +3,17 @@
 #include "render/GpuDevice.hpp"
 #include "render/GpuTimer.hpp"
 #include "render/ParticleLayers2D.hpp"
+#include "render/Shading2D.hpp"
+#ifndef __EMSCRIPTEN__
+#include "render/ShaderCompiler.hpp"
+#endif
 #include "render/TextureData.hpp"
 #include "splitter/core/Log.hpp"
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -64,14 +69,28 @@ bool Renderer2D::init(SDL_Window* window, bool vsync, bool useGpu) {
     return true;
 }
 
+bool Renderer2D::initOffscreen() {
+    m_device = detail::createGpuDevice();
+    m_renderer = m_device != nullptr ? SDL_CreateGPURenderer(m_device, nullptr) : nullptr;
+    if (m_renderer == nullptr) {
+        shutdown();
+        return false;
+    }
+    return true;
+}
+
 void Renderer2D::shutdown() {
     m_timer.reset();
     m_particles.reset();
     m_particlesTried = false;
+    auto shaders = m_shading ? m_shading->takeShaders() : std::vector<SDL_GPUShader*>{};
+    m_shading.reset();
+    m_shadingTried = false;
     if (m_renderer != nullptr) {
         SDL_DestroyRenderer(m_renderer);
         m_renderer = nullptr;
     }
+    detail::Shading2D::releaseShaders(m_device, shaders);
     if (m_device != nullptr) {
         SDL_DestroyGPUDevice(m_device);
         m_device = nullptr;
@@ -191,9 +210,11 @@ bool Renderer2D::beginTarget(const Texture& target, std::optional<Color> clear,
         }
     }
     m_target.emplace(Suspended{target.gpu(), clear, m_camera, m_output, std::move(m_frame),
-                               std::move(m_geometry)});
+                               std::move(m_geometry), std::move(m_shaderUses), m_shader});
     m_frame.clear();
     m_geometry.clear();
+    m_shaderUses.clear();
+    m_shader = -1;
     m_camera = camera;
     m_output = {static_cast<float>(target.width()), static_cast<float>(target.height())};
     return true;
@@ -212,10 +233,15 @@ void Renderer2D::endTarget() {
         }
         drawCommands();
         SDL_SetRenderTarget(m_renderer, nullptr);
+        if (m_shading) {
+            m_shading->recycle(); // changing the target sent everything on its way
+        }
     }
     m_lastTarget.swap(m_frame);
     m_frame = std::move(m_target->frame);
     m_geometry = std::move(m_target->geometry);
+    m_shaderUses = std::move(m_target->shaderUses);
+    m_shader = m_target->shader;
     m_camera = m_target->camera;
     m_output = m_target->output;
     m_target.reset();
@@ -322,6 +348,8 @@ void Renderer2D::beginFrame(const CameraView& camera) {
         }
     }
     m_frame.clear();
+    m_shaderUses.clear();
+    m_shader = -1;
 }
 
 float Renderer2D::pixelsPerUnit() const {
@@ -370,7 +398,7 @@ void Renderer2D::drawQuad(const Texture* texture, Rect source, Vec2 position, Ve
     cmd.color = color;
     cmd.flipX = flipX;
     cmd.layer = layer;
-    m_frame.push_back(cmd);
+    record(cmd);
 }
 
 void Renderer2D::drawScreenRect(Rect pixels, Color color, int layer, bool outline) {
@@ -379,7 +407,7 @@ void Renderer2D::drawScreenRect(Rect pixels, Color color, int layer, bool outlin
     cmd.color = color;
     cmd.layer = layer;
     cmd.outline = outline;
-    m_frame.push_back(cmd);
+    record(cmd);
 }
 
 void Renderer2D::drawScreenImage(const Texture* texture, Rect source, Rect pixels, Color color,
@@ -393,13 +421,81 @@ void Renderer2D::drawScreenImage(const Texture* texture, Rect source, Rect pixel
     cmd.dest = pixels;
     cmd.color = color;
     cmd.layer = layer;
-    m_frame.push_back(cmd);
+    record(cmd);
 }
 
 void Renderer2D::draw(DrawCommand command) {
     command.geometry = -1;
     command.particles = -1;
+    record(command);
+}
+
+void Renderer2D::record(DrawCommand command) {
+    command.shader = m_shader;
     m_frame.push_back(command);
+}
+
+detail::Shading2D* Renderer2D::shading() {
+    if (!m_shadingTried && m_renderer != nullptr) {
+        m_shadingTried = true;
+        m_shading = detail::Shading2D::create(m_renderer, m_device);
+        if (!m_shading) {
+            log::warn("2D shaders have no effect with the '{}' renderer; a game asks for one that "
+                      "takes them with \"gpu\": true",
+                      SDL_GetRendererName(m_renderer));
+        }
+    }
+    return m_shading.get();
+}
+
+bool Renderer2D::drawsShaders() {
+    return shading() != nullptr;
+}
+
+std::optional<Shader2D> Renderer2D::createShader(std::string_view source, std::string_view name) {
+    auto text = detail::readShader2D(source, name);
+    if (!text) {
+        return std::nullopt;
+    }
+    auto program = std::make_shared<detail::ShaderProgram2D>();
+    program->text = std::move(*text);
+    if (detail::Shading2D* shading2D = shading()) {
+        if (!shading2D->compile(*program)) {
+            return std::nullopt;
+        }
+    } else {
+#ifndef __EMSCRIPTEN__
+        // Mistakes should show in tests, which have no graphics card.
+        if (!detail::compileFragment(detail::vulkanFragment(program->text), name)) {
+            return std::nullopt;
+        }
+#endif
+    }
+    return Shader2D(std::move(program));
+}
+
+void Renderer2D::setShader(const Shader2D& shader, std::span<const float> values,
+                           std::span<const Texture* const> textures) {
+    if (!shader.program()) {
+        m_shader = -1;
+        return;
+    }
+    // Entities that share a look mostly come one after another, or take turns with a few others.
+    constexpr std::size_t kLook = 8;
+    const std::size_t count = m_shaderUses.size();
+    for (std::size_t i = count; i > (count > kLook ? count - kLook : 0); --i) {
+        const ShaderUse2D& use = m_shaderUses[i - 1];
+        if (use.shader.program() == shader.program() &&
+            std::equal(values.begin(), values.end(), use.values.begin(), use.values.end()) &&
+            std::equal(textures.begin(), textures.end(), use.textures.begin(),
+                       use.textures.end())) {
+            m_shader = static_cast<int>(i - 1);
+            return;
+        }
+    }
+    m_shader = static_cast<int>(count);
+    m_shaderUses.push_back(
+        {shader, {values.begin(), values.end()}, {textures.begin(), textures.end()}});
 }
 
 void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vertex2D> vertices,
@@ -424,7 +520,7 @@ void Renderer2D::drawScreenGeometry(const Texture* texture, std::span<const Vert
         cmd.clip = *clip;
     }
     m_geometry.push_back(std::move(mesh));
-    m_frame.push_back(cmd);
+    record(cmd);
 }
 
 bool Renderer2D::simulatesParticles() {
@@ -460,6 +556,9 @@ void Renderer2D::endFrame() {
     m_frame.clear();
     m_lastGeometry.swap(m_geometry);
     m_geometry.clear();
+    m_lastShaderUses.swap(m_shaderUses);
+    m_shaderUses.clear();
+    m_shader = -1;
     m_particleBatches.clear();
 }
 
@@ -477,8 +576,7 @@ SDL_BlendMode blendMode(Blend2D blend) {
     return SDL_BLENDMODE_BLEND;
 }
 
-void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry2D& mesh,
-                  std::vector<SDL_Vertex>& vertices) {
+void verticesOf(const Geometry2D& mesh, std::vector<SDL_Vertex>& vertices) {
     vertices.resize(mesh.vertices.size());
     for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
         const Vertex2D& v = mesh.vertices[i];
@@ -486,7 +584,39 @@ void drawGeometry(SDL_Renderer* renderer, const DrawCommand& cmd, const Geometry
                                  {v.color.r, v.color.g, v.color.b, v.color.a},
                                  {v.uv.x, v.uv.y}};
     }
-    SDL_Texture* gpu = cmd.texture != nullptr ? cmd.texture->gpu() : nullptr;
+}
+
+/// In degrees, clockwise, as SDL wants it; ours is counter-clockwise with Y up.
+/// Rounded, because a quarter turn in float radians is not quite 90 degrees, and only
+/// exact quarter turns keep every pixel in the software renderer.
+double turnOf(const DrawCommand& cmd) {
+    const double turn = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
+    return std::round(turn * 1e4) / 1e4;
+}
+
+/// The corners of a quad, for kQuad: what SDL_RenderTextureRotated would draw.
+void verticesOf(const DrawCommand& cmd, Vec2 imageSize, std::vector<SDL_Vertex>& vertices) {
+    const Vec2 center{cmd.dest.x + cmd.dest.w * 0.5f, cmd.dest.y + cmd.dest.h * 0.5f};
+    const auto turn = static_cast<float>(turnOf(cmd) * 3.14159265358979323846 / 180.0);
+    const float cosine = std::cos(turn);
+    const float sine = std::sin(turn);
+    vertices.clear();
+    for (const Vec2 corner : {Vec2{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}}) {
+        const float x = (corner.x - 0.5f) * cmd.dest.w;
+        const float y = (corner.y - 0.5f) * cmd.dest.h;
+        const float u = cmd.flipX ? 1.0f - corner.x : corner.x;
+        const float v = cmd.flipY ? 1.0f - corner.y : corner.y;
+        vertices.push_back({{center.x + x * cosine - y * sine, center.y + x * sine + y * cosine},
+                            {cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a},
+                            {(cmd.source.x + u * cmd.source.w) / imageSize.x,
+                             (cmd.source.y + v * cmd.source.h) / imageSize.y}});
+    }
+}
+constexpr std::array<int, 6> kQuad{0, 1, 2, 0, 2, 3};
+
+void drawGeometry(SDL_Renderer* renderer, SDL_Texture* gpu, const DrawCommand& cmd,
+                  const Geometry2D& mesh, std::vector<SDL_Vertex>& vertices) {
+    verticesOf(mesh, vertices);
     const SDL_BlendMode blend = blendMode(cmd.blend);
     if (gpu != nullptr) {
         SDL_SetTextureColorModFloat(gpu, 1.0f, 1.0f, 1.0f);
@@ -521,24 +651,69 @@ void Renderer2D::drawCommands() {
                             static_cast<int>(clip->w), static_cast<int>(clip->h)};
         SDL_SetRenderClipRect(m_renderer, &rect);
     };
+    // Shaders that are not drawn with leave everything as it is.
+    detail::Shading2D* const shading2D = m_shaderUses.empty() ? nullptr : shading();
+    detail::ShadingView2D view{{0.0f, 0.0f, m_output.x, m_output.y}, !m_target, m_shaderTime};
+    if (!m_target && m_viewport) {
+        view.area.x = std::floor(m_viewport->x);
+        view.area.y = std::floor(m_viewport->y);
+    }
     for (const DrawCommand& cmd : m_frame) {
+        SDL_Texture* gpu = cmd.texture != nullptr ? cmd.texture->gpu() : nullptr;
+        if (shading2D != nullptr) {
+            const ShaderUse2D* use =
+                cmd.shader >= 0 && cmd.particles < 0 && !(gpu == nullptr && cmd.outline)
+                    ? &m_shaderUses[static_cast<std::size_t>(cmd.shader)]
+                    : nullptr;
+            if (use == nullptr || !use->shader.program()->draws()) {
+                shading2D->unbind();
+            } else {
+                detail::Shading2D::Draw draw{
+                    use, gpu, {1.0f, 1.0f}, cmd.source, blendMode(cmd.blend), std::nullopt};
+                if (gpu == nullptr) {
+                    draw.texture = gpu = shading2D->whitePixel();
+                    draw.source = {0.0f, 0.0f, 1.0f, 1.0f};
+                } else {
+                    draw.imageSize = {static_cast<float>(cmd.texture->width()),
+                                      static_cast<float>(cmd.texture->height())};
+                }
+                if (cmd.geometry >= 0) {
+                    draw.source = {0.0f, 0.0f, draw.imageSize.x, draw.imageSize.y};
+                }
+                if (!shading2D->bind(draw, view)) {
+                    if (cmd.clipped) {
+                        draw.clip = cmd.clip;
+                    }
+                    if (cmd.geometry >= 0) {
+                        const Geometry2D& mesh = m_geometry[static_cast<std::size_t>(cmd.geometry)];
+                        verticesOf(mesh, vertices);
+                        shading2D->drawTriangles(draw, view, vertices, mesh.indices);
+                    } else {
+                        DrawCommand quad = cmd;
+                        quad.source = draw.source;
+                        verticesOf(quad, draw.imageSize, vertices);
+                        shading2D->drawTriangles(draw, view, vertices, kQuad);
+                    }
+                    continue;
+                }
+            }
+        }
         if (cmd.particles >= 0) {
             clipTo(DrawCommand{});
             if (m_particles && !m_target) { // they are simulated once a frame, for the window
-                m_particles->draw(m_particleBatches[static_cast<std::size_t>(cmd.particles)],
-                                  cmd.texture != nullptr ? cmd.texture->gpu() : nullptr, m_camera,
-                                  m_output, m_timer.get());
+                m_particles->draw(m_particleBatches[static_cast<std::size_t>(cmd.particles)], gpu,
+                                  m_camera, m_output, m_timer.get());
             }
             continue;
         }
         clipTo(cmd);
         if (cmd.geometry >= 0) {
-            drawGeometry(m_renderer, cmd, m_geometry[static_cast<std::size_t>(cmd.geometry)],
+            drawGeometry(m_renderer, gpu, cmd, m_geometry[static_cast<std::size_t>(cmd.geometry)],
                          vertices);
             continue;
         }
         const SDL_FRect dst{cmd.dest.x, cmd.dest.y, cmd.dest.w, cmd.dest.h};
-        if (cmd.texture == nullptr || cmd.texture->gpu() == nullptr) {
+        if (gpu == nullptr) {
             SDL_SetRenderDrawBlendMode(m_renderer, blendMode(cmd.blend));
             SDL_SetRenderDrawColorFloat(m_renderer, cmd.color.r, cmd.color.g, cmd.color.b,
                                         cmd.color.a);
@@ -549,20 +724,20 @@ void Renderer2D::drawCommands() {
             }
             continue;
         }
-        SDL_Texture* gpu = cmd.texture->gpu();
         SDL_SetTextureColorModFloat(gpu, cmd.color.r, cmd.color.g, cmd.color.b);
         SDL_SetTextureAlphaModFloat(gpu, cmd.color.a);
         SDL_SetTextureBlendMode(gpu, blendMode(cmd.blend));
-        const SDL_FRect src{cmd.source.x, cmd.source.y, cmd.source.w, cmd.source.h};
-        // World rotation is counter-clockwise with Y up; SDL wants clockwise degrees.
-        // Rounded, because a quarter turn in float radians is not quite 90 degrees, and only
-        // exact quarter turns keep every pixel in the software renderer.
-        const double turn = -static_cast<double>(cmd.rotation) * 180.0 / 3.14159265358979323846;
-        const double degrees = std::round(turn * 1e4) / 1e4;
+        const Rect source = cmd.texture != nullptr && cmd.texture->gpu() != nullptr
+                                ? cmd.source
+                                : Rect{0.0f, 0.0f, 1.0f, 1.0f}; // the white pixel
+        const SDL_FRect src{source.x, source.y, source.w, source.h};
         SDL_RenderTextureRotated(
-            m_renderer, gpu, &src, &dst, degrees, nullptr,
+            m_renderer, gpu, &src, &dst, turnOf(cmd), nullptr,
             static_cast<SDL_FlipMode>((cmd.flipX ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE) |
                                       (cmd.flipY ? SDL_FLIP_VERTICAL : SDL_FLIP_NONE)));
+    }
+    if (shading2D != nullptr) {
+        shading2D->unbind();
     }
     if (clip) {
         SDL_SetRenderClipRect(m_renderer, nullptr);
@@ -615,6 +790,9 @@ void Renderer2D::submit() {
         const std::uint64_t before = SDL_GetTicksNS();
         SDL_RenderPresent(m_renderer);
         m_presentSeconds = static_cast<double>(SDL_GetTicksNS() - before) * 1e-9;
+    }
+    if (m_shading) {
+        m_shading->recycle();
     }
     if (m_timer) {
         // SDL's renderer submits its work by itself, with the wait for the window's next image.

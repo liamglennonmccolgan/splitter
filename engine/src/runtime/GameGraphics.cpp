@@ -3,6 +3,10 @@
 
 #include "splitter/core/Log.hpp"
 #include "splitter/runtime/Game.hpp"
+
+#include "splitter/ecs/World.hpp"
+#include "splitter/render/Components.hpp"
+
 #include "splitter/script/ScriptEngine.hpp"
 #include "json/Json.hpp"
 
@@ -164,6 +168,44 @@ void Game::followFrameRate(double delta) {
 }
 
 void Game::bindGraphicsScripts() {
+    // shader.set(entity, name, value): sets a uniform of its SpriteShader to a number, a list of
+    // numbers, or the path of an image, or with nil back to what the shader says; false if the
+    // entity has no SpriteShader.
+    m_scripts->bind("shader", "set", [this](ScriptCall& call) {
+        const Entity e = call.entity(1);
+        std::string name = call.string(2);
+        if (call.failed()) {
+            return;
+        }
+        auto* shader = m_world.get<SpriteShader>(e);
+        if (shader == nullptr) {
+            call.push(false);
+            return;
+        }
+        if (call.isNil(3)) {
+            shader->values.erase(name);
+        } else if (call.isNumber(3)) {
+            shader->values[std::move(name)] =
+                std::vector<float>{static_cast<float>(call.number(3))};
+        } else if (call.isTable(3)) {
+            const auto numbers = call.numbers(3);
+            if (call.failed()) {
+                return;
+            }
+            std::vector<float> values;
+            for (const double number : numbers) {
+                values.push_back(static_cast<float>(number));
+            }
+            shader->values[std::move(name)] = std::move(values);
+        } else {
+            std::string path = call.string(3);
+            if (call.failed()) {
+                return;
+            }
+            shader->values[std::move(name)] = std::move(path);
+        }
+        call.push(true);
+    });
     // graphics.setQuality("low"), or a table of settings as in game.json.
     m_scripts->bind("graphics", "setQuality", [this](ScriptCall& call) {
         const std::string text = call.json(1);

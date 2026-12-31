@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <variant>
+#include <vector>
 
 namespace splitter {
 
@@ -88,21 +91,67 @@ void drawBatch(Renderer2D& renderer, const SpriteBatch& batch, const Transform2D
     }
 }
 
+/// Turns SpriteShaders on and off around the entities that have one.
+class ShaderSwitch {
+public:
+    ShaderSwitch(World& world, Renderer2D& renderer, AssetCache<Texture>& textures,
+                 AssetCache<Shader2D>* shaders)
+        : m_world(world), m_renderer(renderer), m_textures(textures), m_shaders(shaders) {
+        world.each<SpriteShader>([this](Entity, SpriteShader&) { m_any = m_shaders != nullptr; });
+    }
+
+    void use(Entity e) {
+        if (!m_any) {
+            return;
+        }
+        const auto* wanted = m_world.get<SpriteShader>(e);
+        const Shader2D* shader =
+            wanted != nullptr && !wanted->file.empty() ? m_shaders->get(wanted->file) : nullptr;
+        if (shader == nullptr) {
+            m_renderer.resetShader();
+            return;
+        }
+        shader->pack(wanted->values, m_values);
+        m_images.clear();
+        for (const std::string& name : shader->textures()) {
+            const auto it = wanted->values.find(name);
+            const auto* path =
+                it != wanted->values.end() ? std::get_if<std::string>(&it->second) : nullptr;
+            m_images.push_back(path != nullptr && !path->empty() ? m_textures.get(*path) : nullptr);
+        }
+        m_renderer.setShader(*shader, m_values, m_images);
+    }
+
+private:
+    World& m_world;
+    Renderer2D& m_renderer;
+    AssetCache<Texture>& m_textures;
+    AssetCache<Shader2D>* m_shaders;
+    bool m_any = false;
+    std::vector<float> m_values;
+    std::vector<const Texture*> m_images;
+};
+
 /// Records sprites, tilemaps, and what `overlay` adds.
-void collect2D(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
+void collect2D(World& world, Renderer2D& renderer, AssetCache<Texture>& textures,
+               AssetCache<Shader2D>* shaders, float alpha,
                const std::function<void(Renderer2D&)>& overlay) {
     const ProfileScope scope("2D, text, and UI");
-    world.each<Tilemap, Transform2D>([&](Entity, Tilemap& map, Transform2D& t) {
+    ShaderSwitch shader(world, renderer, textures, shaders);
+    world.each<Tilemap, Transform2D>([&](Entity e, Tilemap& map, Transform2D& t) {
+        shader.use(e);
         const Texture* tileset = map.tileset.empty() ? nullptr : textures.get(map.tileset);
         drawTilemap(renderer, map, t.position, tileset);
     });
 
     world.each<SpriteBatch, Transform2D>([&](Entity e, SpriteBatch& batch, Transform2D& now) {
+        shader.use(e);
         const Texture* texture = batch.texture.empty() ? nullptr : textures.get(batch.texture);
         drawBatch(renderer, batch, blended(world, e, now, alpha), texture);
     });
 
     world.each<Sprite, Transform2D>([&](Entity e, Sprite& sprite, Transform2D& now) {
+        shader.use(e);
         const Transform2D t = blended(world, e, now, alpha);
         const Texture* texture = sprite.texture.empty() ? nullptr : textures.get(sprite.texture);
         const Vec2 size{sprite.size.x * t.scale.x, sprite.size.y * t.scale.y};
@@ -110,6 +159,7 @@ void collect2D(World& world, Renderer2D& renderer, AssetCache<Texture>& textures
                           sprite.color, sprite.flipX, sprite.layer);
     });
 
+    renderer.resetShader();
     if (overlay) {
         overlay(renderer);
     }
@@ -124,7 +174,8 @@ void snapshotTransforms(World& world) {
 }
 
 void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
-                 const std::function<void(Renderer2D&)>& overlay, const CameraView* viewOverride) {
+                 const std::function<void(Renderer2D&)>& overlay, const CameraView* viewOverride,
+                 AssetCache<Shader2D>* shaders) {
     CameraView view;
     bool haveCamera = viewOverride != nullptr;
     if (viewOverride != nullptr) {
@@ -140,7 +191,7 @@ void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textur
         haveCamera = true;
     });
     renderer.beginFrame(view);
-    collect2D(world, renderer, textures, alpha, overlay);
+    collect2D(world, renderer, textures, shaders, alpha, overlay);
     renderer.endFrame();
 }
 

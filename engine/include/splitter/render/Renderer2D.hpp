@@ -3,6 +3,7 @@
 #include "splitter/core/Math.hpp"
 #include "splitter/core/Profiler.hpp"
 #include "splitter/render/ParticleBatch.hpp"
+#include "splitter/render/Shader2D.hpp"
 #include "splitter/render/Texture.hpp"
 
 #include <cstdint>
@@ -23,6 +24,7 @@ namespace splitter {
 namespace detail {
 class ParticleLayers2D;
 class GpuTimer;
+class Shading2D;
 } // namespace detail
 
 /// What the camera sees this frame.
@@ -58,6 +60,8 @@ struct DrawCommand {
     int geometry = -1;
     /// Index into the frame's GPU particles, or -1.
     int particles = -1;
+    /// Index into shaderUses(), or -1 for none. Filled in from setShader().
+    int shader = -1;
     Blend2D blend = Blend2D::Alpha;
     /// Pixels outside this rectangle are not drawn (when `clipped`).
     bool clipped = false;
@@ -92,6 +96,9 @@ public:
     /// With `useGpu`, it first tries the SDL GPU API (Vulkan, Direct3D 12,
     /// Metal), which 3D needs; if that fails it falls back to SDL's usual renderer.
     bool init(SDL_Window* window, bool vsync = true, bool useGpu = false);
+    /// Runs on the GPU without a window, so that only targets show what is drawn (readTarget).
+    /// For tests and tools. False without a GPU device.
+    bool initOffscreen();
     void shutdown();
     [[nodiscard]] bool hasDevice() const { return m_renderer != nullptr; }
     /// The SDL renderer, or nullptr when headless. For engine modules only.
@@ -161,6 +168,25 @@ public:
     /// The pixels of a target. Slow: for screenshots, tests, and tools. nullopt when headless.
     [[nodiscard]] std::optional<ImageData> readTarget(const Texture& target) const;
 
+    /// Compiles a shader for setShader() from GLSL (see Shader2D). `name` is its file, for error
+    /// messages, which are logged. Checks it even where it cannot be drawn with.
+    [[nodiscard]] std::optional<Shader2D> createShader(std::string_view source,
+                                                       std::string_view name);
+    /// Whether shaders have an effect. They need the GPU device (`useGpu` in init()) or, on the web
+    /// and on phones without one, OpenGL ES 3. Elsewhere things are drawn as if without shader.
+    [[nodiscard]] bool drawsShaders();
+    /// What is drawn from now on goes through `shader`, until resetShader() or the end of the
+    /// frame or target: pictures, rectangles, text, and geometry, but not outlines and
+    /// particles. `values` are the numbers of its parameters() in a row (see Shader2D::pack),
+    /// `textures` go with its textures(). What is missing at the end has its initial
+    /// value; a texture without one is white. Draws with the same shader, settings, and picture in
+    /// a row are one draw call.
+    void setShader(const Shader2D& shader, std::span<const float> values = {},
+                   std::span<const Texture* const> textures = {});
+    void resetShader() { m_shader = -1; }
+    /// What `time` is in shaders, in seconds.
+    void setShaderTime(float seconds) { m_shaderTime = seconds; }
+
     void beginFrame(const CameraView& camera);
     /// Draws a quad whose `pivot` point sits at `position` (all in world units).
     void drawQuad(const Texture* texture, Rect source, Vec2 position, Vec2 size, Vec2 pivot,
@@ -200,6 +226,8 @@ public:
     [[nodiscard]] const std::vector<DrawCommand>& commands() const { return m_lastFrame; }
     /// Meshes the last frame's geometry commands refer to.
     [[nodiscard]] const std::vector<Geometry2D>& geometry() const { return m_lastGeometry; }
+    /// The shaders and settings the last frame's commands refer to.
+    [[nodiscard]] const std::vector<ShaderUse2D>& shaderUses() const { return m_lastShaderUses; }
     /// Commands of the last target finished with endTarget(), in draw order.
     [[nodiscard]] const std::vector<DrawCommand>& targetCommands() const { return m_lastTarget; }
 
@@ -226,6 +254,8 @@ private:
     [[nodiscard]] std::optional<Texture> createCompressedTexture(const ImageData& image) const;
     void submit();
     void drawCommands();
+    void record(DrawCommand command);
+    [[nodiscard]] detail::Shading2D* shading();
 
     SDL_Renderer* m_renderer = nullptr;
     SDL_GPUDevice* m_device = nullptr;
@@ -247,6 +277,12 @@ private:
     std::vector<Geometry2D> m_geometry;
     std::vector<Geometry2D> m_lastGeometry;
     std::vector<DrawCommand> m_lastTarget;
+    std::unique_ptr<detail::Shading2D> m_shading;
+    bool m_shadingTried = false;
+    float m_shaderTime = 0.0f;
+    int m_shader = -1; ///< what setShader() chose
+    std::vector<ShaderUse2D> m_shaderUses;
+    std::vector<ShaderUse2D> m_lastShaderUses;
     /// The frame that waits while a target is being drawn.
     struct Suspended {
         SDL_Texture* gpu = nullptr;
@@ -255,6 +291,8 @@ private:
         Vec2 output;
         std::vector<DrawCommand> frame;
         std::vector<Geometry2D> geometry;
+        std::vector<ShaderUse2D> shaderUses;
+        int shader = -1;
     };
     std::optional<Suspended> m_target;
 };

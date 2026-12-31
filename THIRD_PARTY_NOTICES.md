@@ -25,6 +25,8 @@ commercial games. Checked in are the Inter font and a table made from Unicode's 
 | [cgltf](https://github.com/jkuhlmann/cgltf) | v1.15 | MIT | Engine |
 | [Basis Universal](https://github.com/BinomialLLC/basis_universal) | v2_1_0r | Apache 2.0 | Engine (transcoder); `splitter_cook` only (encoder) |
 | [Zstandard](https://github.com/facebook/zstd) (via Basis Universal) | Basis Universal's copy | BSD 3-Clause | Engine |
+| [glslang](https://github.com/KhronosGroup/glslang) | vulkan-sdk-1.4.370.0 | BSD 3-Clause, BSD 2-Clause, MIT, Apache 2.0; its generated parser is GPL 3 with the Bison exception (see below) | Engine, except on the web |
+| [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | vulkan-sdk-1.4.370.0 | Apache 2.0 or MIT, your choice | Engine, on Windows and Apple's systems |
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | v5.7.0 | MIT | Engine |
 | [Box2D](https://github.com/erincatto/box2d) | v3.2.0 | MIT | Engine |
 | [Recast & Detour](https://github.com/recastnavigation/recastnavigation) | v1.6.0 | zlib | Engine |
@@ -33,6 +35,11 @@ commercial games. Checked in are the Inter font and a table made from Unicode's 
 | [doctest](https://github.com/doctest/doctest) | v2.5.3 | MIT | Tests only |
 | [Inter](https://github.com/rsms/inter) font | 4.0 | SIL Open Font License 1.1 ([`engine/assets/fonts/Inter-LICENSE.txt`](engine/assets/fonts/Inter-LICENSE.txt)) | Engine (compiled in) |
 | [Unicode CLDR](https://cldr.unicode.org) data | 49.1.0 | Unicode License v3 ([`engine/src/loc/generated/UNICODE-LICENSE.txt`](engine/src/loc/generated/UNICODE-LICENSE.txt)) | Engine (compiled in) |
+
+**glslang's parser** is written by GNU Bison, which puts some of its own code into what it generates. That code is
+under the GPL with a [special exception](https://www.gnu.org/software/bison/manual/html_node/Conditions.html): a
+program that contains a Bison parser may be distributed under any terms, as long as it is not itself a parser generator. So
+it asks nothing of a game, open or closed.
 
 ## Shipping a game made with Splitter
 
@@ -43,6 +50,7 @@ should carry these notices:
   MIT text from each project's license file.
 - **Basis Universal:** a copy of the Apache License 2.0 (`LICENSE` in its
   repository).
+- **glslang:** its `LICENSE.txt`, which holds the BSD, MIT, and Apache texts. **SPIRV-Cross:** its MIT text.
 - **Zstandard:** its copyright line and BSD license text (`zstd/LICENSE` in the
   Basis Universal repository).
 - **FreeType:** the FreeType License asks for this credit in the game's

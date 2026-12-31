@@ -136,6 +136,14 @@ if(EMSCRIPTEN)
     target_link_options(splitter_engine INTERFACE -lidbfs.js -lwebsocket.js)
 else()
     target_link_libraries(splitter_engine PRIVATE enet splitter_ws)
+    # What compiles games' 2D shaders. Browsers do that themselves.
+    target_sources(splitter_engine PRIVATE src/render/ShaderCompiler.cpp)
+    target_link_libraries(splitter_engine PRIVATE glslang::glslang
+                                                  glslang::glslang-default-resource-limits)
+    if(NOT ANDROID)
+        target_sources(splitter_engine PRIVATE src/render/ShaderTranslate.cpp)
+        target_link_libraries(splitter_engine PRIVATE splitter_spirv_cross)
+    endif()
 endif()
 
 # The editor: a separate library so games that never attach it do not link

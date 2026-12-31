@@ -35,7 +35,7 @@ namespace splitter {
 ///       "window": {"width": 1280, "height": 720},
 ///       "startScene": "scenes/level1.json",
 ///       "input": "config/input.json",
-///       "graphics": "3d",       (or "2d", with "gpu": true for GPU particles)
+///       "graphics": "3d",       (or "2d", with "gpu": true for shaders and GPU particles)
 ///       "hotReload": true,
 ///       "quality": "high",       (how much work 3D may be: "high", "medium", "low", or settings;
 ///       "phoneQuality": "low",    on phones the second one counts; see render/Quality3D.hpp)
@@ -248,6 +248,8 @@ public:
     [[nodiscard]] Mixer& mixer() { return m_mixer; }
     [[nodiscard]] ScriptEngine& scripts() { return *m_scripts; }
     [[nodiscard]] AssetCache<Texture>& textures() { return *m_textures; }
+    /// 2D shaders by the path of their file, for SpriteShader and Renderer2D::setShader().
+    [[nodiscard]] AssetCache<Shader2D>& shaders() { return *m_shaders; }
     /// Draws text (fonts, sizes, wrapping). Null before onStart and after shutdown.
     [[nodiscard]] TextRenderer* text() { return m_text.get(); }
     /// The game UI (UiDocument components). Null before onStart and after shutdown.
@@ -482,6 +484,7 @@ private:
     Mixer m_mixer;
     AudioDevice m_audioDevice;
     std::unique_ptr<AssetCache<Texture>> m_textures;
+    std::unique_ptr<AssetCache<Shader2D>> m_shaders;
     std::unique_ptr<TextRenderer> m_text;
     std::unique_ptr<UiSystem> m_ui;
     std::unique_ptr<TouchControls> m_touch;

@@ -104,6 +104,22 @@ Value writeField(const FieldInfo& field, void* c) {
         }
         return list;
     }
+    case FieldType::Named: {
+        Value all = Value::object();
+        for (const auto& [name, value] : field.get<NamedValues>(c)) {
+            if (const auto* text = std::get_if<std::string>(&value)) {
+                all[name] = *text;
+                continue;
+            }
+            const auto& numbers = std::get<std::vector<float>>(value);
+            Value list = Value::array();
+            for (const float f : numbers) {
+                list.push_back(json::cleanFloat(f));
+            }
+            all[name] = numbers.size() == 1 ? list.front() : list;
+        }
+        return all;
+    }
     }
     return nullptr;
 }
@@ -237,6 +253,27 @@ bool readField(const FieldInfo& field, const Value& v, void* c) {
             list.push_back(p);
         }
         field.get<std::vector<Vec3>>(c) = std::move(list);
+        return true;
+    }
+    case FieldType::Named: {
+        if (!v.is_object())
+            return false;
+        NamedValues all;
+        for (const auto& [name, value] : v.items()) {
+            if (value.is_string()) {
+                all[name] = value.get<std::string>();
+                continue;
+            }
+            std::vector<float> numbers;
+            for (const auto& item : value.is_array() ? value : Value::array({value})) {
+                float f = 0.0f;
+                if (!readFloat(item, f))
+                    return false;
+                numbers.push_back(f);
+            }
+            all[name] = std::move(numbers);
+        }
+        field.get<NamedValues>(c) = std::move(all);
         return true;
     }
     }

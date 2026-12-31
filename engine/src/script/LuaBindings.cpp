@@ -127,6 +127,49 @@ bool readColor(lua_State* L, int index, Color& out) {
 
 namespace {
 
+/// One number by itself, others as a list.
+void pushNumbers(lua_State* L, const std::vector<float>& numbers) {
+    if (numbers.size() == 1) {
+        lua_pushnumber(L, numbers.front());
+        return;
+    }
+    lua_createtable(L, static_cast<int>(numbers.size()), 0);
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        lua_pushnumber(L, numbers[i]);
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+}
+
+/// A number, a list of numbers, or a text.
+bool readNamedValue(lua_State* L, int index, NamedValue& out) {
+    index = lua_absindex(L, index);
+    if (lua_type(L, index) == LUA_TNUMBER) {
+        out = std::vector<float>{static_cast<float>(lua_tonumber(L, index))};
+        return true;
+    }
+    if (lua_type(L, index) == LUA_TSTRING) {
+        std::size_t len = 0;
+        const char* s = lua_tolstring(L, index, &len);
+        out = std::string(s, len);
+        return true;
+    }
+    if (!lua_istable(L, index)) {
+        return false;
+    }
+    std::vector<float> numbers;
+    const auto n = static_cast<lua_Integer>(lua_rawlen(L, index));
+    for (lua_Integer i = 1; i <= n; ++i) {
+        const bool isNumber = lua_rawgeti(L, index, i) == LUA_TNUMBER;
+        numbers.push_back(isNumber ? static_cast<float>(lua_tonumber(L, -1)) : 0.0f);
+        lua_pop(L, 1);
+        if (!isNumber) {
+            return false;
+        }
+    }
+    out = std::move(numbers);
+    return true;
+}
+
 void pushField(lua_State* L, const FieldInfo& field, void* component) {
     switch (field.type) {
     case FieldType::Bool:
@@ -209,6 +252,19 @@ void pushField(lua_State* L, const FieldInfo& field, void* component) {
         for (std::size_t i = 0; i < list.size(); ++i) {
             pushVec3(L, list[i]);
             lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        break;
+    }
+    case FieldType::Named: {
+        const auto& all = field.get<NamedValues>(component);
+        lua_createtable(L, 0, static_cast<int>(all.size()));
+        for (const auto& [name, value] : all) {
+            if (const auto* text = std::get_if<std::string>(&value)) {
+                lua_pushlstring(L, text->data(), text->size());
+            } else {
+                pushNumbers(L, std::get<std::vector<float>>(value));
+            }
+            lua_setfield(L, -2, name.c_str());
         }
         break;
     }
@@ -349,6 +405,23 @@ bool readField(lua_State* L, int index, const FieldInfo& field, void* component)
                 return false;
             list.push_back(v);
         }
+        return true;
+    }
+    case FieldType::Named: {
+        if (!lua_istable(L, index))
+            return false;
+        NamedValues all;
+        lua_pushnil(L);
+        while (lua_next(L, index) != 0) {
+            const bool ok = lua_type(L, -2) == LUA_TSTRING &&
+                            readNamedValue(L, -1, all[std::string(lua_tostring(L, -2))]);
+            lua_pop(L, 1);
+            if (!ok) {
+                lua_pop(L, 1);
+                return false;
+            }
+        }
+        field.get<NamedValues>(component) = std::move(all);
         return true;
     }
     }

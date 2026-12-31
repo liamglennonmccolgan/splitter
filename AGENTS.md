@@ -88,6 +88,10 @@ when they pass locally. Nothing reruns on main after a merge.
 - Check in PNG or JPEG textures, never `.ktx2`: `splitter_cook` makes those for
   release. Read images with `AssetManager::readImage` and `loadImage`, so
   cooked games work too.
+- Flashes, outlines, dissolves, glints, and palettes in 2D are a shader: a `.frag` file in a game's `shaders/` folder with
+  a `vec4 shade()`, named by a `SpriteShader`, and changed with `shader.set` from Lua. Don't swap in recolored copies of
+  pictures. The game needs `"gpu": true`. How it is written is in ARCHITECTURE.md ("Shaders"); it must work in both
+  GLSL 4.5 and GLSL ES 3.0 (write `1.0`, not `1`, for floats).
 - Scene lighting and the final look are components: `DirectionalLight`,
   `PointLight`, `SpotLight` (each with `shadows`), `Environment` (`sky`:
   "color", "gradient", or "image" for image-based lighting), and `PostProcess`

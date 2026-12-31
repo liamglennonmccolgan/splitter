@@ -6,6 +6,7 @@ local Player = {}
 
 function Player:start()
   self.spawn = world.get(self.entity, "Transform2D").position
+  self.shown = 0 -- shaders/appear.frag brings the picture in
   -- Crates and other bodies fall as fast as the player does (the controller's
   -- gravity is 38 units per second squared; see PlatformerController).
   physics.setGravity({x = 0, y = -38})
@@ -35,6 +36,10 @@ function Player:onFluidExit(event)
 end
 
 function Player:update(dt)
+  if self.shown < 1 then
+    self.shown = math.min(self.shown + dt / 0.6, 1)
+    shader.set(self.entity, "shown", self.shown)
+  end
   local pos = world.get(self.entity, "Transform2D").position
   if world.get(self.entity, "PlatformerController").jumped then
     audio.play("sounds/jump.wav", {bus = "effects", volume = 0.6})
@@ -52,6 +57,7 @@ function Player:update(dt)
     log("Fell off the world; back to the start")
     world.set(self.entity, "Transform2D", {position = self.spawn})
     world.set(self.entity, "CharacterController2D", {velocity = {x = 0, y = 0}})
+    self.shown = 0
   end
 
   if input.pressed("restart") then

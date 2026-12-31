@@ -29,6 +29,13 @@ include(EmbedFile)
 
 add_compile_definitions(${SPLITTER_DEBUG_DEFINITIONS})
 
+# GCC 15.2 gets some sums of products wrong when it may use the processor's fused
+# instructions (-march=x86-64-v3, the default on GitHub's Ubuntu 26.04): SDL drew rotated pictures
+# in the wrong place. Without fusing it does not, in our code or in the libraries.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i.86")
+    add_compile_options(-ffp-contract=off)
+endif()
+
 add_subdirectory(third_party)
 add_subdirectory(engine)
 

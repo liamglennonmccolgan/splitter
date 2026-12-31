@@ -2,6 +2,7 @@
 // screen positions into places in a 2D world.
 #include "TestUtil.hpp"
 
+#include <splitter/render/Shader2D.hpp>
 #include <splitter/runtime/Game.hpp>
 
 #include <doctest/doctest.h>
@@ -71,4 +72,50 @@ TEST_CASE("2D scripts turn screen positions into world ones and back") {
         local x, y = camera.toScreen(top)
         assert(math.abs(x - width / 2) < 1e-3 and math.abs(y) < 1e-3)
     )"));
+}
+
+TEST_CASE("scripts change what a SpriteShader is given, and shaders are read again when edited") {
+    const test::TempDir dir("game-shader");
+    dir.write("game.json", R"({"startScene": "scenes/main.json", "hotReload": true})");
+    dir.write("glow.frag", "uniform float amount = 1.0;\nuniform vec2 way;\n"
+                           "vec4 shade() { return tint * amount + vec4(way, 0, 0); }");
+    dir.write("scenes/main.json", R"({"entities": [
+      {"name": "one", "Transform2D": {}, "Sprite": {},
+       "SpriteShader": {"file": "glow.frag", "values": {"amount": 0.5}}},
+      {"name": "other", "Transform2D": {}, "Sprite": {}}]})");
+    auto settings = GameSettings::load(dir.path());
+    REQUIRE(settings.has_value());
+    AppConfig config = settings->appConfig();
+    config.headless = true;
+    Game game(config, *settings);
+    REQUIRE(game.start());
+    game.frame();
+    CHECK(game.scripts().run(R"(
+        local one, other = world.find("one"), world.find("other")
+        assert(world.get(one, "SpriteShader").values.amount == 0.5)
+        assert(shader.set(one, "amount", 0.25))
+        assert(shader.set(one, "way", {1, 2}))
+        assert(shader.set(one, "ramp", "ramp.png"))
+        local values = world.get(one, "SpriteShader").values
+        assert(values.amount == 0.25 and values.way[2] == 2 and values.ramp == "ramp.png")
+        assert(shader.set(one, "ramp", nil))
+        assert(world.get(one, "SpriteShader").values.ramp == nil)
+        assert(not shader.set(other, "amount", 1))
+        assert(not pcall(shader.set, one, "way", {1, "two"}))
+        assert(not pcall(shader.set, one, "way", true))
+        world.set(one, "SpriteShader", {values = {amount = 0.75, way = {3, 4}}})
+        assert(world.get(one, "SpriteShader").values.way[1] == 3)
+    )"));
+    game.frame();
+    REQUIRE(game.renderer().shaderUses().size() == 1);
+    CHECK(game.renderer().shaderUses()[0].values == std::vector<float>{0.75f, 3.0f, 4.0f});
+
+    const Shader2D* before = game.shaders().get("glow.frag");
+    REQUIRE(before != nullptr);
+    CHECK(before->parameters().size() == 2);
+    dir.write("glow.frag",
+              "uniform float amount = 1.0;\nvec4 shade() { return tint * amount; } //");
+    game.shaders().reloadAll();
+    REQUIRE(game.shaders().get("glow.frag") != nullptr);
+    CHECK(game.shaders().get("glow.frag")->parameters().size() == 1);
 }

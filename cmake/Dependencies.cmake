@@ -35,14 +35,16 @@ else()
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
     set(SDL_STATIC ON  CACHE BOOL "" FORCE)
 endif()
-set(SPLITTER_SDL_PATCH)
+# See the script: 2D shaders on Direct3D 12 need it.
+set(SPLITTER_SDL_PATCH PATCH_COMMAND
+    "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/sdl/custom_vertex_shader.cmake")
 if(IOS)
     # The App Store asks for a reason for every app that can reach the camera or Bluetooth, used
     # or not. Game controllers do not need the latter: they come through Apple's framework.
     set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
     set(SDL_HIDAPI OFF CACHE BOOL "" FORCE)
-    set(SPLITTER_SDL_PATCH PATCH_COMMAND
-        "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/sdl/simulator.cmake")
+    list(APPEND SPLITTER_SDL_PATCH
+         COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/sdl/simulator.cmake")
 endif()
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -185,6 +187,42 @@ file(WRITE "${SPLITTER_CGLTF_IMPL}.in" [=[
 configure_file("${SPLITTER_CGLTF_IMPL}.in" "${SPLITTER_CGLTF_IMPL}" COPYONLY)
 add_library(splitter_cgltf STATIC "${SPLITTER_CGLTF_IMPL}")
 target_include_directories(splitter_cgltf SYSTEM PUBLIC "${cgltf_SOURCE_DIR}")
+
+# --- glslang and SPIRV-Cross: games' 2D shaders ---------------------------------------
+# glslang compiles GLSL to SPIR-V when a shader is loaded; SPIRV-Cross turns that into HLSL for
+# Direct3D and MSL for Metal. Used only by engine/src/render/ShaderCompiler.cpp and
+# ShaderTranslate.cpp, and linked only where the graphics API needs them. The web takes GLSL as it is.
+if(NOT EMSCRIPTEN)
+    foreach(option ENABLE_GLSLANG_BINARIES ENABLE_HLSL ENABLE_OPT ENABLE_PCH BUILD_EXTERNAL
+                   GLSLANG_TESTS GLSLANG_ENABLE_INSTALL)
+        set(${option} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    set(SPLITTER_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF)
+    FetchContent_Declare(glslang
+        GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git
+        GIT_TAG        vulkan-sdk-1.4.370.0
+        GIT_SHALLOW    TRUE
+        SYSTEM)
+    FetchContent_MakeAvailable(glslang)
+    set(BUILD_SHARED_LIBS ${SPLITTER_SAVED_BUILD_SHARED_LIBS})
+endif()
+if(NOT EMSCRIPTEN AND NOT ANDROID)
+    FetchContent_Declare(spirv_cross
+        GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Cross.git
+        GIT_TAG        vulkan-sdk-1.4.370.0
+        GIT_SHALLOW    TRUE
+        # Only fetch it: its own build adds a program, tests, and four targets we do not use.
+        SOURCE_SUBDIR  no-cmake-build)
+    FetchContent_MakeAvailable(spirv_cross)
+    set(files spirv_cross spirv_cross_parsed_ir spirv_parser spirv_cfg spirv_glsl spirv_hlsl spirv_msl)
+    list(TRANSFORM files PREPEND "${spirv_cross_SOURCE_DIR}/")
+    list(TRANSFORM files APPEND ".cpp")
+    add_library(splitter_spirv_cross STATIC ${files})
+    target_include_directories(splitter_spirv_cross SYSTEM PUBLIC "${spirv_cross_SOURCE_DIR}")
+    set_target_properties(splitter_spirv_cross PROPERTIES POSITION_INDEPENDENT_CODE ON
+                          CXX_STANDARD 17) # it captures "this" in a way that C++20 warns about
+endif()
 
 # --- Jolt Physics: 3D rigid bodies, characters, ray casts ---------------------------
 # Used only inside engine/src/physics; public headers never include it.
