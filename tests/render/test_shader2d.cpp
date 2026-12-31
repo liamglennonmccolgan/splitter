@@ -19,7 +19,9 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -308,6 +310,73 @@ TEST_CASE("a 2D shader decides the color of pictures, rectangles, and geometry")
         CHECK(near(at(*shown, 6, 9), {255, 0, 0, 255}));      // and that to the top right
         CHECK(near(at(*shown, 1, 14), {0, 0, 0, 255}));       // clipped
         CHECK(near(at(*shown, 17, 9), {0, 0, 255, 255}));
+
+        // TEMPORARY: which part of the clipped draw is lost on GitHub's Linux machine?
+        const auto dump = [](const char* label, const ImageData& picture) {
+            std::string text;
+            for (int y = 0; y < picture.height; ++y) {
+                for (int x = 0; x < picture.width; ++x) {
+                    const Pixel p = at(picture, x, y);
+                    text += static_cast<char>('0' + (p[0] > 99 ? 4 : 0) + (p[1] > 99 ? 2 : 0) +
+                                              (p[2] > 99 ? 1 : 0));
+                }
+                text += '\n';
+            }
+            std::cout << "DIAG " << label << '\n' << text;
+        };
+        if (const char* always = std::getenv("SPLITTER_DIAG");
+            always == nullptr && near(at(*shown, 1, 9), {0, 0, 255, 255})) {
+            return;
+        }
+        std::ifstream cpu("/proc/cpuinfo");
+        for (std::string line; std::getline(cpu, line) && !line.empty();) {
+            if (line.starts_with("model name") || line.starts_with("flags")) {
+                std::cout << "DIAG " << line << '\n';
+            }
+        }
+        dump("whole", *shown);
+        for (int variant = 0; variant < 10; ++variant) {
+            const auto small = renderer.createTarget(16, 16);
+            DrawCommand command = turned;
+            std::string label = "again";
+            const Shader2D* shader = &plain;
+            if (variant == 1) {
+                label = "no clip";
+                command.clipped = false;
+            } else if (variant == 2) {
+                label = "no rotation";
+                command.rotation = 0.0f;
+            } else if (variant == 3) {
+                label = "no shader";
+                shader = nullptr;
+            } else if (variant == 4) {
+                label = "other shader";
+                shader = &swap;
+            } else if (variant == 5) {
+                label = "clip whole";
+                command.clip = {0, 8, 8, 8};
+            } else if (variant == 6) {
+                label = "slight rotation";
+                command.rotation = 0.1f;
+            } else if (variant == 7) {
+                label = "neither";
+                command.rotation = 0.0f;
+                command.clipped = false;
+            } else if (variant == 8) {
+                label = "no shader, no clip";
+                shader = nullptr;
+                command.clipped = false;
+            }
+            REQUIRE(renderer.beginTarget(*small, Color{0, 0, 0, 1}));
+            if (shader != nullptr) {
+                renderer.setShader(*shader);
+            } else {
+                renderer.resetShader();
+            }
+            renderer.draw(command);
+            renderer.endTarget();
+            dump(label.c_str(), *renderer.readTarget(*small));
+        }
     });
 }
 
