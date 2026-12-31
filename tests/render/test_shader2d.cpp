@@ -17,12 +17,9 @@
 #include <doctest/doctest.h>
 
 #include <array>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <functional>
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -311,88 +308,37 @@ TEST_CASE("a 2D shader decides the color of pictures, rectangles, and geometry")
         CHECK(near(at(*shown, 6, 9), {255, 0, 0, 255}));      // and that to the top right
         CHECK(near(at(*shown, 1, 14), {0, 0, 0, 255}));       // clipped
         CHECK(near(at(*shown, 17, 9), {0, 0, 255, 255}));
+    });
+}
 
-        // TEMPORARY: which part of the clipped draw is lost on GitHub's Linux machine?
-        const auto dump = [](const char* label, const ImageData& picture) {
-            std::string text;
-            for (int y = 0; y < picture.height; ++y) {
-                for (int x = 0; x < picture.width; ++x) {
-                    const Pixel p = at(picture, x, y);
-                    text += static_cast<char>('0' + (p[0] > 99 ? 4 : 0) + (p[1] > 99 ? 2 : 0) +
-                                              (p[2] > 99 ? 1 : 0));
-                }
-                text += '\n';
-            }
-            std::cout << "DIAG " << label << '\n' << text;
-        };
-        if (const char* always = std::getenv("SPLITTER_DIAG");
-            always == nullptr && near(at(*shown, 1, 9), {0, 0, 255, 255})) {
-            return;
-        }
-        std::ifstream cpu("/proc/cpuinfo");
-        for (std::string line; std::getline(cpu, line) && !line.empty();) {
-            if (line.starts_with("model name") || line.starts_with("flags")) {
-                std::cout << "DIAG " << line << '\n';
-            }
-        }
-        dump("whole", *shown);
-        volatile float angle = -kPi / 2.0f;
-        std::cout << "DIAG sine " << SDL_sinf(angle) << ' ' << SDL_cosf(angle) << ' '
-                  << std::sin(angle) << ' ' << std::cos(angle) << '\n';
-        for (const float slant : {0.0f, 1e-6f, 0.5f}) {
-            const auto small = renderer.createTarget(16, 16);
-            const std::array<Vertex2D, 4> quad{{{{0 + slant, 8}, {1, 1, 1, 1}, {0, 1}},
-                                                {{0, 0 + slant}, {1, 1, 1, 1}, {0, 0}},
-                                                {{8 - slant, 0}, {1, 1, 1, 1}, {1, 0}},
-                                                {{8, 8 - slant}, {1, 1, 1, 1}, {1, 1}}}};
-            const std::array<int, 6> order{0, 1, 2, 0, 2, 3};
-            REQUIRE(renderer.beginTarget(*small, Color{0, 0, 0, 1}));
-            renderer.resetShader();
-            renderer.drawScreenGeometry(&image, quad, order, {}, std::nullopt, 0);
-            renderer.endTarget();
-            dump(("geometry " + std::to_string(slant)).c_str(), *renderer.readTarget(*small));
-        }
-        for (int variant = 0; variant < 10; ++variant) {
-            const auto small = renderer.createTarget(16, 16);
-            DrawCommand command = turned;
-            std::string label = "again";
-            const Shader2D* shader = &plain;
-            if (variant == 1) {
-                label = "no clip";
-                command.clipped = false;
-            } else if (variant == 2) {
-                label = "no rotation";
-                command.rotation = 0.0f;
-            } else if (variant == 3) {
-                label = "no shader";
-                shader = nullptr;
-            } else if (variant == 4) {
-                label = "other shader";
-                shader = &swap;
-            } else if (variant == 5) {
-                label = "clip whole";
-                command.clip = {0, 8, 8, 8};
-            } else if (variant == 6) {
-                label = "slight rotation";
-                command.rotation = 0.1f;
-            } else if (variant == 7) {
-                label = "neither";
-                command.rotation = 0.0f;
-                command.clipped = false;
-            } else if (variant == 8) {
-                label = "no shader, no clip";
-                shader = nullptr;
-                command.clipped = false;
-            }
-            REQUIRE(renderer.beginTarget(*small, Color{0, 0, 0, 1}));
-            if (shader != nullptr) {
-                renderer.setShader(*shader);
-            } else {
-                renderer.resetShader();
-            }
-            renderer.draw(command);
-            renderer.endTarget();
-            dump(label.c_str(), *renderer.readTarget(*small));
+TEST_CASE("rotated pictures turn around their middle, with a shader and without") {
+    // GCC 15.2 once built SDL so that they landed elsewhere: see CMakeLists.txt.
+    withShaders([](Renderer2D& renderer, const std::string&) {
+        const auto target = renderer.createTarget(16, 8);
+        REQUIRE(target.has_value());
+        const Texture image = textureOf(
+            renderer, {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255}, 2);
+        const Shader2D plain = shaderOf(renderer, kPlain);
+        REQUIRE(renderer.beginTarget(*target, Color{0, 0, 0, 1}));
+        DrawCommand turned;
+        turned.texture = &image;
+        turned.source = {0, 0, 2, 2};
+        turned.rotation = -kPi / 2.0f; // clockwise
+        turned.dest = {0, 0, 8, 8};
+        renderer.draw(turned);
+        renderer.setShader(plain);
+        turned.dest = {8, 0, 8, 8};
+        renderer.draw(turned);
+        renderer.endTarget();
+
+        const auto shown = renderer.readTarget(*target);
+        REQUIRE(shown.has_value());
+        for (const int left : {0, 8}) {
+            CAPTURE(left);
+            CHECK(near(at(*shown, left + 1, 1), {0, 0, 255, 255}));
+            CHECK(near(at(*shown, left + 6, 1), {255, 0, 0, 255}));
+            CHECK(near(at(*shown, left + 1, 6), {255, 255, 255, 255}));
+            CHECK(near(at(*shown, left + 6, 6), {0, 255, 0, 255}));
         }
     });
 }

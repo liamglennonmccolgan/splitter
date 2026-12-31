@@ -188,6 +188,10 @@ indexes are still checked. Linux does not show such costs, so measure threaded c
 Windows too. To step through that code in a debugger, configure with
 `-DSPLITTER_OPTIMIZE_DEBUG=OFF`.
 
+With GCC on x86, everything is built with `-ffp-contract=off`. GCC 15.2 makes wrong code of some sums of products
+when it may use fused multiply-add instructions, which it does by default on Ubuntu 26.04 built for x86-64-v3 (as
+GitHub's machines are). SDL then drew rotated pictures in the wrong place.
+
 ## Entity-component-system approach
 
 The world is an ECS: entities are plain IDs, components are plain data
