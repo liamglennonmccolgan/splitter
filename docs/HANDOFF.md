@@ -214,7 +214,13 @@ Against the same build on SDL's own renderer (Release, software OpenGL, cloud ma
 the same pixel for pixel, moving the view takes about 5% more processor time, waiting for the
 player 20% more (2.1 seconds of every 10 instead of 1.7), and memory 7% more (1.94 GB instead of 1.82).
 
-It also runs on Windows (Liam's PC, Direct3D 11, Visual Studio 2026). The only change was a function named
+With shaders (2026-12-31) the port hands Cataclysm's own to `Renderer2D::createShader` and `setShader`. The game no longer
+needs its tinted copies: tile textures went from 522 MiB to 87, and the whole program from 1.9 GiB to 1.5 on the
+cloud machine. The checks that Cataclysm makes of its shaders when it starts pass, and the pictures are within 3 of
+255 of those with the copies. Its softest lighting stays off, because it draws into a target of 16-bit numbers and
+Splitter's have 8.
+
+It first ran on Windows (Liam's PC, Direct3D 11, Visual Studio 2026). The only change was a function named
 `CreateWindow`, which is a macro in `windows.h`. With the same content it installs to about 158 MiB, against 155 for
 the official Windows build. The program is 47.1 MiB instead of 43.6.
 Its profiler counted waiting for the player as work; fixed (`Application::waitProfiler`).
@@ -287,7 +293,7 @@ from a Release build on a cloud CPU):
 Known flagged gaps left by step 5, any of which he might ask for:
 
 - Text: `Label3D` draws over 3D (not depth-tested); no outline or shadow.
-- 2D shaders: none over the finished picture, for text components, or in UI documents; no blend mode on `SpriteShader`.
+- 2D shaders: none over the finished picture, no 16-bit targets, for text components, or in UI documents; no blend mode on `SpriteShader`.
 - UI: no CSS transforms, clip masks or shader effects; no HarfBuzz shaping
   inside RmlUi, so Arabic, Hebrew, and Hindi do not display properly in documents (they do in
   text components). RmlUi's `harfbuzz` sample is a font engine to start from.
