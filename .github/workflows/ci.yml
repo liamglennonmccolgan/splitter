@@ -116,6 +116,14 @@ jobs:
       - name: Build
         run: cmake --build --preset ci
 
+      - name: Diagnose (temporary)
+        if: runner.os == 'Linux'
+        run: |
+          for v in A=1 GALLIUM_OVERRIDE_CPU_CAPS=avx GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 LP_NATIVE_VECTOR_WIDTH=128 LP_NUM_THREADS=0 LP_PERF=no_rast_linear; do
+            echo "=== $v"
+            env SPLITTER_DIAG=1 $v build/ci/tests/splitter_tests -tc="a 2D shader decides*" | grep -v flags || true
+          done
+
       - name: Test
         run: ctest --preset ci
 

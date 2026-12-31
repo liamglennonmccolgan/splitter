@@ -17,6 +17,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -335,6 +336,22 @@ TEST_CASE("a 2D shader decides the color of pictures, rectangles, and geometry")
             }
         }
         dump("whole", *shown);
+        volatile float angle = -kPi / 2.0f;
+        std::cout << "DIAG sine " << SDL_sinf(angle) << ' ' << SDL_cosf(angle) << ' '
+                  << std::sin(angle) << ' ' << std::cos(angle) << '\n';
+        for (const float slant : {0.0f, 1e-6f, 0.5f}) {
+            const auto small = renderer.createTarget(16, 16);
+            const std::array<Vertex2D, 4> quad{{{{0 + slant, 8}, {1, 1, 1, 1}, {0, 1}},
+                                                {{0, 0 + slant}, {1, 1, 1, 1}, {0, 0}},
+                                                {{8 - slant, 0}, {1, 1, 1, 1}, {1, 0}},
+                                                {{8, 8 - slant}, {1, 1, 1, 1}, {1, 1}}}};
+            const std::array<int, 6> order{0, 1, 2, 0, 2, 3};
+            REQUIRE(renderer.beginTarget(*small, Color{0, 0, 0, 1}));
+            renderer.resetShader();
+            renderer.drawScreenGeometry(&image, quad, order, {}, std::nullopt, 0);
+            renderer.endTarget();
+            dump(("geometry " + std::to_string(slant)).c_str(), *renderer.readTarget(*small));
+        }
         for (int variant = 0; variant < 10; ++variant) {
             const auto small = renderer.createTarget(16, 16);
             DrawCommand command = turned;
