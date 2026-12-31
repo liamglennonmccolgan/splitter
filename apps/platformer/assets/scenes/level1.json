@@ -43,6 +43,7 @@
         "region": {"x": 0.0, "y": 0.0, "w": 16.0, "h": 16.0},
         "layer": 10
       },
+      "SpriteShader": {"file": "shaders/appear.frag"},
       "Script": {"path": "scripts/player.lua"},
       "CharacterController2D": {"height": 0.85, "stepHeight": 0.1},
       "PlatformerController": {}

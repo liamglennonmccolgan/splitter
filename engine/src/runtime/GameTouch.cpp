@@ -113,6 +113,9 @@ void Game::restoreTextures() {
     if (m_textures) {
         m_textures->reloadAll();
     }
+    if (m_shaders) {
+        m_shaders->reloadAll();
+    }
     if (m_text) {
         m_text->clearCache();
     }

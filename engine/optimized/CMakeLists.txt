@@ -20,6 +20,10 @@ add_library(splitter_engine_hot OBJECT
     # render
     ../src/render/Renderer2D.cpp
     ../src/render/RenderSystem.cpp
+    ../src/render/Shader2D.cpp
+    ../src/render/ShaderText2D.cpp
+    ../src/render/Shading2D.cpp
+    ../src/render/GlShading2D.cpp
     ../src/render/Animation.cpp
     ../src/render/AnimationGraph.cpp
     ../src/render/DrawList.cpp

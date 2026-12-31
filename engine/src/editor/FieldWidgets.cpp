@@ -223,6 +223,19 @@ bool drawField(const FieldInfo& field, void* component, bool& committed) {
         }
         break;
     }
+    case FieldType::Named:
+        // Whoever knows what the names mean has better widgets (see drawShaderValues).
+        for (auto& [name, value] : field.get<NamedValues>(component)) {
+            if (auto* text = std::get_if<std::string>(&value)) {
+                changed |= ImGui::InputText(name.c_str(), text);
+            } else {
+                auto& numbers = std::get<std::vector<float>>(value);
+                changed |= ImGui::DragScalarN(name.c_str(), ImGuiDataType_Float, numbers.data(),
+                                              static_cast<int>(numbers.size()), 0.01f);
+            }
+            finished();
+        }
+        break;
     }
     return changed;
 }

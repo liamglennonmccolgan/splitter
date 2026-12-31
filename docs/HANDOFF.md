@@ -204,7 +204,7 @@ A yaw of 180 degrees used to flip between 180 and -180 each time a scene was sav
 The original Cataclysm asked for more, now also in the engine: a loop that the program drives itself (`start`, `frame`, `pumpEvents`,
 `finish`), a say in quitting (`onQuitRequested`), `Game::onDraw`, targets and partial texture
 updates in `Renderer2D`, images that are clipped, mirrored upright, filtered, or overwrite what is
-below, `maxTextureSize`, and sounds that fade and repeat.
+below, `maxTextureSize`, and sounds that fade and repeat. Later (2026-12-31), [shaders](ARCHITECTURE.md#shaders) for 2D.
 
 Its own test suite runs against the port: all 2,423 test cases pass (without its `starting_items` and hidden
 ones). They found that Splitter turned 2D pictures by almost 90 degrees instead of 90, which smeared them in the software
@@ -224,8 +224,6 @@ Where Splitter still differs from what that game expects of SDL, most important 
 - **A game's state is meant to live in Splitter's world.** Cataclysm has its own map, creatures, items,
   saves, and interface, so the ECS, scenes, prefabs, save games, Lua, hot reload, physics, and the
   editor have nothing to work with. Porting this way gives a game Splitter's platforms, not its tools.
-- **2D games cannot bring shaders.** Cataclysm tints and lights its tiles in one when the renderer allows it. Here
-  it falls back to several copies of its tiles, tinted beforehand, which take half a gigabyte.
 - **The window has no interface.** Fullscreen, title, size, minimum size, displays, and the
   cursor all go through `Application::window()` to SDL.
 - **Input is a set of named actions, sampled once a frame.** There is no order of events within a frame, no key
@@ -289,6 +287,7 @@ from a Release build on a cloud CPU):
 Known flagged gaps left by step 5, any of which he might ask for:
 
 - Text: `Label3D` draws over 3D (not depth-tested); no outline or shadow.
+- 2D shaders: none over the finished picture, for text components, or in UI documents; no blend mode on `SpriteShader`.
 - UI: no CSS transforms, clip masks or shader effects; no HarfBuzz shaping
   inside RmlUi, so Arabic, Hebrew, and Hindi do not display properly in documents (they do in
   text components). RmlUi's `harfbuzz` sample is a font engine to start from.

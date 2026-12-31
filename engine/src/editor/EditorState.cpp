@@ -97,6 +97,9 @@ void copyField(const FieldInfo& field, void* from, void* to) {
     case FieldType::Vec3List:
         field.get<std::vector<Vec3>>(to) = field.get<std::vector<Vec3>>(from);
         break;
+    case FieldType::Named:
+        field.get<NamedValues>(to) = field.get<NamedValues>(from);
+        break;
     }
 }
 

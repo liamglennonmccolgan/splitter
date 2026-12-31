@@ -2,6 +2,7 @@
 // component on it, with editors for each field, plus Add Component.
 #include "editor/EditorContext.hpp"
 #include "splitter/render/Animation.hpp"
+#include "splitter/render/Components.hpp"
 #include "splitter/render/Components3D.hpp"
 #include "splitter/render/RenderSystem3D.hpp"
 #include "splitter/runtime/Game.hpp"
@@ -86,6 +87,71 @@ bool drawMorphSliders(Context& ctx, Entity e, MorphTargets& morphs, bool& commit
     return true;
 }
 
+/// A widget for each uniform of the entity's shader, in place of the bare list of values. False if
+/// the shader is missing or broken.
+bool drawShaderValues(Context& ctx, SpriteShader& shader, bool& committed) {
+    const Shader2D* loaded = shader.file.empty() ? nullptr : ctx.game->shaders().get(shader.file);
+    if (loaded == nullptr) {
+        return false;
+    }
+    if (!ctx.game->renderer().drawsShaders()) {
+        ImGui::TextDisabled("Not shown: needs \"gpu\": true in game.json");
+    }
+    const auto row = [&](const std::string& name, const auto& widget) {
+        ImGui::PushID(name.c_str());
+        widget();
+        committed |= ImGui::IsItemDeactivatedAfterEdit();
+        if (shader.values.contains(name)) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("x")) {
+                shader.values.erase(name);
+                committed = true;
+            }
+            ImGui::SetItemTooltip("Back to what the shader says");
+        }
+        ImGui::PopID();
+    };
+    for (const ShaderParameter& p : loaded->parameters()) {
+        row(p.name, [&] {
+            const auto it = shader.values.find(p.name);
+            const auto* own =
+                it != shader.values.end() ? std::get_if<std::vector<float>>(&it->second) : nullptr;
+            std::vector<float> now =
+                own != nullptr && own->size() == p.initial.size() ? *own : p.initial;
+            const bool color = p.components >= 3 && (p.name.find("color") != std::string::npos ||
+                                                     p.name.find("colour") != std::string::npos);
+            constexpr ImGuiColorEditFlags kFlags = ImGuiColorEditFlags_Float;
+            bool changed = false;
+            if (color) {
+                changed = p.components == 3 ? ImGui::ColorEdit3(p.name.c_str(), now.data(), kFlags)
+                                            : ImGui::ColorEdit4(p.name.c_str(), now.data(), kFlags);
+            } else {
+                changed = ImGui::DragScalarN(p.name.c_str(), ImGuiDataType_Float, now.data(),
+                                             p.components, p.integer ? 0.1f : 0.01f, nullptr,
+                                             nullptr, p.integer ? "%.0f" : "%.3f");
+            }
+            if (changed) {
+                shader.values[p.name] = std::move(now);
+            }
+        });
+    }
+    for (const std::string& name : loaded->textures()) {
+        row(name, [&] {
+            const auto it = shader.values.find(name);
+            const auto* own =
+                it != shader.values.end() ? std::get_if<std::string>(&it->second) : nullptr;
+            std::string path = own != nullptr ? *own : std::string();
+            const bool typed = ImGui::InputText(name.c_str(), &path);
+            const bool dropped = acceptAssetDrop(path);
+            if (typed || dropped) {
+                shader.values[name] = path;
+            }
+            committed |= dropped;
+        });
+    }
+    return true;
+}
+
 } // namespace
 
 void drawInspectorPanel(Context& ctx) {
@@ -150,6 +216,10 @@ void drawInspectorPanel(Context& ctx) {
             for (const FieldInfo& field : info->fields) {
                 if (sliders) {
                     break;
+                }
+                if (field.type == FieldType::Named && info->name == "SpriteShader" &&
+                    drawShaderValues(ctx, *static_cast<SpriteShader*>(component), committed)) {
+                    continue;
                 }
                 ImGui::PushID(field.name.c_str());
                 // Re-fetch every time: an edit never moves a component, but be safe.

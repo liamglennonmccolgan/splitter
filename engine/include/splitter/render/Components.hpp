@@ -1,6 +1,7 @@
 #pragma once
 
 #include "splitter/core/Math.hpp"
+#include "splitter/ecs/NamedValues.hpp"
 
 #include <cstddef>
 #include <string>
@@ -70,6 +71,17 @@ struct SpriteBatch {
     int layer = 0;
 };
 
+/// Draws the entity's Sprite, SpriteBatch, or Tilemap with a shader of the game's: glowing
+/// outlines, dissolving, flashing when hit, other colors for the same picture. See Shader2D for how
+/// to write one. Needs `"gpu": true` in game.json (3D games and the web have it anyway).
+struct SpriteShader {
+    /// Asset path of the GLSL file, e.g. "shaders/dissolve.frag".
+    std::string file;
+    /// What the shader's uniforms are, by name: numbers, or for a texture the path of an image.
+    /// Those left out have the value the shader gives them.
+    NamedValues values;
+};
+
 /// Makes the entity a 2D camera. The first camera found is used.
 struct Camera2D {
     /// How many world units fit vertically on screen; width follows the aspect ratio.
@@ -121,7 +133,8 @@ struct ScreenText {
     int layer = 1000;
 };
 
-/// Registers Sprite, SpriteBatch, Tilemap, Camera2D, Text, and ScreenText for scenes and scripts.
+/// Registers Sprite, SpriteBatch, Tilemap, SpriteShader, Camera2D, Text, and ScreenText for scenes
+/// and scripts.
 void registerRenderComponents(ComponentRegistry& registry);
 
 /// Tile index at (column, row), or -1 for empty or out of range.

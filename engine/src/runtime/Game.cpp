@@ -206,6 +206,11 @@ Game::Game(AppConfig config, GameSettings settings)
             const auto bytes = m_assets.readImage(path);
             return bytes ? m_renderer.loadTexture(*bytes) : std::nullopt;
         });
+    m_shaders = std::make_unique<AssetCache<Shader2D>>(
+        m_assets, [this](const std::string& path) -> std::optional<Shader2D> {
+            const auto text = m_assets.readText(path);
+            return text ? m_renderer.createShader(*text, path) : std::nullopt;
+        });
     m_sounds = std::make_unique<AssetCache<Sound>>(
         m_assets, [this](const std::string& path) -> std::optional<Sound> {
             const auto bytes = m_assets.readText(path);
@@ -1629,6 +1634,7 @@ void Game::renderFrame() {
                           m_particles->draw3D(renderer, *m_renderAssets3D);
                       });
     }
+    m_renderer.setShaderTime(static_cast<float>(m_wallTime));
     renderWorld(
         m_world, m_renderer, *m_textures, alpha,
         [this, alpha](Renderer2D& renderer) {
@@ -1679,7 +1685,7 @@ void Game::renderFrame() {
                                         m_renderAssets3D ? &m_renderer3D : nullptr);
             }
         },
-        m_viewOverride ? &*m_viewOverride : nullptr);
+        m_viewOverride ? &*m_viewOverride : nullptr, m_shaders.get());
     if (m_text) {
         m_text->endFrame();
     }
@@ -1695,6 +1701,7 @@ void Game::releaseDevices() {
     m_particles->releaseTextures();
     m_fluidScene->releaseMeshes();
     m_textures.reset();
+    m_shaders.reset();
     m_text.reset();
     m_renderAssets3D.reset();
     m_fluids->reset(); // before the physics worlds whose bodies it refers to

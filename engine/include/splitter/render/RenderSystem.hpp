@@ -4,6 +4,7 @@
 
 #include "splitter/assets/AssetCache.hpp"
 #include "splitter/core/Math.hpp"
+#include "splitter/render/Shader2D.hpp"
 #include "splitter/render/Texture.hpp"
 
 namespace splitter {
@@ -29,8 +30,9 @@ void snapshotTransforms(World& world);
 /// (0) to the current one (1).
 /// `overlay`, if given, draws extra things (such as a HUD) into the same frame.
 /// `view`, if given, replaces the scene's Camera2D (an editor camera).
+/// Without `shaders`, entities with a SpriteShader are drawn as if they had none.
 void renderWorld(World& world, Renderer2D& renderer, AssetCache<Texture>& textures, float alpha,
                  const std::function<void(Renderer2D&)>& overlay = {},
-                 const CameraView* view = nullptr);
+                 const CameraView* view = nullptr, AssetCache<Shader2D>* shaders = nullptr);
 
 } // namespace splitter

@@ -244,6 +244,7 @@ the asset's identity in data files; at runtime it maps to a lightweight handle.
 | Audio              | WAV for short effects, Ogg Vorbis for music | Both widely supported and free of patent issues. |
 | Fonts              | TTF / OTF                              | Rasterized at load time. |
 | Scripts            | Lua                                    | Hot-reloaded in development builds. |
+| 2D games' shaders  | GLSL (`.frag`)                         | A function that returns a color, with its settings as `uniform`s. Compiled when loaded (see 2D rendering). |
 | Shaders            | GLSL (`engine/src/render/shaders/`)    | Compiled by `tools/compile_shaders.py` for every backend; the output is checked in (see 3D rendering). |
 
 `AssetCache<T>` loads assets through a loader function, hands out handles that
@@ -581,6 +582,54 @@ calls that draw on the screen, inside a frame or between two. They suit minimaps
 are costly to draw and seldom change, and interfaces that redraw only what changed. What was drawn stays until
 it is cleared. `readTarget` returns the pixels, for screenshots and tests. `updateTexture` replaces a part
 of an ordinary texture, for atlases that fill up as they are used. Lua has none of this yet.
+
+### Shaders
+
+A 2D game can decide the color of every pixel it draws with a shader of its own: a `.frag` file
+of GLSL in its assets, named by a `SpriteShader` component beside a `Sprite`, `SpriteBatch`, or `Tilemap`.
+
+```glsl
+// Fades to gray.
+uniform float amount = 1.0;
+
+vec4 shade() {
+    vec4 color = texture(image, uv) * tint;
+    float gray = dot(color.rgb, vec3(0.3, 0.6, 0.1));
+    return vec4(mix(color.rgb, vec3(gray), amount), color.a);
+}
+```
+
+```json
+"SpriteShader": {"file": "shaders/gray.frag", "values": {"amount": 0.5}}
+```
+
+- `shade` returns the color, not multiplied by its alpha. The engine provides `image`, `uv`, `imageSize`, `tint`,
+  `region` (the part of the image that is shown), `pixel`, `screenSize`, and `time`; `Shader2D.hpp` says what each is.
+- Its settings are `uniform`s: `float`, `vec2` to `vec4`, `int`, and up to 8 `sampler2D`, which take
+  the path of an image. Their initial values are in the shader. The editor shows a field for each.
+- From Lua, `shader.set(entity, "amount", 0.2)` changes one; `nil` puts it back. From C++, `Renderer2D::setShader`
+  covers everything drawn until `resetShader`: text and `onDraw` pictures too.
+- Mistakes are logged with the file and line, in headless runs as well, and a saved file is reloaded while the game runs.
+- Neighbors with the same shader, settings, and picture are one draw call. Different settings, or a different `region` if
+  the shader mentions it, cost a call each. What differs from sprite to sprite is cheapest in `tint`.
+
+A game says `"gpu": true` in its `game.json` to get them on a computer, because SDL's other renderers
+(Direct3D 11, desktop OpenGL) take no shaders. Where there are none, things are drawn without, and the log says so once.
+
+| Where | How |
+|-------|-----|
+| Vulkan (Linux, Android) | glslang compiles to SPIR-V when the file is loaded; SDL's `SDL_GPURenderState` draws with it. |
+| Direct3D 12, Metal | The same, then SPIRV-Cross makes HLSL or MSL of it. |
+| Web, and phones without Vulkan | The browser or driver compiles the GLSL. SDL's OpenGL ES renderer has no place for shaders, so `GlShading2D` draws those quads itself between SDL's. |
+
+- Shaders are compiled at run time and not by a tool beforehand, so that a game remains a folder of text files, and
+  editing one shows at once.
+- Direct3D 12 refuses a pipeline whose vertex and pixel shaders are of different kinds. SDL's are DXIL, and Windows itself
+  can only compile to DXBC, so `cmake/sdl/custom_vertex_shader.cmake` adds a hook of one statement to SDL, and the engine
+  supplies a vertex shader of its own (`sprite.vert`).
+- SDL finds pipelines by a shader's address, so shaders that were replaced are kept until the renderer is closed.
+- Not there yet: a shader over the finished picture (a CRT, a shockwave), a blend mode on the component, and
+  `SpriteShader` for text components.
 
 ## 3D rendering
 
@@ -1795,7 +1844,7 @@ and open the page; flags go after `?`, as in `splitter_rts.html?--frames&600`.
 - **Exceptions are native WebAssembly exceptions** (`-fwasm-exceptions`, set
   for every library in `cmake/Web.cmake`), because nlohmann/json reports parse
   errors by throwing. Every current browser and Node support them.
-- **Rendering**: 2D runs on WebGL through `SDL_Renderer`. 3D uses the software
+- **Rendering**: 2D runs on WebGL 2 through `SDL_Renderer`, with games' 2D shaders. 3D uses the software
   backend (per-vertex light, no shadows) until SDL's GPU API gains WebGPU;
   `Renderer3D` already falls back to it on its own. This is the biggest gap
   on the web, and the place to revisit first.
@@ -1949,6 +1998,8 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 | ImGuizmo       | commit 5b473bc   | The editor's move, rotate, and scale gizmos. No release tag since 2021, so it is pinned to a commit (November 2026). |
 | SDL Android Java files | release-3.4.22 | Copied into `android/app/src/main/java/org/libsdl/app/`; must match the SDL tag above. |
 | Emscripten     | 7.0.5 (CI only)  | Compiler for the web build. Not a fetched dependency: install emsdk and `source emsdk_env.sh` before `cmake --preset web`. |
+| glslang        | vulkan-sdk-1.4.370.0 | Compiles games' 2D shaders to SPIR-V when they are loaded. The reference compiler for GLSL. Not in web builds. |
+| SPIRV-Cross    | vulkan-sdk-1.4.370.0 | Turns those into HLSL and MSL, for Windows and Apple's systems (and tests on Linux). We compile its seven files ourselves, since its build adds a program and tests. |
 | Jolt Physics   | v5.7.0           | 3D rigid bodies, character controller, ray casts. Built with RTTI on (engine classes derive from Jolt interfaces), SIMD extensions beyond SSE4.2 off (so one binary runs on any x64 CPU), and its debug renderer and profiler off. |
 | SDL_ttf        | release-3.2.2    | Text: font loading, shaping, rasterizing. Built from its vendored FreeType, HarfBuzz, and plutosvg (colour emoji fonts) submodules, always static, so no system font libraries are needed. |
 | Inter          | 4.0 (font file)  | The built-in font, in `engine/assets/fonts` and compiled into the engine. SIL Open Font License (`Inter-LICENSE.txt`), which allows bundling it in games. |

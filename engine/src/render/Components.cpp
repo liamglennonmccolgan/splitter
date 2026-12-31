@@ -27,6 +27,9 @@ void registerRenderComponents(ComponentRegistry& registry) {
         .field("solid", &Tilemap::solid)
         .field("rows", &Tilemap::rows)
         .field("layer", &Tilemap::layer);
+    registry.add<SpriteShader>("SpriteShader")
+        .field("file", &SpriteShader::file)
+        .field("values", &SpriteShader::values);
     registry.add<Camera2D>("Camera2D")
         .field("viewHeight", &Camera2D::viewHeight)
         .field("clearColor", &Camera2D::clearColor);
