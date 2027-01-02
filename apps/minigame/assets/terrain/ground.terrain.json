@@ -1,0 +1,12 @@
+{
+  "cells": {
+    "x": 512,
+    "z": 512
+  },
+  "cellSize": 1.33156,
+  "heights": {
+    "image": "ground.heights.png",
+    "black": 0.0,
+    "white": 1.0
+  }
+}

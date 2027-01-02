@@ -1,0 +1,26 @@
+{
+  "name": "missile",
+  "Transform3D": {},
+  "MeshRenderer": {
+    "mesh": "models/rock1.glb"
+  },
+  "Collider": {
+    "size": {
+      "x": 1.4159,
+      "y": 1.2653,
+      "z": 1.0815
+    },
+    "offset": {
+      "x": -0.0054,
+      "y": 0.0912,
+      "z": 0.0209
+    }
+  },
+  "RigidBody": {
+    "mass": 1.0,
+    "linearDamping": 0.0
+  },
+  "Script": {
+    "path": "scripts/missile.lua"
+  }
+}

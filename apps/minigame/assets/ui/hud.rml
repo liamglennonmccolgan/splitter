@@ -1,0 +1,23 @@
+<rml>
+<head>
+    <title>HUD</title>
+    <link type="text/rcss" href="hud.rcss"/>
+</head>
+<body>
+    <div id="counters">
+        <div id="rocks"></div>
+        <div id="shrooms"></div>
+    </div>
+    <div id="intro">
+        <div id="start" loc="start">DEFEND YOUR HOME FROM THE FUNGAL HORDE</div>
+        <div id="tutorial">
+            <div loc="tutorial.gather">Gather stones and launch them at mushrooms</div>
+            <div id="key" loc="tutorial.key">[SPACE]</div>
+            <div loc="tutorial.avoid">Avoid spore darts</div>
+        </div>
+    </div>
+    <div id="lost" class="hidden" loc="lost">S H R O O M E D</div>
+    <div id="won" class="hidden" loc="won">V I C T O R Y</div>
+    <div id="retry" class="hidden" loc="retry">Press R to Retry</div>
+</body>
+</rml>

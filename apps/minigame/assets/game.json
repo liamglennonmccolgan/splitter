@@ -1,0 +1,12 @@
+{
+  "title": "Minigame",
+  "window": {
+    "width": 1280,
+    "height": 720
+  },
+  "graphics": "3d",
+  "uiScale": "fit",
+  "startScene": "scenes/main.json",
+  "input": "config/input.json",
+  "hotReload": true
+}

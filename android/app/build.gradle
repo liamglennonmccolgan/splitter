@@ -21,6 +21,7 @@ def samples = [
     crpg      : 'Splitter Village',
     rts       : 'Splitter RTS',
     racing    : 'Splitter Racing',
+    minigame  : 'Splitter Minigame',
 ]
 def abis = (findProperty('splitterAbis') ?: 'arm64-v8a,x86_64').split(',') as List
 def cooked = findProperty('splitterCooked')

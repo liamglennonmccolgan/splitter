@@ -1,0 +1,80 @@
+/* The Unity canvas, at two thirds of its 1920 x 1080 reference size: game.json's "uiScale": "fit"
+   stretches the 1280 x 720 window's layout the same way. Its text has vertical gradients, which
+   RCSS does not do here, so these are the colors halfway down. */
+body {
+    font-family: Inter;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+div {
+    display: block;
+}
+
+.hidden {
+    display: none;
+}
+
+#rocks, #shrooms {
+    position: absolute;
+    font-size: 24dp;
+}
+
+#rocks {
+    left: 33dp;
+    bottom: 33dp;
+    color: #969696;
+}
+
+#shrooms {
+    right: 33dp;
+    top: 33dp;
+    color: #c6a881;
+}
+
+#start, #tutorial, #lost, #won, #retry {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    text-align: center;
+}
+
+#start {
+    top: 150dp;
+    font-size: 48dp;
+    color: #df0000;
+}
+
+#tutorial {
+    top: 520dp;
+    font-size: 32dp;
+    font-weight: bold;
+    color: #bc0f0d;
+}
+
+#key {
+    margin-bottom: 36dp;
+}
+
+#lost, #won {
+    top: 120dp;
+    font-size: 96dp;
+    font-weight: bold;
+}
+
+#lost {
+    color: #600000;
+}
+
+#won {
+    color: #009000;
+}
+
+#retry {
+    top: 260dp;
+    font-size: 44dp;
+    font-weight: bold;
+    text-transform: uppercase;
+    color: #000000;
+}

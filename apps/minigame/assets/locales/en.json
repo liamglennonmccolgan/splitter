@@ -1,0 +1,20 @@
+{
+  "name": "English",
+  "text": {
+    "start": "DEFEND YOUR HOME FROM THE FUNGAL HORDE",
+    "tutorial": {
+      "gather": "Gather stones and launch them at mushrooms",
+      "key": "[SPACE]",
+      "avoid": "Avoid spore darts"
+    },
+    "rocks": "Rocks: {count}",
+    "shrooms": "Shrooms: {count}",
+    "lost": "S H R O O M E D",
+    "won": "V I C T O R Y",
+    "retry": "Press R to Retry",
+    "touch": {
+      "throw": "Throw",
+      "retry": "Retry"
+    }
+  }
+}

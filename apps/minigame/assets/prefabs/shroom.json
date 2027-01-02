@@ -1,0 +1,90 @@
+{
+  "name": "shroom",
+  "Transform3D": {},
+  "NavAgent": {
+    "radius": 0.8,
+    "height": 1.6,
+    "speed": 3.5,
+    "acceleration": 8.0,
+    "stoppingDistance": 0.0,
+    "faceMovement": false
+  },
+  "Script": {
+    "path": "scripts/shroom.lua"
+  },
+  "children": [
+    {
+      "name": "model",
+      "Transform3D": {
+        "position": {
+          "x": 0,
+          "y": 0.1397,
+          "z": 0
+        }
+      },
+      "MeshRenderer": {
+        "mesh": "models/shroom.glb"
+      }
+    },
+    {
+      "name": "cap",
+      "Transform3D": {
+        "position": {
+          "x": 0,
+          "y": 0.1397,
+          "z": 0
+        }
+      },
+      "Collider": {
+        "size": {
+          "x": 1.5125,
+          "y": 0.5997,
+          "z": 1.5144
+        },
+        "offset": {
+          "x": -0.0011,
+          "y": 1.2379,
+          "z": -0.0002
+        }
+      },
+      "RigidBody": {
+        "motion": "kinematic"
+      }
+    },
+    {
+      "name": "stem",
+      "Transform3D": {
+        "position": {
+          "x": 0,
+          "y": 0.1397,
+          "z": 0
+        }
+      },
+      "Collider": {
+        "size": {
+          "x": 0.3112,
+          "y": 1.1086,
+          "z": 0.3294
+        },
+        "offset": {
+          "x": -0.007,
+          "y": 0.4123,
+          "z": -0.0117
+        }
+      },
+      "RigidBody": {
+        "motion": "kinematic"
+      }
+    },
+    {
+      "name": "aim",
+      "Transform3D": {
+        "position": {
+          "x": 0,
+          "y": 0.309,
+          "z": -2
+        }
+      }
+    }
+  ]
+}
