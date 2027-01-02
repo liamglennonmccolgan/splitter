@@ -77,7 +77,6 @@ add_library(splitter_engine
     # camera
     src/camera/CameraRigs.cpp
     # nav
-    src/nav/NavMesh.cpp
     src/nav/GridNav.cpp
     # audio
     src/audio/Audio.cpp

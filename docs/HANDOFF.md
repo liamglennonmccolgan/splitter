@@ -55,6 +55,13 @@ frame in every 3D scene, and 4x MSAA under 0.2 ms of that.
 
 Item 4 then took the swarm's scripts from 5.5 ms to 3.7 on the cloud machine.
 
+**Navmesh freeze (2027-01-02).** The Minigame port froze while the navmesh of its 682 m ground was
+built, at the start and at every retry. Same machine, default cells, Debug: the first build went
+from 3.2 seconds to 0.8, and a retry from 2.9 to 0.09, because tiles are built on all
+cores and kept between loads (see [Navigation](ARCHITECTURE.md#navigation)). The first build still happens in
+one step, so a huge level on a phone or the web can still pause there. Building in
+the background, or ahead of time in `splitter_cook`, would fix that.
+
 What is left: the flood is particle fluid and its skin, demolition is mostly Jolt itself,
 and the swarm is mostly Lua. Only the 8 nearest point and spot lights are drawn, so a
 city's other lamps stay dark; clustered lighting would lift that.

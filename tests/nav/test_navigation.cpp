@@ -170,6 +170,130 @@ TEST_CASE("costly nav areas are avoided and blocked ones cut the path") {
     CHECK(blocked->back().x < -0.9f);
 }
 
+TEST_CASE("loading a scene again reuses the navmesh that was built for it") {
+    const auto build = [](World& world, bool backwards, float doorX) {
+        setUp(world);
+        NavMeshSettings settings;
+        settings.tileSize = 16;
+        world.add<NavMeshSettings>(world.create("settings"), settings);
+        // In another order the colliders get other entity numbers, as they do in a reload.
+        if (backwards) {
+            box(world, {doorX, 1.0f, -2.0f}, {0.5f, 2.0f, 16.0f}, "wall");
+            floor(world);
+        } else {
+            floor(world);
+            box(world, {doorX, 1.0f, -2.0f}, {0.5f, 2.0f, 16.0f}, "wall");
+        }
+    };
+    const auto sameMesh = [](const MeshData& a, const MeshData& b) {
+        REQUIRE(a.vertices.size() == b.vertices.size());
+        bool same = a.indices == b.indices;
+        for (std::size_t i = 0; i < a.vertices.size(); ++i) {
+            same = same && a.vertices[i].position == b.vertices[i].position;
+        }
+        return same;
+    };
+    NavWorld nav;
+    World first;
+    build(first, false, 0.0f);
+    nav.update(first);
+    const int built = nav.tileBuilds();
+    const MeshData mesh = nav.debugMesh();
+    REQUIRE(built > 0);
+
+    nav.clear();
+    CHECK_FALSE(nav.ready());
+    World again;
+    build(again, true, 0.0f);
+    nav.update(again);
+    CHECK(nav.ready());
+    CHECK(nav.tileBuilds() == built);
+    CHECK(sameMesh(nav.debugMesh(), mesh));
+    const auto path = nav.findPath({-5.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f});
+    REQUIRE(path);
+    CHECK(pathLength(*path) > 14.0f);
+
+    // A scene that differs in one place builds only the tiles there, and gets what a
+    // navmesh without a past gets.
+    nav.clear();
+    World moved;
+    build(moved, false, 4.0f);
+    nav.update(moved);
+    CHECK(nav.tileBuilds() > built);
+    CHECK(nav.tileBuilds() - built < built);
+    NavWorld fresh;
+    fresh.update(moved);
+    CHECK(sameMesh(nav.debugMesh(), fresh.debugMesh()));
+
+    // Other settings make other tiles.
+    nav.clear();
+    const int before = nav.tileBuilds();
+    moved.each<NavMeshSettings>([](Entity, NavMeshSettings& s) { s.agentRadius = 0.8f; });
+    nav.update(moved);
+    CHECK(nav.tileBuilds() - before == fresh.tileBuilds());
+}
+
+TEST_CASE("a door that opens and closes again builds its tiles once") {
+    World world;
+    setUp(world);
+    floor(world);
+    const Entity door = box(world, {0.0f, 1.0f, 0.0f}, {0.5f, 2.0f, 20.0f}, "door");
+    NavWorld nav;
+    const auto length = [&] {
+        nav.update(world);
+        const auto path = nav.findPath({-5.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f});
+        return path ? pathLength(*path) : 0.0f;
+    };
+    CHECK(length() < 6.0f); // as far as the door
+    world.get<Transform3D>(door)->position.y = 20.0f;
+    CHECK(length() == doctest::Approx(10.0f).epsilon(0.05));
+    world.get<Transform3D>(door)->position.y = 1.0f;
+    CHECK(length() < 6.0f);
+    const int builds = nav.tileBuilds();
+    for (int i = 0; i < 3; ++i) {
+        world.get<Transform3D>(door)->position.y = 20.0f;
+        CHECK(length() == doctest::Approx(10.0f).epsilon(0.05));
+        world.get<Transform3D>(door)->position.y = 1.0f;
+        CHECK(length() < 6.0f);
+    }
+    CHECK(nav.tileBuilds() == builds);
+}
+
+TEST_CASE("nav areas keep their own costs when a scene with others follows") {
+    // Mud in the way, with room to go around it.
+    const auto detours = [](NavWorld& nav, std::initializer_list<float> elsewhere, float cost) {
+        World world;
+        setUp(world);
+        floor(world);
+        const auto mud = [&](Vec3 position, Vec3 size, float price) {
+            const Entity e = world.create("mud");
+            Transform3D t;
+            t.position = position;
+            world.add<Transform3D>(e, t);
+            NavArea area;
+            area.size = size;
+            area.cost = price;
+            world.add<NavArea>(e, area);
+        };
+        float x = -8.0f;
+        for (const float price : elsewhere) {
+            mud({x, 0.0f, 8.0f}, {1.0f, 2.0f, 1.0f}, price);
+            x += 2.0f;
+        }
+        mud({0.0f, 0.0f, 0.0f}, {4.0f, 2.0f, 8.0f}, cost);
+        nav.clear();
+        nav.update(world);
+        const auto path = nav.findPath({-5.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f});
+        REQUIRE(path);
+        return pathLength(*path) > 11.0f;
+    };
+    NavWorld nav;
+    CHECK(detours(nav, {}, 10.0f));
+    CHECK_FALSE(detours(nav, {}, 1.1f));
+    CHECK(detours(nav, {1.1f}, 10.0f));
+    CHECK_FALSE(detours(nav, {10.0f}, 1.1f));
+}
+
 TEST_CASE("an agent walks to its destination and reports arrival") {
     World world;
     setUp(world);
