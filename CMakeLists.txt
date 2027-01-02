@@ -45,6 +45,7 @@ if(SPLITTER_BUILD_APPS)
     add_subdirectory(apps/crpg)
     add_subdirectory(apps/rts)
     add_subdirectory(apps/racing)
+    add_subdirectory(apps/minigame)
     if(NOT IOS) # these have no touch controls
         add_subdirectory(apps/sandbox)
         add_subdirectory(apps/fluids)

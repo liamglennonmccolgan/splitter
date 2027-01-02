@@ -1,0 +1,28 @@
+{
+  "name": "dart",
+  "Transform3D": {},
+  "MeshRenderer": {
+    "mesh": "models/dart.glb"
+  },
+  "Collider": {
+    "size": {
+      "x": 0.121,
+      "y": 0.121,
+      "z": 0.9504
+    },
+    "offset": {
+      "x": 0,
+      "y": 0,
+      "z": 0.0205
+    },
+    "trigger": true
+  },
+  "RigidBody": {
+    "mass": 0.001,
+    "linearDamping": 0.0,
+    "gravityScale": 0.0
+  },
+  "Script": {
+    "path": "scripts/dart.lua"
+  }
+}

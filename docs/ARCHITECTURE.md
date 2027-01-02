@@ -480,7 +480,7 @@ folder. The files are read each time, so keep the result.
 `apps/player` runs any folder with a `game.json`, so a game made of scenes, scripts, and assets
 needs no project of its own: `splitter_player --assets DIR`, with `--editor` to edit it. Without
 `--assets` it opens the folder named `assets` beside the program, which makes a finished desktop game a copy
-of the player and that folder. `apps/racing` is such a game. It builds the player's `main.cpp`
+of the player and that folder. `apps/racing` and `apps/minigame` are such games. Each builds the player's `main.cpp`
 with its own folder compiled in, which is what makes it an app on phones and a page on the web.
 
 ## Input
@@ -2033,4 +2033,4 @@ All pinned in `cmake/Dependencies.cmake`, and built optimized even in Debug (see
 6. **Advanced audio** *(done)*: buses, routing, per-voice controls, positional audio, streaming and environmental reverb.
 7. **Content and controls** *(done)*, in this order: input rebinding *(done)*; texture compression *(done)*; spline tools *(done)*; terrain and foliage tools *(done)*; dynamic fluid physics *(done)*; GPU particles *(done)*.
 8. **Depth**, in this order: profiler overlay *(done)*; richer animation (blend spaces, layers and masks, morph targets) *(done)*; rendering quality (MSAA, soft and lit particles, cliff textures) *(done)*; faster scripting (number arrays between Lua and C++) *(done)*; particle effects editor *(done)*; localization *(done)*; Android *(done)*, then iOS *(done)*.
-9. **Ports**: existing games moved to Splitter to find out what is awkward or missing. Kenney's Starter Kit Racing is `apps/racing`; a slice of Cataclysm: Dark Days Ahead is kept outside the repository because of its license. What they turned up is in `docs/HANDOFF.md`.
+9. **Ports**: existing games moved to Splitter to find out what is awkward or missing. Kenney's Starter Kit Racing is `apps/racing`; Minigame, from Unity, is `apps/minigame`; a slice of Cataclysm: Dark Days Ahead is kept outside the repository because of its license. What they turned up is in `docs/HANDOFF.md`.

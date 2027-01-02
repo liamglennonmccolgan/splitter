@@ -30,7 +30,7 @@ gaps to the implementer's discretion.
    simulator has run it: looks and speed on a real iPhone, sound, and controllers are untried.
 
 That completes step 8. Next, Liam asked to port existing games "so we can get an idea of its
-quirks" (2026-12-28). Three are done; see [Ports](#ports).
+quirks" (2026-12-28). Four are done; see [Ports](#ports).
 
 **Performance pass (2026-12-26, outside the step 8 order).** Liam asked for demanding
 scenes, measured, with the slowdowns removed. The scenes are `apps/stress`; see
@@ -73,7 +73,7 @@ SDL_ttf, Dear ImGui, cgltf, ENet, CivetWeb). Games are data: a `game.json`, JSON
 prefabs, Lua scripts, RML/RCSS UI, glTF models. It runs on Windows, macOS,
 Linux and the web (Emscripten). Four samples prove it: `apps/platformer`
 (2D), `apps/fps`, `apps/crpg` (isometric RPG village), `apps/rts`
-(240 units), plus `apps/racing` (a ported driving game with no C++), `apps/fluids` (a bench for testing liquids by hand), `apps/stress` (heavy scenes for finding slowdowns), `apps/sandbox` and the standalone `apps/editor`.
+(240 units), plus `apps/racing` (a ported driving game with no C++), `apps/minigame` (Liam's Unity game, also without C++), `apps/fluids` (a bench for testing liquids by hand), `apps/stress` (heavy scenes for finding slowdowns), `apps/sandbox` and the standalone `apps/editor`.
 
 The owner's north star: no fixed list of use cases. It should be as
 versatile as Unity without Unity's jank, and friendly to both people and
@@ -196,6 +196,12 @@ reverb, which completed the step.
   of about 1,400 lines that answers SDL's window, event, and renderer calls and Cataclysm's sound interface
   with Splitter. Also CC BY-SA 3.0 and **not in this repository**; Liam has it as a zip.
 
+- **Minigame** (2027-01-02), Liam's own game from Unity 6 (URP), is `apps/minigame`: a rat defends its tree from
+  mushrooms. He agreed to publish it here under the MIT license. Its nine C# files became nine short Lua scripts, with no C++.
+  `tools/import_minigame.py` converts the models. Changed on purpose: the game can be won (the
+  original checks for it only after the rat dies), and darts that are never on screen are removed after 30
+  seconds instead of never.
+
 Added to the engine because a port needed it: `angularVelocity` on bodies, `file.glb#node` for
 parts of models, `multiply`, `inverse`, `slerp`, `axisAngle`, and `between` in `math3d`,
 `splitter_player`, `SpriteBatch`, `assets.json`/`text`/`list`, and `camera.toWorld`/`toScreen` in 2D.
@@ -243,6 +249,40 @@ Where Splitter still differs from what that game expects of SDL, most important 
   a program that a sound has ended, and the mixer always runs at 48 kHz.
 - There can be one `Game`, with one window, in a program.
 - A program links all of Splitter: about 9 MiB of physics, Lua, interface, and 3D texture code on Windows, used or not.
+
+Quirks that Minigame ran into, the first port of a Unity game, roughly by how much they got in the way. None is fixed:
+
+- **The navmesh is built during the first step that needs it, and again each time a scene loads.** Nothing can be baked
+  ahead, built in the background, or limited to a part of the level. Minigame's ground is 682 m across (Unity's
+  default terrain, scaled down): with the default cells the game freezes for 3.5 seconds (Debug, cloud machine) at the start and at every
+  retry. The sample uses 1 m cells, which takes half a second and only works because its one obstacle is a tree.
+- **FBX files cannot be read**, and Unity projects are full of them. Each went through Blender, which then
+  needs Unity's own conversions repeated by hand: X mirrored, left-handed to right-handed, centimeters, and a turn per prefab.
+- **Some colors are sRGB and some linear, and the fields do not say which.** `MeshRenderer.color`, lights, and `ambient`
+  are linear; textures, the clear color, sky colors, and the interface are sRGB. A color copied
+  from a paint program, a texture, or Unity comes out far too pale.
+- **`NavAgent` turns at once.** There is no turning speed (Unity's `angularSpeed`), and here it decides whether the
+  rat can dodge, so the script turns the mushrooms. There is also no height offset (`baseOffset`).
+- **Documents and text have no bold and no gradients.** Only regular Inter is built in, so `font-weight: bold` silently does
+  nothing unless the game brings a bold font, and RCSS gradients need shaders that the interface
+  does not have. The HUD is plainer than the original's.
+- **An entity has one collider.** Unity stacks several on one object; here a cap and a stem are two children, each with a
+  kinematic `RigidBody`, and `onContact` names the part, so scripts look for its parent.
+- **A collider that moves without a `RigidBody` counts as static**, so it also rebuilds the navmesh as it goes (two mushrooms: 5.3 ms
+  a step instead of 0.4). Unity's agents leave their own colliders out. Nothing warns about it.
+- **No collision layers, and no way to ignore one pair** (Unity's layers and `Physics.IgnoreCollision`).
+- **Capsules and cylinders only stand upright.** The dart's lies along its flight, so it is a box here.
+- **A spawned prefab takes a position and nothing else.** Rotation, velocity, and values for its script (who threw
+  this?) each need another call or a shared table.
+- **No tags.** Names stand in for them, and counting the rocks goes through every collider in the scene.
+- **No timers or coroutines** (`Invoke`, `InvokeRepeating`, `WaitForSeconds`, `Destroy(x, 2)`): six of the nine scripts count seconds.
+- **Scripts cannot learn that something came into view or left it**, so darts compare `camera.toScreen` with `ui.size` each step.
+- **Scripts run in no promised order, with no late update**: a camera that follows something may be a step behind it.
+- `input.axis` jumps from 0 to 1 on a key, where Unity eases it over a third of a second. That is most of how the
+  rat handles, so the script does it.
+
+What went well: physics, navigation, touch controls, and the interface needed no C++, and
+the colors and shadows came out close to the picture of the original that is its icon.
 
 Quirks from the first two ports that remain, roughly by how much they got in the way:
 

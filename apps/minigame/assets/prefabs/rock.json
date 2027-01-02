@@ -1,0 +1,13 @@
+{
+  "name": "rock",
+  "Prefab": {
+    "path": "prefabs/missile.json"
+  },
+  "Collider": {
+    "trigger": true
+  },
+  "RigidBody": {
+    "motion": "kinematic"
+  },
+  "Script": null
+}

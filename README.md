@@ -39,7 +39,7 @@ source /path/to/emsdk/emsdk_env.sh
 cmake --preset web && cmake --build --preset web
 ctest --preset web                      # unit tests under Node
 python3 -m http.server -d build/web/apps 8000
-# open http://localhost:8000/rts/splitter_rts.html (or platformer, fps, crpg, racing, fluids)
+# open http://localhost:8000/rts/splitter_rts.html (or platformer, fps, crpg, racing, minigame, fluids)
 ```
 
 Each sample is an `.html` page with its `.js`, `.wasm`, and `.data` files; copy
@@ -239,6 +239,17 @@ Kenney's [Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing), p
 WASD, the arrow keys, or a gamepad drive the truck; Escape quits. It has no C++ of its own: it is
 `apps/racing/assets/` and the generic player.
 
+## Minigame
+
+```sh
+./build/debug/apps/minigame/splitter_minigame
+```
+
+A game that Liam Glennon McColgan made with Unity, ported: a rat defends its tree from mushrooms. W and
+S run, A and D turn, Space throws a rock that was picked up, R tries again, and Escape quits. A gamepad
+works too. Like the racing sample it has no C++ of its own, only `apps/minigame/assets/`. Its
+models come from the Unity project through `apps/minigame/tools/import_minigame.py`.
+
 ## Games without C++
 
 ```sh
@@ -305,7 +316,7 @@ Every Splitter app understands:
 engine/      The engine library (Splitter::Engine) and the editor (Splitter::Editor)
   include/splitter/<module>/   Public headers
   src/<module>/                Implementation
-apps/        Sample programs (sandbox, platformer, fps, crpg, rts, racing, fluids), the player, the editor, and splitter_cook
+apps/        Sample programs (sandbox, platformer, fps, crpg, rts, racing, minigame, fluids), the player, the editor, and splitter_cook
 tests/       Unit and smoke tests (doctest), mirroring engine/ layout
 cmake/       Build helpers and pinned dependencies
 docs/        Design documents

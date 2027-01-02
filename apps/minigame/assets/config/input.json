@@ -1,0 +1,11 @@
+{
+  "actions": {
+    "forward": ["Key:W", "Key:Up", "Axis:LeftY-"],
+    "back": ["Key:S", "Key:Down", "Axis:LeftY+"],
+    "left": ["Key:A", "Key:Left", "Axis:LeftX-"],
+    "right": ["Key:D", "Key:Right", "Axis:LeftX+"],
+    "throw": ["Key:Space", "Pad:South"],
+    "retry": ["Key:R", "Pad:Back"],
+    "quit": ["Key:Escape", "Pad:Start"]
+  }
+}

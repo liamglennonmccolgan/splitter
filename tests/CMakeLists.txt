@@ -77,6 +77,7 @@ add_executable(splitter_tests
     apps/test_fps_sample.cpp
     apps/test_crpg_sample.cpp
     apps/test_racing_sample.cpp
+    apps/test_minigame_sample.cpp
     apps/test_fluids_sample.cpp
     apps/test_rts_sample.cpp
     apps/test_stress_scenes.cpp
@@ -159,6 +160,9 @@ if(SPLITTER_BUILD_APPS)
     add_test(NAME racing_headless_smoke
              COMMAND splitter_racing --headless --frames 120
              WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_racing>)
+    add_test(NAME minigame_headless_smoke
+             COMMAND splitter_minigame --headless --frames 120
+             WORKING_DIRECTORY $<TARGET_FILE_DIR:splitter_minigame>)
     if(TARGET splitter_player)
         # A game with nothing compiled for it, by a path relative to where it is run from.
         add_test(NAME player_headless_smoke

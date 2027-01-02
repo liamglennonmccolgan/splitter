@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
-const SAMPLES = ['platformer', 'fps', 'crpg', 'rts', 'racing', 'fluids'];
+const SAMPLES = ['platformer', 'fps', 'crpg', 'rts', 'racing', 'minigame', 'fluids'];
 const TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm',
   '.data': 'application/octet-stream',
