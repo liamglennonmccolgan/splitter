@@ -734,13 +734,14 @@ struct NavMesh::Impl {
                 });
             }
         }
-        for (const auto& [id, area] : areas) {
+        for (const auto& entry : areas) {
+            const Area& area = entry.second;
             if (outside(area.bounds) || area.verts.size() < 9 || area.areaId == RC_WALKABLE_AREA) {
                 continue;
             }
-            eachTileNear(area.bounds.min, area.bounds.max, [&, area = &area](int t) {
+            eachTileNear(area.bounds.min, area.bounds.max, [&](int t) {
                 if (const int index = inputOf[static_cast<std::size_t>(t)]; index >= 0) {
-                    inputs[static_cast<std::size_t>(index)].areas.push_back(area);
+                    inputs[static_cast<std::size_t>(index)].areas.push_back(&area);
                 }
             });
         }
