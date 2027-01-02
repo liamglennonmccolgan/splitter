@@ -42,6 +42,7 @@ add_library(splitter_engine_hot OBJECT
     # nav
     ../src/nav/Crowd.cpp
     ../src/nav/Navigation.cpp
+    ../src/nav/NavMesh.cpp
     # script
     ../src/script/ScriptEngine.cpp
     ../src/script/LuaBindings.cpp

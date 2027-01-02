@@ -7,7 +7,8 @@
 // tiles, and when static colliders or NavAreas are added, moved, or removed,
 // only the tiles they touch are rebuilt, so doors, bridges, and obstacles can
 // change the paths at run time. Nothing is built until an agent or a query
-// needs it.
+// needs it. Tiles are built on all cores, and kept for a while after they go out
+// of use: loading a scene again, or closing a door again, does not build them again.
 //
 // Add a NavAgent to an entity with a Transform3D and set its destination: it
 // walks there on the navmesh. With a CharacterController, the agent drives
@@ -111,7 +112,8 @@ public:
     /// Updates the navmesh if the world has agents, then moves the agents
     /// `dt` seconds. Call once per fixed step, before physics.
     void step(World& world, float dt);
-    /// Forgets the navmesh and agents (call when the world is cleared).
+    /// Forgets the navmesh and agents (call when the world is cleared). The tiles are kept
+    /// aside, and used again where the next world has the same colliders and areas.
     void clear();
 
     /// A path from `from` to `to` as points on the navmesh (corners only),
@@ -127,6 +129,7 @@ public:
     /// True once a navmesh with at least one polygon exists.
     [[nodiscard]] bool ready() const;
     /// Tiles with polygons, and how many times a tile has been built (for tests and stats).
+    /// Using an old tile again does not count.
     [[nodiscard]] int tileCount() const;
     [[nodiscard]] int tileBuilds() const;
     /// The navmesh's polygons as triangles, for drawing it while debugging.

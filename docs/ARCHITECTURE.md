@@ -1394,6 +1394,13 @@ colliders and areas rebuild, so doors, bridges, and obstacles change paths at
 run time. Terrain and solid foliage count tile by tile. Geometry outside the tile grid rebuilds everything. Nothing is built
 until an agent exists or a script queries the navmesh.
 
+Each tile is given only the triangles near it, and the tiles are built on all cores
+(`parallelFor`; web builds have one). A tile's key is a hash of everything it is made from: the settings,
+its place, those triangles, and the areas on it, but no entity numbers. Tiles that go out of use,
+by a change or because the scene was unloaded, are kept by key, up to 32 MB of them with the longest
+unused dropped first. So loading a scene again, or closing a door again, takes its tiles from there, and a tile
+whose key did not change is left alone. Where costly areas overlap, the highest cost counts.
+
 `NavAgent` walks an entity to `destination` (set `moving`, or call
 `nav.setDestination`). Agents are a `Crowd`
 (`src/nav/Crowd.hpp`), which steers them around each other: DetourCrowd's corridors and
